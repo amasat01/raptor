@@ -138,8 +138,10 @@ EXEC_REF_KINDS = frozenset({"kernel"})
 
 #: the manifest-entry ``format`` vocabulary (schema v1) — the artifact
 #: container a plugin manifest entry names. ``host`` is a host shared library
-#: (a CPU plugin); the others are device artifacts.
-MANIFEST_FORMATS = frozenset({"ptx", "cubin", "fatbin", "host"})
+#: (a CPU plugin); the others are device artifacts: ``ptx``/``cubin``/``fatbin``
+#: for the CUDA backend, and ``msl`` (Metal Shading Language source, compiled at
+#: load by the Metal backend, as a CUDA backend JIT-compiles ``ptx``).
+MANIFEST_FORMATS = frozenset({"ptx", "cubin", "fatbin", "msl", "host"})
 
 
 def check_schema_version(

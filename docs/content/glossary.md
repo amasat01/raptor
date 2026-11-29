@@ -13,7 +13,7 @@ manifest
   The file (`manifest.json`) that lists a deployment's plugins in order. Each entry names an artifact and its sidecar.
 
 artifact
-  The compiled kernel itself, stored as a `.ptx`, `.cubin` or `.fatbin` file (GPU), or a `.so` (host).
+  The kernel itself, stored as a `.ptx`, `.cubin` or `.fatbin` file (CUDA), a `.metal` source file (Metal; the backend compiles it when it loads), or a `.so` (host).
 
 PTX
   NVIDIA's architecture-portable GPU assembly format. The driver compiles it to real machine code when it is loaded, so one `.ptx` file runs on any supported GPU generation.
@@ -85,7 +85,7 @@ entry kind
   `device` or `host`: how eagle enters a built kernel.
 
 format
-  The artifact container: `ptx`, `cubin`, `fatbin` or `host`. raptor holds the list as `raptor.schema.manifest.MANIFEST_FORMATS`.
+  The artifact container: `ptx`, `cubin`, `fatbin` (CUDA), `msl` (Metal) or `host`. raptor holds the list as `raptor.schema.manifest.MANIFEST_FORMATS`.
 
 numerics contract
   aether's rules for how results are computed, shared by every target.

@@ -26,8 +26,8 @@
       "description": "Plugin-schema version this sidecar conforms to (raptor.schema.manifest.MAX_SCHEMA_VERSION is the newest). Absent ⇒ treated as v1 (backward-lenient); newer than the loader ⇒ rejected (forward-strict). Selects the aether_abi tag and whether the execution axis is carried (see the conditional blocks)."
     },
     "format": {
-      "enum": ["ptx", "cubin", "fatbin", "host"],
-      "description": "Artifact format the sidecar accompanies: arch-portable PTX, single-arch cubin, multi-arch fatbin, or host (a host shared library)."
+      "enum": ["ptx", "cubin", "fatbin", "msl", "host"],
+      "description": "Artifact format the sidecar accompanies: arch-portable PTX, single-arch cubin, multi-arch fatbin, msl (Metal Shading Language source, compiled at load by the Metal backend), or host (a host shared library)."
     },
     "pattern": {
       "enum": ["vector", "pure"],

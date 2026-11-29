@@ -67,6 +67,7 @@ Each ``plugins`` entry:
      - string
      - Sidecar filename, relative to the manifest directory.
    * - ``format``
-     - ``"ptx"`` | ``"cubin"`` | ``"fatbin"`` | ``"host"``
+     - ``"ptx"`` | ``"cubin"`` | ``"fatbin"`` | ``"msl"`` | ``"host"``
      - Artifact format: arch-portable PTX, single-arch cubin, or multi-arch
-       fatbin, or a host shared library (``host``).
+       fatbin (CUDA); Metal Shading Language source (``msl``, compiled when the
+       Metal backend loads it); or a host shared library (``host``).

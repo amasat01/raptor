@@ -58,8 +58,8 @@
           "description": "Sidecar filename (<id>.json), relative to the manifest directory."
         },
         "format": {
-          "enum": ["ptx", "cubin", "fatbin", "host"],
-          "description": "Artifact format: arch-portable PTX, single-arch cubin, multi-arch fatbin, or host (a host shared library)."
+          "enum": ["ptx", "cubin", "fatbin", "msl", "host"],
+          "description": "Artifact format: arch-portable PTX, single-arch cubin, multi-arch fatbin, msl (Metal Shading Language source, compiled at load by the Metal backend), or host (a host shared library)."
         }
       }
     }

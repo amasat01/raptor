@@ -194,6 +194,8 @@ pub struct Membership {
     pub axes: Vec<&'static str>,
     /// The largest group a `key` group holds.
     pub max_size: Option<i128>,
+    /// The bound of the keys of a `key` group.
+    pub keys: Option<i128>,
     /// The per-lane key of a `key` group.
     pub key: Option<u32>,
 }
@@ -220,6 +222,7 @@ pub fn group(ctx: &mut Ctx, m: &Membership, scratch: &[u32], body: &[u32]) -> Re
         ("grid", axes(&m.grid)),
         ("axes", Val::Tuple(labels)),
         ("max_size", m.max_size.map_or(Val::None, Val::Int)),
+        ("keys", m.keys.map_or(Val::None, Val::Int)),
         ("scratch", nodes(scratch)),
     ];
     build(ctx, "Group", given)

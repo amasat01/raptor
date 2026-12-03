@@ -2638,17 +2638,19 @@
     "grid",
     "axes",
     "max_size",
+    "keys",
     "scratch",
     "body_sinks"
    ],
    "wire_attr": "group",
-   "params": "membership: str, body_sinks: Sequence[Node], *, key: Node | None = None, count: int | None = None, grid: tuple = (), axes: tuple = (), max_size: int | None = None, scratch: Sequence[Leaf] = ()",
+   "params": "membership: str, body_sinks: Sequence[Node], *, key: Node | None = None, count: int | None = None, grid: tuple = (), axes: tuple = (), max_size: int | None = None, keys: int | None = None, scratch: Sequence[Leaf] = ()",
    "assigns": [
     "membership",
     "count",
     "grid",
     "axes",
     "max_size",
+    "keys",
     "scratch",
     "body_sinks"
    ],
@@ -2660,6 +2662,7 @@
     "f:grid",
     "f:axes",
     "f:max_size",
+    "f:keys",
     "f:scratch_decls"
    ],
    "state": [
@@ -2667,7 +2670,8 @@
     "count",
     "grid",
     "axes",
-    "max_size"
+    "max_size",
+    "keys"
    ],
    "edges": [
     "scratch",
@@ -2682,6 +2686,7 @@
     "grid=@grid",
     "axes=@axes",
     "max_size=@max_size",
+    "keys=@keys",
     "scratch=edge:scratch"
    ],
    "props": [
@@ -2710,8 +2715,8 @@
      ],
      [
       "check",
-      "group_fault(membership, count, grid, axes, max_size, opt(key), scratch, body_sinks) is not None",
-      "Group: {group_fault(membership, count, grid, axes, max_size, opt(key), scratch, body_sinks)}"
+      "group_fault(membership, count, grid, axes, max_size, keys, opt(key), scratch, body_sinks) is not None",
+      "Group: {group_fault(membership, count, grid, axes, max_size, keys, opt(key), scratch, body_sinks)}"
      ],
      [
       "node",
@@ -2725,6 +2730,7 @@
      "tuple(grid)",
      "tuple(axes)",
      "max_size",
+     "keys",
      "scratch",
      "body_sinks"
     ]

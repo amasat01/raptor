@@ -46,6 +46,8 @@ pub struct GroupFacts<'a> {
     pub axes: &'a Val,
     /// The largest group a `key` group can hold.
     pub max_size: &'a Val,
+    /// The bound of the keys of a `key` group: every key lies in `[0, keys)`.
+    pub keys: &'a Val,
     /// The key operand of a `key` group.
     pub key: Option<u32>,
     /// The scratch planes the group declares.
@@ -326,7 +328,24 @@ impl Ctx {
         if let Some(fault) = g.body.iter().find_map(|&s| self.launch_sink_fault(s)) {
             return Some(fault);
         }
+        if let Some(fault) =
+            Self::repeated_barrier_fault(g.body, |s| self.class_name(s) == "Barrier")
+        {
+            return Some(fault);
+        }
         self.phase_fault(g)
+    }
+
+    /// Why a body is refused when one barrier node stands in it twice: the phases follow the position of each barrier, and a
+    /// node met again is read as the same barrier, so the second position would end no phase. Each barrier is a node of its own.
+    fn repeated_barrier_fault(body: &[u32], is_barrier: impl Fn(u32) -> bool) -> Option<String> {
+        let mut seen = HashSet::new();
+        body.iter()
+            .any(|&s| is_barrier(s) && !seen.insert(s))
+            .then(|| {
+                "a barrier node stands twice in the body; make one barrier for each place where phases end"
+                    .to_string()
+            })
     }
 
     /// Whether `sink` is a keyed `Update` in the lane order (`order` = `lane`) or an ordered accumulate: the contract the wings
@@ -369,6 +388,9 @@ impl Ctx {
         if has(g.max_size) && g.membership != "key" {
             return alien("max_size", "key");
         }
+        if has(g.keys) && g.membership != "key" {
+            return alien("keys", "key");
+        }
         if has(g.count) && g.membership != "count" {
             return alien("count", "count");
         }
@@ -393,6 +415,21 @@ impl Ctx {
                         "membership 'key' takes one integer scalar per lane as the key, got {} of shape {:?}",
                         node.dtype, node.shape
                     ));
+                }
+                match g.keys {
+                    Val::Int(n) if *n >= 1 && *n <= i128::from(i64::MAX) => {}
+                    Val::None => {
+                        return Err(
+                            "membership 'key' takes the bound of its keys, keys, so a key outside [0, keys) is refused"
+                                .into(),
+                        )
+                    }
+                    other => {
+                        return Err(format!(
+                            "keys is a positive whole number, got {}",
+                            text_val(other)
+                        ))
+                    }
                 }
                 match g.max_size {
                     Val::None => Ok(None),

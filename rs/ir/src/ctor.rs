@@ -1163,14 +1163,15 @@ impl Ev<'_> {
                 let Val::Str(membership) = &v[0] else {
                     return Err("group_fault: a membership name".into());
                 };
-                let key = node_list(&v[5])?;
-                let (scratch, body) = (node_list(&v[6])?, node_list(&v[7])?);
+                let key = node_list(&v[6])?;
+                let (scratch, body) = (node_list(&v[7])?, node_list(&v[8])?);
                 let facts = crate::groups::GroupFacts {
                     membership,
                     count: &v[1],
                     grid: &v[2],
                     axes: &v[3],
                     max_size: &v[4],
+                    keys: &v[5],
                     key: key.first().copied(),
                     scratch: &scratch,
                     body: &body,

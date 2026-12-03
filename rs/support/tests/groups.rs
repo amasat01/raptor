@@ -594,6 +594,7 @@ fn a_key_is_one_integer_scalar_per_lane() {
     let by = |key| Membership {
         kind: "key",
         key: Some(key),
+        keys: Some(8),
         ..Default::default()
     };
     let m = refused(g::group(&mut c, &by(real), &[], &[out]));
@@ -614,6 +615,7 @@ fn a_key_group_with_scratch_needs_max_size_and_its_extent() {
     let by = |max_size| Membership {
         kind: "key",
         key: Some(key),
+        keys: Some(8),
         max_size,
         ..Default::default()
     };
@@ -629,6 +631,101 @@ fn a_key_group_with_scratch_needs_max_size_and_its_extent() {
     );
     g::group(&mut c, &by(Some(16)), &[t], &[out]).unwrap();
     g::group(&mut c, &by(None), &[], &[out]).unwrap();
+}
+
+#[test]
+fn a_key_group_states_its_key_bound_as_a_positive_whole_number() {
+    let mut c = ctx();
+    let key = g::plane_in(&mut c, "j", "i32").unwrap();
+    let x = g::plane_in(&mut c, "x", "f64").unwrap();
+    let out = g::commit(&mut c, "y", x).unwrap();
+    let by = |keys| Membership {
+        kind: "key",
+        key: Some(key),
+        keys,
+        ..Default::default()
+    };
+    let m = refused(g::group(&mut c, &by(None), &[], &[out]));
+    assert!(
+        m.contains("membership 'key' takes the bound of its keys, keys"),
+        "{m}"
+    );
+    for bad in [0, -3] {
+        let m = refused(g::group(&mut c, &by(Some(bad)), &[], &[out]));
+        assert!(
+            m.contains(&format!("keys is a positive whole number, got {bad}")),
+            "{m}"
+        );
+    }
+    let m = refused(g::group(
+        &mut c,
+        &by(Some(i128::from(i64::MAX) + 1)),
+        &[],
+        &[out],
+    ));
+    assert!(m.contains("keys is a positive whole number"), "{m}");
+    g::group(&mut c, &by(Some(i128::from(i64::MAX))), &[], &[out]).unwrap();
+}
+
+#[test]
+fn keys_belong_to_a_key_group_only() {
+    let with_keys = Membership {
+        keys: Some(4),
+        ..Membership::count(4)
+    };
+    assert!(refused(grouped(&with_keys, None))
+        .contains("keys belongs to membership 'key', not to 'count'"));
+    let on_axes = Membership {
+        kind: "axes",
+        grid: vec![("row", None), ("col", Some(4))],
+        axes: vec!["col"],
+        keys: Some(4),
+        ..Default::default()
+    };
+    assert!(refused(grouped(&on_axes, None))
+        .contains("keys belongs to membership 'key', not to 'axes'"));
+}
+
+#[test]
+fn the_door_reads_the_key_bound_of_a_key_group_and_none_of_a_count_group() {
+    let mut c = ctx();
+    let key = g::plane_in(&mut c, "j", "i32").unwrap();
+    let x = g::plane_in(&mut c, "x", "f64").unwrap();
+    let out = g::commit(&mut c, "y", x).unwrap();
+    let by_key = Membership {
+        kind: "key",
+        key: Some(key),
+        keys: Some(12),
+        ..Default::default()
+    };
+    let keyed = g::group(&mut c, &by_key, &[], &[out]).unwrap();
+    let counted = g::group(&mut c, &Membership::count(4), &[], &[out]).unwrap();
+    let door = &mut c as *mut Ctx;
+    let at_door = |root| {
+        let field = CString::new("keys").unwrap();
+        text(door, |c, b, cap, l| {
+            rx_field(c, root, field.as_ptr(), b, cap, l)
+        })
+    };
+    assert_eq!(at_door(keyed), "12");
+    assert_eq!(at_door(counted), "None");
+}
+
+#[test]
+fn one_barrier_node_twice_in_a_body_is_refused_and_two_barrier_nodes_type() {
+    let mut c = ctx();
+    let x = g::plane_in(&mut c, "x", "f64").unwrap();
+    let first = g::commit(&mut c, "y", x).unwrap();
+    let second = g::commit(&mut c, "z", x).unwrap();
+    let stop = g::barrier(&mut c).unwrap();
+    let again = g::barrier(&mut c).unwrap();
+    let by = Membership::count(4);
+    let m = refused(g::group(&mut c, &by, &[], &[first, stop, second, stop]));
+    assert!(
+        m.contains("a barrier node stands twice in the body; make one barrier for each place where phases end"),
+        "{m}"
+    );
+    g::group(&mut c, &by, &[], &[first, stop, second, again]).unwrap();
 }
 
 #[test]
@@ -993,6 +1090,7 @@ fn a_key_operand_is_bound_like_any_plane() {
     let by_key = Membership {
         kind: "key",
         key: Some(key),
+        keys: Some(8),
         ..Default::default()
     };
     let group = g::group(&mut c, &by_key, &[], &[out]).unwrap();

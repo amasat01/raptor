@@ -3,7 +3,7 @@ for the sample counts below, what ``eagle.gemm._route._Route`` planned (the forw
 
     python gen_gemm_oracle.py <output json>
 
-It needs the hawk tree (``hawk.passes.contraction``), eagle's python package and the library's Python binding (``_osprey``).
+It needs the hawk tree (``hawk.passes.contraction``), eagle's python package and the library's Python binding (``_aerie``).
 A kernel the route does not take (``attach``'s own gates: a two-operand dense lowerable contraction with one output and a lane
 split whose major operand is found) is recorded with ``plans`` null.
 """

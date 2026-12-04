@@ -6,7 +6,7 @@ declares and the recogniser's record (or null): the independent oracle of ``test
     python gen_contraction_oracle.py <output json>
 
 It needs the hawk tree and its tests on the path (the kernels are the ones of ``test_ir_contraction.py`` and
-``test_contraction_multi.py``) and the library's Python binding (``_osprey``, for ``hawk.artifact.bridge.dump``).
+``test_contraction_multi.py``) and the library's Python binding (``_aerie``, for ``hawk.artifact.bridge.dump``).
 """
 
 from __future__ import annotations

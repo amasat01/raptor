@@ -83,11 +83,12 @@ fn route(ctx: &mut Ctx, sink: u32, max_dim: i64) -> R<Routed> {
         return Ok(Routed::Keep);
     };
     let operands = Val::Tuple([payload, key, count].map(Val::Node).to_vec());
-    let kept = ctx.field(reduced, "kept")?;
+    let (kept, grid) = (ctx.field(reduced, "kept")?, ctx.field(reduced, "grid")?);
     let given = vec![
         ("operands", operands),
         ("contract", Val::Str("ordered".into())),
         ("kept", kept),
+        ("grid", grid),
     ];
     let block = build(ctx, "BlockSum", given)?;
     let given = vec![

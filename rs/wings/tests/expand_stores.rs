@@ -328,3 +328,26 @@ fn the_block_writes_expand_as_the_recorded_ones() {
         assert_eq!(canon(&c, &done), want, "{id}");
     }
 }
+
+/// The launch grid a keyed block sum states is the grid of the keyed reduction its per-entry accumulates reduce.
+#[test]
+fn the_keyed_reduction_of_a_block_sum_states_the_grid_of_the_block() {
+    let mut c = Ctx::new().unwrap();
+    declare_kinds(&mut c).unwrap();
+    let b = block(&mut c, &[], true, "ordered");
+    let (value, key, count) = {
+        let ops = &c.node(b).unwrap().ops;
+        (ops[0], ops[1], ops[2])
+    };
+    let grid = "(('row', None), ('net', 4))";
+    let fields = format!("(('contract', 'ordered'), ('kept', (('net', 4),)), ('grid', {grid}))");
+    let block = c
+        .make("BlockSum", "f64", &[], None, &[value, key, count], &fields)
+        .unwrap();
+    let sinks = vec![write(&mut c, "g", block)];
+    let done = expand_stores(&mut c, &sinks).unwrap();
+    let Val::Node(reduced) = c.field(done[0], "reduced").unwrap() else {
+        panic!("the accumulate holds no reduction");
+    };
+    assert_eq!(c.field(reduced, "grid").unwrap(), parse(grid).unwrap());
+}

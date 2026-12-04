@@ -148,6 +148,11 @@
     {
      "name": "kept",
      "type": "tuple"
+    },
+    {
+     "name": "grid",
+     "type": "tuple",
+     "default": []
     }
    ],
    "identity": [

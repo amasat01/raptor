@@ -1728,19 +1728,21 @@
     "key",
     "count",
     "contract",
-    "kept"
+    "kept",
+    "grid"
    ],
    "feathers": [
     "reduces_samples"
    ],
    "wire_attr": "reduce",
-   "params": "op: str, value: Node, *, key: Node | None = None, count: Node | None = None, contract: str = \"auto\", kept: tuple = ()",
+   "params": "op: str, value: Node, *, key: Node | None = None, count: Node | None = None, contract: str = \"auto\", kept: tuple = (), grid: tuple = ()",
    "assigns": [
     "op",
     "key",
     "count",
     "contract",
-    "kept"
+    "kept",
+    "grid"
    ],
    "dedup": [
     "one",
@@ -1749,7 +1751,8 @@
    "state": [
     "op",
     "contract",
-    "kept:plain"
+    "kept:plain",
+    "grid:plain"
    ],
    "edges": [
     "key?",
@@ -1761,7 +1764,8 @@
     "key=edge:key",
     "count=edge:count",
     "contract=@contract",
-    "kept=@kept:plain"
+    "kept=@kept:plain",
+    "grid=@grid:plain"
    ],
    "from_edges": true,
    "ctor": {
@@ -1783,6 +1787,11 @@
      ],
      [
       "check",
+      "key is None and grid",
+      "reduce over samples: the launch grid is stated only by a keyed reduction"
+     ],
+     [
+      "check",
       "contract not in CONTRACTS",
       "reduce over samples: contract {contract!r} is not one of {CONTRACTS}"
      ],
@@ -1797,7 +1806,8 @@
      "key",
      "count",
      "contract",
-     "kept"
+     "kept",
+     "grid"
     ]
    }
   },

@@ -135,7 +135,7 @@ fn block_chosen(
 fn plain_sum(ctx: &mut Ctx, block: u32) -> R<u32> {
     let ops = ctx.nodes[block as usize].ops.clone();
     let contract = ctx.str_field(block, "contract")?;
-    let kept = ctx.field(block, "kept")?;
+    let (kept, grid) = (ctx.field(block, "kept")?, ctx.field(block, "grid")?);
     let mut given = vec![
         ("op", Val::Str("sum".into())),
         ("value", Val::Node(ops[0])),
@@ -146,6 +146,7 @@ fn plain_sum(ctx: &mut Ctx, block: u32) -> R<u32> {
             ("key", Val::Node(ops[1])),
             ("count", Val::Node(ops[2])),
             ("kept", kept),
+            ("grid", grid),
         ]);
     }
     build(ctx, "ReduceSamples", given)
@@ -312,6 +313,7 @@ fn keyed_reduction(ctx: &mut Ctx, block: u32) -> R<u32> {
         ("count", Val::Node(ops[2])),
         ("contract", Val::Str(ctx.str_field(block, "contract")?)),
         ("kept", ctx.field(block, "kept")?),
+        ("grid", ctx.field(block, "grid")?),
     ];
     build(ctx, "ReduceSamples", given)
 }

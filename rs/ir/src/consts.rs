@@ -59,7 +59,7 @@ pub fn count() -> usize {
 }
 
 /// The value of a constant as JSON text, through the two-call text protocol. Not exported: only the
-/// replay tools and the door tests read a constant as JSON; a backend asks `rx_const_names`.
+/// door tests read a constant as JSON; a backend asks `rx_const_names`.
 ///
 /// # Safety
 /// `name` is a NUL-terminated string; `buf` is valid for `cap` bytes and `len` for one write.

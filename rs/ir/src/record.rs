@@ -43,11 +43,6 @@ pub fn badarg<T>(m: impl Into<String>) -> Result<T, Fault> {
     Err(Fault::BadArg(m.into()))
 }
 
-/// Names the role of a slot as a digest recorded before the planes shared roles took it, from the role, the name, the rank of the
-/// value and whether the runtime zeroes the plane.
-#[cfg(feature = "replay-key-form")]
-pub type RoleForm = fn(&str, &str, usize, bool) -> String;
-
 /// Everything a context owns: the class table, the arena, the last error text.
 pub struct Ctx {
     /// The class table.
@@ -67,14 +62,6 @@ pub struct Ctx {
     pub progs: crate::ctor::Progs,
     /// The manifest's rule tables and refinable kinds, read when the context is made.
     pub tables: std::sync::Arc<crate::rules::ManifestTables>,
-    /// Rewrites the key line of each node before a walk digest or a loop body hash takes it in. Only the replay tools set it,
-    /// to compare a walk with a digest recorded before a field was added to a node: the rewrite removes that field.
-    #[cfg(feature = "replay-key-form")]
-    pub key_form: Option<fn(&str) -> String>,
-    /// Names the role of a slot the way a digest recorded before the read planes shared one role took it, from the role, the name
-    /// and the rank of the value. Only the replay tools set it, together with `key_form`.
-    #[cfg(feature = "replay-key-form")]
-    pub role_form: Option<RoleForm>,
 }
 
 impl Ctx {
@@ -89,45 +76,7 @@ impl Ctx {
             body_cache: Default::default(),
             progs: crate::ctor::Progs::compile()?,
             tables: std::sync::Arc::new(crate::rules::ManifestTables::load()?),
-            #[cfg(feature = "replay-key-form")]
-            key_form: None,
-            #[cfg(feature = "replay-key-form")]
-            role_form: None,
         })
-    }
-    /// A node key as the digests take it: rewritten by `key_form` when a replay tool set one. The rewrite reads a numbered line
-    /// (`<number>|<key>`); a key without a number is numbered for it and unnumbered after.
-    #[cfg(feature = "replay-key-form")]
-    pub(crate) fn keyed(&self, key: &str) -> String {
-        match self.key_form {
-            None => key.to_string(),
-            Some(form) => form(&format!("0|{key}"))
-                .split_once('|')
-                .map_or(key.to_string(), |(_, rest)| rest.to_string()),
-        }
-    }
-    /// The role of a slot of a value of rank `rank`, which the runtime zeroes when `zeroed`, as the digests take it: rewritten by
-    /// `role_form` when a replay tool set one.
-    #[cfg(feature = "replay-key-form")]
-    pub(crate) fn digest_role(&self, role: &str, name: &str, rank: usize, zeroed: bool) -> String {
-        self.role_form
-            .map_or_else(|| role.to_string(), |form| form(role, name, rank, zeroed))
-    }
-    /// The role of a slot as the digests take it: as it is.
-    #[cfg(not(feature = "replay-key-form"))]
-    pub(crate) fn digest_role(
-        &self,
-        role: &str,
-        _name: &str,
-        _rank: usize,
-        _zeroed: bool,
-    ) -> String {
-        role.to_string()
-    }
-    /// A numbered key line as the digests take it.
-    #[cfg(feature = "replay-key-form")]
-    pub(crate) fn keyed_line(&self, line: &str) -> String {
-        self.key_form.map_or(line.to_string(), |form| form(line))
     }
     /// Stores `code` as the code of the refusal about to be returned; it holds until the next call through the door begins.
     pub fn set_code(&mut self, code: &str) {

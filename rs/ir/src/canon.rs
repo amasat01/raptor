@@ -15,8 +15,9 @@ pub struct WalkRes {
     pub order: Vec<u32>,
     /// The slots the walk binds, each with its key and type, in argument order.
     pub leaves: Vec<(Key, Tt)>,
-    /// The written-plane slots the runtime zeroes before the run: a sink on the plane accumulates, sums samples or is an
-    /// ordered accumulate; a plane only plain stores write is left as the caller gave it.
+    /// The written-plane slots whose writes only accumulate (a sink on the plane adds, sums samples or is an ordered
+    /// accumulate): a plane the runtime makes for the caller starts at zero; a plane the caller binds keeps what it holds and
+    /// the writes fold into it.
     pub zeroed: HashSet<Key>,
     /// The counting planes the walk's slots state, each as `(count plane, the appended plane it counts)`, in the caller's
     /// order: the runtime makes the count with the run and hands it back beside its plane.
@@ -170,12 +171,12 @@ impl Quantity {
     }
 }
 
-/// The slots a caller declares for a walk: each with its type, and which of them are written planes the runtime zeroes.
+/// The slots a caller declares for a walk: each with its type, and which of them are written planes that start at zero when the runtime makes them.
 #[derive(Clone, Default)]
 pub struct Declared {
     /// The declared slots, in the caller's order.
     pub slots: Vec<(Key, Tt)>,
-    /// The written planes among them that the runtime zeroes before the run.
+    /// The written planes among them that start at zero when the runtime makes them (a bound plane keeps its content).
     pub zeroed: HashSet<Key>,
     /// The counting planes a record states (`counts='<plane>'`), each as `(count plane, the plane it counts)`.
     pub counts: Vec<(String, String)>,
@@ -319,21 +320,9 @@ impl Ctx {
         let access = self.access_class(&watched, exempt, force)?;
         let (listing, static_selector, selector_reads) = self.dispatch_listing(&watched)?;
         let prior = self.prior_reads(&tr)?;
-        #[cfg(feature = "replay-key-form")]
-        let pre = tr.walk.pre.lines().fold(String::new(), |text, line| {
-            text + &self.keyed_line(line) + "\n"
-        });
-        #[cfg(not(feature = "replay-key-form"))]
-        let pre = tr.walk.pre.as_str();
-        let taken_roles: Vec<String> = ordered
-            .iter()
-            .map(|(key, tt)| {
-                let zeroed = layout.zeroed.contains(key);
-                self.digest_role(&key.0, &key.1, tt.shape.len(), zeroed)
-            })
-            .collect();
+        let taken_roles: Vec<String> = ordered.iter().map(|(key, _)| key.0.clone()).collect();
         let keys = DigestKeys {
-            pre: &pre,
+            pre: tr.walk.pre.as_str(),
             roles: &taken_roles,
         };
         let (fields, digest) =
@@ -463,9 +452,9 @@ impl Ctx {
         &self.table.classes[self.nodes[tr.objs[i as usize] as usize].class]
     }
 
-    /// Whether the node, a sink on a `plane_out` plane, is a write the runtime zeroes the plane for: an add or an or (their
-    /// fold starts from zero), a sample sum or an ordered accumulate. The other updates fold into or replace the value the
-    /// caller gave the plane, so it is kept.
+    /// Whether the node, a sink on a `plane_out` plane, is a write that only accumulates: an add or an or, a sample sum or
+    /// an ordered accumulate. A plane the runtime makes for such a write starts at zero; a plane the caller binds is never
+    /// zeroed, so the write folds into what it holds. The other updates replace or combine with the caller's value.
     pub fn zeroes_plane(&self, node: u32, role: &str) -> Result<bool, Fault> {
         if role != "plane_out" {
             return Ok(false);
@@ -1155,7 +1144,7 @@ pub unsafe extern "C" fn rx_walk_order(
 }
 
 /// The text of one field of a walk, through the two-call text protocol. Not exported: only the
-/// replay tools in rs/support read the walk's fields as text, to compare them with recorded ones;
+/// tests in rs/support read the walk's fields as text;
 /// a backend asks the typed answers (`rx_walk_binds`, `rx_walk_args`, `rx_canonical_like`).
 ///
 /// # Safety

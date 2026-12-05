@@ -1745,8 +1745,11 @@
     "grid"
    ],
    "dedup": [
-    "one",
-    "f:op"
+    "tup",
+    "f:op",
+    "fx:contract:auto",
+    "fieldif:kept:key",
+    "fieldif:grid:key"
    ],
    "state": [
     "op",

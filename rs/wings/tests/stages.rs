@@ -480,3 +480,61 @@ fn a_minimum_in_lane_order_with_a_winner_plane_is_followed_by_a_launch_that_reco
     assert_eq!(found, Stages::Whole);
     rx_ctx_free(c);
 }
+
+/// Oracle: the design written by hand: a kernel that stores into a plane, records the winners of that plane's elements itself and
+/// reads them is four launches: the store of the values with the reset of the winners, the fold of the lane numbers, and the read.
+#[test]
+fn a_winner_plane_a_kernel_writes_and_reads_is_written_in_the_launches_before_its_readers() {
+    let c = fresh();
+    let leaf = |kind: &str, role: &str, name: &str, dtype: &str| {
+        let fields = format!(
+            "((\"kind\", \"{kind}\"), (\"role\", \"{role}\"), (\"name\", \"{name}\"), (\"quantity\", None), (\"wire_index\", 0), (\"sorted\", False))"
+        );
+        make(c, "Leaf", dtype, &[], &[], &fields)
+    };
+    let x = leaf("vocab_read", "plane_in", "x", "f64");
+    let key = leaf("vocab_read", "plane_in", "key", "i32");
+    let at = |plane: &str, dtype: &str| {
+        let table = leaf("table_read", "lookup", plane, dtype);
+        make(
+            c,
+            "At",
+            dtype,
+            &[],
+            &[table, key],
+            "((\"edge\", \"unchecked\"),)",
+        )
+    };
+    let write = |name: &str, op: &str, value: u32, dtype: &str| {
+        let fields = format!(
+            "((\"kind\", \"update\"), (\"name\", \"{name}\"), (\"role\", \"plane_out\"), (\"op\", \"{op}\"), (\"order\", \"any\"), (\"reduced\", None), (\"axes\", ((\"bin\", 4),)))"
+        );
+        make(c, "Update", dtype, &[], &[value, key], &fields)
+    };
+    let winner = at("held_winner", "i32");
+    let value = write("held", "store", x, "f64");
+    let reset = write("held_winner", "store", key, "i32");
+    let record = write("held_winner", "min", at("held", "f64"), "f64");
+    let seed = make(
+        c,
+        "Assign",
+        "i32",
+        &[],
+        &[winner],
+        "((\"kind\", \"assign\"), (\"role\", \"mutable\"), (\"name\", \"out\"))",
+    );
+    let sinks = [seed, record, reset, value];
+    let mut ranked = facts();
+    ranked.winners = vec![("held_winner".into(), "held".into())];
+    let found = stages(unsafe { &mut *c }, &sinks, &ranked).unwrap();
+    let Stages::Cut(cut) = found else {
+        panic!("not cut: {found:?}")
+    };
+    let launches: Vec<Vec<u32>> = cut.stages.iter().map(|s| s.sinks.clone()).collect();
+    assert_eq!(launches, [vec![reset, value], vec![record], vec![seed]]);
+    assert_eq!(
+        stages(unsafe { &mut *c }, &sinks, &facts()).unwrap(),
+        Stages::Whole
+    );
+    rx_ctx_free(c);
+}

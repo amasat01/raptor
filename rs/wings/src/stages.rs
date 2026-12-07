@@ -106,11 +106,20 @@ fn reduces(ctx: &Ctx, node: u32) -> bool {
     is_a(ctx, node, "ReduceSamples") || is_a(ctx, node, "BlockSum")
 }
 
-/// The depth of every node: the number of reductions over samples and members of team linear algebra on its deepest path.
-fn depths(ctx: &Ctx, order: &[u32], members: &HashSet<u32>) -> R<HashMap<u32, usize>> {
+/// The depth of every node: the number of reductions over samples and members of team linear algebra on its deepest path; a
+/// read of a plane in `finished` is as deep as the launch of the plane's last write.
+fn depths(
+    ctx: &Ctx,
+    order: &[u32],
+    members: &HashSet<u32>,
+    finished: &HashMap<String, usize>,
+) -> R<HashMap<u32, usize>> {
     let mut depth = HashMap::new();
     for &node in order {
-        let mut below = 0;
+        let mut below = match is_a(ctx, node, "Leaf") {
+            true => *finished.get(&ctx.str_field(node, "name")?).unwrap_or(&0),
+            false => 0,
+        };
         for c in &ctx.nodes[node as usize].ops {
             below = below.max(operand_depth(ctx, &depth, *c)?);
         }
@@ -128,6 +137,80 @@ fn operand_depth(ctx: &Ctx, depth: &HashMap<u32, usize>, c: u32) -> R<usize> {
         None if is_a(ctx, c, "LoopIndex") || is_a(ctx, c, "LoopCarry") => Ok(0),
         None => refuse(format!("node {c} is read before its depth is known")),
     }
+}
+
+/// The planes of the stated winners that the kernel's own sinks write and read: a winner plane it records itself, and the plane
+/// that winner ranks when it writes that too. A read of such a plane sees it finished.
+fn finished_planes(
+    ctx: &Ctx,
+    sinks: &[u32],
+    order: &[u32],
+    winners: &[(String, String)],
+) -> R<Vec<String>> {
+    let (mut written, mut read) = (HashSet::new(), HashSet::new());
+    for &sink in sinks {
+        if is_a(ctx, sink, "Update") {
+            written.insert(ctx.str_field(sink, "name")?);
+        }
+    }
+    for &node in order {
+        if is_a(ctx, node, "Leaf") {
+            read.insert(ctx.str_field(node, "name")?);
+        }
+    }
+    let own = winners
+        .iter()
+        .filter(|(winner, _)| written.contains(winner));
+    let names = own.flat_map(|(winner, ranked)| [winner, ranked]);
+    Ok(names
+        .filter(|name| written.contains(*name) && read.contains(*name))
+        .cloned()
+        .collect())
+}
+
+/// The launch a sink writing a finished plane lands in: after the reductions its value reads, and for a fold into a plane the
+/// kernel also stores into, after those stores.
+fn write_stage(ctx: &Ctx, sinks: &[u32], sink: u32, depth: &HashMap<u32, usize>) -> R<usize> {
+    let name = ctx.str_field(sink, "name")?;
+    let mut stage = stage_at(depth, sink)? + 1;
+    if !is_update_of(ctx, sink, "store")? {
+        for &other in sinks {
+            if is_update_of(ctx, other, "store")? && ctx.str_field(other, "name")? == name {
+                stage = stage.max(stage_at(depth, other)? + 2);
+            }
+        }
+    }
+    Ok(stage)
+}
+
+/// For each finished plane, the launch of its last write.
+fn finished_levels(
+    ctx: &Ctx,
+    sinks: &[u32],
+    order: &[u32],
+    members: &HashSet<u32>,
+    planes: &[String],
+) -> R<HashMap<String, usize>> {
+    let unwritten: HashMap<String, usize> = planes.iter().map(|p| (p.clone(), 0)).collect();
+    let mut level = unwritten.clone();
+    // a plane's write may read another finished plane, so each round settles at least one more plane
+    for _ in 0..=planes.len() {
+        let depth = depths(ctx, order, members, &level)?;
+        let mut next = unwritten.clone();
+        for &sink in sinks {
+            if let Some(last) = next.get_mut(&ctx.str_field(sink, "name").unwrap_or_default()) {
+                *last = (*last).max(write_stage(ctx, sinks, sink, &depth)?);
+            }
+        }
+        if next == level {
+            return Ok(level);
+        }
+        level = next;
+    }
+    refuse(format!(
+        "a plane read finished is written from its own finished value: {}",
+        planes.join(", ")
+    ))
 }
 
 /// A plane name for a cell that no node of the kernel uses.
@@ -241,12 +324,14 @@ fn stage_at(stage_of: &HashMap<u32, usize>, node: u32) -> R<usize> {
     }
 }
 
-/// The stage each sink lands in, moved later when a later stage reads the plane the sink writes.
+/// The stage each sink lands in, moved later when a later stage reads the plane the sink writes; a plane in `finished` is the
+/// other way round, its readers already lie after its writes.
 fn settle(
     ctx: &Ctx,
     sinks: &[u32],
     cuts: &[(u32, bool)],
     depth: &HashMap<u32, usize>,
+    finished: &HashMap<String, usize>,
 ) -> R<HashMap<u32, usize>> {
     // a store into team scratch lands after the reductions its value reads (the store itself is not among the depths' nodes)
     let held = |sink: u32| match is_a(ctx, sink, "TeamStore") {
@@ -259,7 +344,12 @@ fn settle(
     };
     let mut stage_of: HashMap<u32, usize> = HashMap::new();
     for &sink in sinks {
-        stage_of.insert(sink, depth_of(held(sink))? + 1);
+        let name = ctx.str_field(sink, "name").unwrap_or_default();
+        let stage = match finished.contains_key(&name) {
+            true => write_stage(ctx, sinks, sink, depth)?,
+            false => depth_of(held(sink))? + 1,
+        };
+        stage_of.insert(sink, stage);
     }
     let mut readers: Vec<(u32, HashSet<String>)> = vec![];
     for &sink in sinks {
@@ -284,7 +374,10 @@ fn settle(
         for &sink in sinks {
             let name = ctx.str_field(sink, "name").unwrap_or_default();
             let later = last.get(name.as_str()).copied().unwrap_or(0);
-            if !is_a(ctx, sink, "SampleSum") && later > stage_at(&stage_of, sink)? {
+            if !is_a(ctx, sink, "SampleSum")
+                && !finished.contains_key(&name)
+                && later > stage_at(&stage_of, sink)?
+            {
                 moved.push((sink, later));
             }
         }
@@ -341,11 +434,13 @@ pub fn stages(ctx: &mut Ctx, sinks: &[u32], facts: &StageFacts) -> R<Stages> {
     }
     let groups = team::groups(ctx, &order, sinks, &facts.team)?;
     let ranks = winner::sinks(ctx, sinks, &facts.winners)?;
+    let finished = finished_planes(ctx, sinks, &order, &facts.winners)?;
     if cuts.is_empty()
         && groups.is_empty()
         && scattered.is_empty()
         && logs.is_empty()
         && ranks.is_empty()
+        && finished.is_empty()
     {
         return Ok(Stages::Whole);
     }
@@ -363,7 +458,7 @@ pub fn stages(ctx: &mut Ctx, sinks: &[u32], facts: &StageFacts) -> R<Stages> {
         ctx,
         (sinks, &order, &cuts),
         (groups, scattered, logs),
-        (ranks, facts),
+        (ranks, &finished, facts),
     )
     .map(Stages::Cut)
 }
@@ -488,16 +583,17 @@ fn cut_stages(
     ctx: &mut Ctx,
     (given, order, cuts): (&[u32], &[u32], &[u32]),
     (groups, scattered, logs): (Vec<Group>, scatter::Slots, Vec<Log>),
-    (ranks, facts): (Vec<u32>, &StageFacts),
+    (ranks, finished, facts): (Vec<u32>, &[String], &StageFacts),
 ) -> R<Cut> {
     let (cell_of, marks) = name_cells(ctx, given, order, cuts)?;
     let blocks = blockteam::blocks(ctx, given, order, facts.in_place)?;
     let (sinks, out_node) = team_inputs(ctx, given, (&groups, &blocks))?;
     let sinks = &sinks[..];
     let members: HashSet<u32> = out_node.keys().copied().collect();
-    let depth = depths(ctx, order, &members)?;
+    let level = finished_levels(ctx, sinks, order, &members, finished)?;
+    let depth = depths(ctx, order, &members, &level)?;
     let (keyed_of, cell_plane) = cell_planes(ctx, cuts, &cell_of)?;
-    let stage_of = settle(ctx, sinks, &marks, &depth)?;
+    let stage_of = settle(ctx, sinks, &marks, &depth, &level)?;
     let count = stage_of
         .values()
         .chain(cuts.iter().map(|c| &depth[c]))

@@ -1,6 +1,6 @@
 #!/bin/sh
 # The Rust legs of the gate. Usage: sh ci/gate_rs.sh [leg ...]   (no argument: every leg, in this order)
-#   fmt clippy test headers exports globals nopython words
+#   fmt clippy test headers exports globals nopython hardware words
 # Each leg prints what it examined and is RED when it examined nothing. Legs run one after the other (cargo at -j 2) and
 # the exit status is non-zero when any leg is red. Needs cargo, clang and nm on PATH; no network.
 cd "$(dirname "$0")/.." || exit 2
@@ -85,6 +85,16 @@ leg_nopython() {
   [ -z "$hits" ] || { echo "$hits"; echo "RED: a python crate is in the compiled path"; return 1; }
 }
 
+# The IR core and its door name no vendor, instruction set or device model: a card of a wing may (rs/wings), the code that
+# reads it may not. Lane, team and launch are IR vocabulary and are not on the list.
+leg_hardware() {
+  files=$(git ls-files rs/core rs/ir rs/support | grep -E '\.(rs|json|h)$'); n=$(echo "$files" | grep -c .)
+  echo "examined: $n files under rs/core rs/ir rs/support"; need hardware "$n" || return 1
+  # shellcheck disable=SC2086
+  hits=$(grep -niE '(^|[^A-Za-z0-9])(cuda|nvidia|nvrtc|ptx|cubin|fatbin|warps?|smem|avx[0-9]*|neon|sse[0-9]*|xeon|gpus?|p2000|l1d|l[123][ _-]cache|cachelines?|sm_[0-9]+)([^A-Za-z0-9]|$)' $files)
+  [ -z "$hits" ] || { echo "$hits" | head -10; echo "RED: a hardware name in the IR core: $(echo "$hits" | wc -l | tr -d ' ') line(s)"; return 1; }
+}
+
 # Counts of front-end and target words per file, against ci/rs_words_allowed.txt (file:word:count # reason): the list may only shrink.
 words_now() {
   # shellcheck disable=SC2046
@@ -111,7 +121,7 @@ leg_words() {
   [ -z "$bad" ] || { echo "$bad" | head -15; echo "RED: words differ from ci/rs_words_allowed.txt"; return 1; }
 }
 
-legs=${*:-fmt clippy test headers exports globals nopython words}
+legs=${*:-fmt clippy test headers exports globals nopython hardware words}
 green=; red=
 for l in $legs; do
   echo "== $l"

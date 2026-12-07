@@ -1,7 +1,7 @@
 //! The per-branch cost of dispatch groups against the Python model's own answers.
 //!
-//! Oracle: `tests/data/cost_oracle.json`, written by `tests/tools/gen_cost_oracle.py` by running the Python cost model
-//! (`dispatch_costs`) on each kernel. Each case holds the kernel's IR dump, its walk order as positions in the dump, and the
+//! Oracle: `tests/data/cost_oracle.json`, frozen: recorded once from the old Python cost model
+//! (`dispatch_costs`, now deleted) on each kernel; there is no recorder to rerun. Each case holds the kernel's IR dump, its walk order as positions in the dump, and the
 //! recorded cost of every branch of every dispatch group.
 use raptor_ir::record::Ctx;
 use raptor_support::safe::{rx_ctx_free, rx_ctx_new, rx_last_error, rx_load, RX_OK};

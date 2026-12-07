@@ -104,16 +104,3 @@ group
 
 marshal
   To convert an array into exactly the layout a compiled call expects.
-
-protocol
-  A `typing.Protocol`: an implementation satisfies it by shape, without inheriting from anything in raptor.
-
-DLPack
-  The standard for sharing an array's memory between frameworks without copying. It is the contract the family's array crossings rely on. See [Interoperability](/content/interop_protocols).
-
-certification row
-  One named, executable claim about a crossing between two frameworks, such as "numpy to torch keeps the same pointer". Every owning repository's tests register against the rows. See [Interoperability](/content/interop_protocols) and {doc}`devguide/contributing_a_certification_row`.
-
-certification matrix
-  The table of all certification rows, showing which crossings are certified today.
-```

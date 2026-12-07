@@ -1,4 +1,4 @@
-// Generates the class specs (class names, slots, dedup recipes, watch flags, constants) from raptor/ir/core.json, the manifest of
+// Generates the class specs (class names, slots, dedup recipes, watch flags, constants) from rs/core/data/core.json, the manifest of
 // the core kinds. No dependency: the reader is src/json.rs, shared with the binding.
 #[path = "src/json.rs"]
 mod json;
@@ -251,8 +251,8 @@ fn emit_classes(cl: &[ClassRow], out: &mut String) {
 
 /// Writes the generated specs file into the build output directory.
 fn main() {
-    println!("cargo:rerun-if-changed=../../raptor/ir/core.json");
-    let m = json::parse(&fs::read_to_string("../../raptor/ir/core.json").unwrap()).unwrap();
+    println!("cargo:rerun-if-changed=data/core.json");
+    let m = json::parse(&fs::read_to_string("data/core.json").unwrap()).unwrap();
     let mut out = String::from("/// The list constants of the manifest, by name.\npub static CONSTS: &[(&str, &[&str])] = &[\n");
     emit_constants(&m, &mut out);
     emit_facts(&m, &mut out);

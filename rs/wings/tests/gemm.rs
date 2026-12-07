@@ -1,7 +1,7 @@
 //! The matrix product of a contraction against what the old route planned.
 //!
-//! Oracle: `tests/data/gemm_oracle.json`, written by `tests/tools/gen_gemm_oracle.py` by running `eagle.gemm._route._Route` (the
-//! route's own planning) on each kernel for two lane counts. Each case holds the kernel's IR dump, its sinks, its staged planes and
+//! Oracle: `tests/data/gemm_oracle.json`, frozen: recorded once from `eagle.gemm._route._Route` (the
+//! old route's own planning, now deleted) on each kernel for two lane counts; there is no recorder to rerun. Each case holds the kernel's IR dump, its sinks, its staged planes and
 //! the plans (null: the old route did not take the kernel).
 use raptor_ir::record::Ctx;
 use raptor_support::safe::{rx_ctx_free, rx_ctx_new, rx_last_error, rx_load, RX_OK};

@@ -1,7 +1,7 @@
 //! The contraction recogniser against the old recogniser's own answers.
 //!
-//! Oracle: `tests/data/contraction_oracle.json`, written by `tests/tools/gen_contraction_oracle.py` by running
-//! `hawk.passes.contraction.recognize` on each kernel. Each case holds the kernel's IR dump, its sinks as positions in the dump,
+//! Oracle: `tests/data/contraction_oracle.json`, frozen: recorded once from the old recogniser
+//! (`hawk.passes.contraction.recognize`, now deleted) on each kernel; there is no recorder to rerun. Each case holds the kernel's IR dump, its sinks as positions in the dump,
 //! the names of its staged planes and the record the old recogniser answered (null: not a contraction).
 use raptor_ir::record::Ctx;
 use raptor_support::safe::{rx_ctx_free, rx_ctx_new, rx_last_error, rx_load, RX_OK};

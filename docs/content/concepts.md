@@ -1,53 +1,37 @@
 # Concepts
 
-A short map of why raptor is shaped the way it is. Unfamiliar words (manifest, sidecar, kernel, capability and so on) are explained in the [glossary](/content/glossary).
+A short map of why raptor is shaped the way it is. Unfamiliar words (manifest, sidecar, kernel and so on) are explained in the [glossary](/content/glossary).
 
-## Three modules, one direction of dependency
+## One declaration, several readers
 
-- `raptor.schema` is the kernel-manifest contract: a bird-neutral core layer
-  (`raptor.schema.manifest`) that any producer can write against, plus one
-  extension (`raptor.schema.blocks`, the `graph_block` descriptor family)
-  that a producer never has to import. `raptor.schema.dtypes` carries the
-  scalar-type vocabulary both layers share.
-- `raptor.protocols` holds the lowered-unit record (`raptor.protocols.unit`): the plain data a lowering hands to a backend.
-- `raptor.conformance` is the interop declaration: which array frameworks
-  the family bridges to, which crossings are certified today, and the row
-  catalogue every owning repository's test suite is written against. See
-  [Interoperability](/content/interop_protocols) for the full matrix.
-
-Dependencies between them run one way only: `schema.blocks` may import
-`schema.manifest`, never the reverse; `conformance` references `schema` by name in its documentation but never imports a framework
-object. raptor itself has **zero hard dependencies** — the whole package
-stays importable on an interpreter with no `numpy`, no `torch`, nothing.
+The IR is declared once, as data (`rs/core/data/core.json`): the kinds of node, their construction checks, their rules and the
+vocabularies they use. The dependency-free crate `rcore` reads it and provides canonical form, digest and manifest validation. The
+crates `raptor_ir`, `raptor_wings` and `raptor_support` build the IR, the declared vocabulary and the shared checks on top, and C
+headers expose them. A backend library depends on those crates by path and exports the C entry points; a front end reaches the IR
+through that library only.
 
 ## Schema versions are a transition bridge, not a replacement
 
-`schema_version` 1 and 2 both load today. A v1 manifest is legacy —
-whole-view, single-device, exactly the behavior that predates the execution
-axis. A v2 manifest adds three flat top-level keys (`exec_targets`,
-`exec_access`, `exec_op`) that declare which execution structures may run a
-body and how it touches sample-local versus cross-sample data. Absence of a
-required v2 key is a load refused, never a guessed default — see
-[`raptor.schema.manifest.check_execution_axis`](/content/api/schema) for the
-exact rules.
+`schema_version` 1 and 2 both load today (3 is the highest this era writes). A v1 manifest is legacy: whole-view, single-device,
+exactly the behavior that predates the execution axis. A v2 manifest adds three flat top-level keys (`exec_targets`,
+`exec_access`, `exec_op`) that declare which execution structures may run a body and how it touches sample-local versus
+cross-sample data. Absence of a required v2 key is a load refused, never a guessed default; the exact rules are in the
+[execution axis](/content/devguide/plugin_schema/execution_axis) page.
 
 ## For contributors
 
 Each contract has a test that fails when the contract moves without its description.
 
-| Contract | What it is | What pins it |
-|---|---|---|
-| Manifest | the `raptor.schema` fields and `validate_manifest` | `tests/test_schema_v2_execution.py` enumerates every valid and invalid execution-axis case; `tests/test_goldens.py` validates every golden; `tests/test_purity.py` keeps the core layer free of other repos' names |
-| Rows | the interop declaration in `raptor.conformance.interop` | `tests/test_docs_interop_protocols_sync.py` checks the published matrix against the declaration in both directions; `assert_rows_complete` fails an owner whose declared row did not run |
+| Contract | What pins it |
+|---|---|
+| Manifest shape and execution axis | `rs/core/tests/manifest.rs` enumerates the valid and invalid execution-axis cases |
+| Sidecars | `rs/core/tests/sidecars.rs` validates every golden sidecar and a table of refused edits |
+| Canonical key text | `rs/core/tests/keytext.rs` against recorded reference output |
+| No hardware names | the `hardware` leg of `ci/gate_rs.sh` |
 
-A change to a contract changes the test and the page in the same pull request. To add a row, follow [Contributing a certification row](/content/devguide/contributing_a_certification_row).
+A change to a contract changes the test and the page in the same pull request.
 
 ## Where to read next
 
-- [Tutorials](/content/tutorials) walk through the schema, the protocols and
-  the conformance matrix hands-on.
-- [Interoperability](/content/interop_protocols) is the family's reference
-  interop page — the row-by-row certification matrix lives there, not here.
+- [Plugin schema](/content/devguide/plugin_schema) is the file-format reference.
 - [Glossary](/content/glossary) explains the family's shared words.
-- [API reference](/content/api/index) is the generated signature-level detail
-  for everything mentioned above.

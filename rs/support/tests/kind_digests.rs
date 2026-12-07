@@ -1,5 +1,5 @@
 //! One pinned walk digest per kind the core declares: the smallest valid graph holding a node of the kind, walked to its digest.
-//! Reference: raptor/ir/core.json for the kinds, tests/data/kind_digests.json for the digests of this build. Kinds that cannot
+//! Reference: rs/core/data/core.json for the kinds, tests/data/kind_digests.json for the digests of this build. Kinds that cannot
 //! stand alone (a leaf, a loop's index, a group's scratch, a parameter) are walked in their smallest host, so kinds that share a
 //! host share a digest. A kind without an entry fails, and so does an entry for a kind the core no longer declares, so a kind
 //! cannot arrive or leave unpinned.
@@ -13,7 +13,7 @@ use raptor_support::groups::{
 use rcore::json;
 
 /// The core's declaration of its kinds.
-const CORE: &str = include_str!("../../../raptor/ir/core.json");
+const CORE: &str = include_str!("../../core/data/core.json");
 
 /// The digests recorded from this build, by kind.
 const PINNED: &str = include_str!("data/kind_digests.json");

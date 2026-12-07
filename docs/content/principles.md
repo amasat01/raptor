@@ -36,7 +36,7 @@ family's layers and are never reimplemented inside an application or an example.
 
 Each is already in force and checked somewhere.
 
-- **raptor has no dependencies.** Its `pyproject.toml` declares none. (*Focus and clear boundaries*)
+- **raptor has no dependencies.** Its Rust workspace builds from its own four crates and nothing else. (*Focus and clear boundaries*)
 - **aether is header-only C++23.** The Python arrays sit on top of it.
   (*Efficiency safeguards portability*)
 - **eagle reaches a backend only through a versioned C seam**, `eagle-backend/1`, which only grows within a major version.

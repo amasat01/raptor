@@ -84,8 +84,8 @@ page:
 * :download:`manifest-v1.schema.json </schemas/manifest-v1.schema.json>`
 * :download:`sidecar-v1.schema.json </schemas/sidecar-v1.schema.json>`
 
-The schema version is single-sourced from :data:`raptor.schema.manifest.SCHEMA_VERSION`
-(Python; re-exported as ``eagle.roles.SCHEMA_VERSION``) ≡
+The schema version is single-sourced from the ``schema.SCHEMA_VERSION`` row of ``rs/core/data/core.json``
+(Rust: ``rcore::facts``) ≡
 ``plugin/roles.h::kPluginSchemaVersion`` (C++); its current frozen value is
 **1**.
 

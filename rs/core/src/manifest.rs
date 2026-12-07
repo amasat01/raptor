@@ -5,7 +5,7 @@
 
 use crate::pjson::Json;
 
-// every vocabulary below is a fact of raptor/ir/core.json (consts, group "schema"), read by every reader of the manifest
+// every vocabulary below is a fact of rs/core/data/core.json (consts, group "schema"), read by every reader of the manifest
 pub use crate::facts::{AETHER_ABI_V1, AETHER_ABI_V2, MAX_SCHEMA_VERSION, SCHEMA_VERSION};
 use crate::facts::{
     ALL_PATTERNS, BLOCK_TOP_LEVEL_KEY_ORDER as ORDER_BLOCKS, EXEC_ACCESS_CLASSES as EXEC_ACCESS,

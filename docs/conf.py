@@ -11,9 +11,6 @@
 import os
 import sys
 
-# -- Make raptor importable for autosummary + notebook execution.
-sys.path.insert(0, os.path.abspath('..'))            # the `raptor` package root
-
 # -- Project information -----------------------------------------------------
 
 project = 'raptor'
@@ -43,18 +40,11 @@ except ImportError:   # docs/requirements.txt installs it; an offline local buil
 
 # -- General configuration ---------------------------------------------------
 
-# raptor has no C++ to document, so there is deliberately no breathe / doxygen
-# here. myst_nb pulls in MyST and adds executable Jupyter notebooks; autodoc +
-# autosummary generate the Python API reference from the installed package.
+# The pages are hand-written prose and the JSON Schema files; there is no generated API reference.
 extensions = [
     'myst_nb',
     'sphinx_design',
     'sphinx.ext.mathjax',
-    'sphinx.ext.autodoc',
-    'sphinx.ext.autosummary',
-    'sphinx.ext.napoleon',
-    'sphinx.ext.viewcode',
-    'sphinx_autodoc_typehints',
     'sphinx_copybutton',
     'raptor_docs.sphinx',
 ]
@@ -69,36 +59,8 @@ myst_enable_extensions = [
     "amsmath",
 ]
 
-# -- Notebook execution (myst_nb) --------------------------------------------
-# Tutorials are executed LOCALLY (`make nbexec`) and committed WITH their outputs. CI has
-# no CUDA toolchain and never installs hawk/eagle (raptor itself has zero
-# hard dependencies — see the GitHub Actions `ci.yml`/`docs.yml` jobs), so it
-# must never attempt to execute them: `nb_execution_mode = "off"` there,
-# rendering exactly the committed outputs. Locally, "auto" re-executes a
-# notebook myst-nb considers incomplete (see `make nbexec`/`make nbcheck`,
-# the actual gates — this is a convenience for `make html` during authoring,
-# not the thing that enforces freshness).
-nb_execution_mode = "off" if os.environ.get("CI") else "auto"
-nb_execution_raise_on_error = True
-nb_execution_timeout = 3600
-nb_merge_streams = True
-
-# -- Python API reference (autosummary/autodoc) ------------------------------
-autosummary_generate = True
-autosummary_imported_members = False
-napoleon_google_docstring = True
-napoleon_numpy_docstring = True
-autodoc_member_order = "bysource"
-autodoc_typehints = "description"
-
-# myst_nb registers .md (MyST) and .ipynb (executable notebooks) on its own; .rst
-# stays the Sphinx default. We deliberately leave source_suffix unset so
-# autosummary writes only .rst stubs (an explicit .md mapping makes it emit
-# duplicate .md + .rst stubs for every API entry).
-
 # Templates and exclusions
-templates_path = ['_templates']
-exclude_patterns = ['_templates', '_build', 'Thumbs.db', '.DS_Store', 'README.md']
+exclude_patterns = ['_build', 'Thumbs.db', '.DS_Store', 'README.md']
 
 # -----------------------------------------------------------------------------
 # HTML output

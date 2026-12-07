@@ -476,6 +476,28 @@ fn dialect_feathers_and_spelling() {
 }
 
 #[test]
+fn a_select_is_built_from_a_condition_and_two_arms_and_takes_their_type() {
+    let c = rx_ctx_new();
+    let (_, cond) = mk(c, "Const", "bool", &[], None, &[], "(('literal', True),)");
+    let a = ok(c, "Const", &[], "(('literal', 1.0),)");
+    let b = ok(c, "Const", &[], "(('literal', 2.0),)");
+    assert_eq!(
+        mk(c, "Select", "f64", &[], None, &[cond, a, b], "()").0,
+        RX_OK
+    );
+    // the type rule of the kind: a select of f64 arms is f64, whatever type is stated
+    assert_eq!(
+        mk(c, "Select", "f32", &[], None, &[cond, a, b], "()").0,
+        RX_REFUSED
+    );
+    assert_eq!(
+        err(c),
+        "select: type f32 [] is not what its result rule derives, the type of operand 1"
+    );
+    rx_ctx_free(c);
+}
+
+#[test]
 fn rule_before_constructor_and_evaluator_failures() {
     let c = rx_ctx_new();
     let x = ok(c, "Const", &[], "(('literal', 1.0),)");

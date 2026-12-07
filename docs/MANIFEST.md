@@ -1,5 +1,5 @@
 # The manifest format of raptor: the IR extension protocol, as data
-Normative: sections 1-7 and 10, language-neutral | 8-9 informative. The core kinds are `raptor/ir/core.json`; `tools/kinds_diff.py` reports what changed between two versions of it, kind by kind.
+Normative: sections 1-7 and 10, language-neutral | 8-9 informative. The core kinds are `rs/core/data/core.json`.
 ## 1. Vocabulary
 An EXTENSION has an id and a version and ships a manifest (data). The manifest has the arms `kinds` and `primitives` beside
 `backends` and `spellings`. A DIALECT is a named group of kinds in one extension. The core kinds (every op, leaf, sink, terminal)
@@ -22,7 +22,7 @@ uses is created and held by the front end (hawk).
 - `diff`: `none` (default: differentiating it refuses by name) or `core:<kind>`.
 - `feathers`: named properties of the kind, from the CLOSED list the core table owns (`KIND_FEATHERS`, one line of meaning each; an unknown one is refused by name). A reader asks `has_feather(node, name)` and never a wing; a refining kind has the feathers of what it refines; a feather is no part of identity or of the walk. An operation of the generic op kind states feathers in the table arm `op_feathers` (`{op: [names]}`).
 ## 2b. Core kinds in the same format
-raptor's own manifest (`raptor/ir/core.json`, extension id `raptor`, dialect `core`) is a manifest like any other: its `kinds` arm declares the core kinds, and
+raptor's own manifest (`rs/core/data/core.json`, extension id `raptor`, dialect `core`) is a manifest like any other: its `kinds` arm declares the core kinds, and
 `kinds.load_manifest(registry, manifest, first_party)` loads it and every extension's (simt through the same call). A row that names a `class` is a CORE kind: its
 Python class is generated from the row at import and the Rust build script reads the same row; any other row is a dialect kind and goes through `declare`.
 Arms added beside `kinds`: `consts` (name -> list of strings, or one string; a name written `group.NAME` is a FACT held once for both languages: a string, an integer or a list of strings, read by `raptor/_facts.py` in Python and compiled by `rs/core/build.rs` into the module `facts` of the core; see `tests/test_one_home.py`), `records` (`{name, fields: ["f", "g=default"]}`: frozen dataclasses), `checks`

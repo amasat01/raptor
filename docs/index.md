@@ -6,18 +6,14 @@
 
 # raptor
 
-raptor describes a compiled GPU function (a "kernel") in a small dict, so
-one package can build it and another can run it.
+raptor is the IR of the family: the node kinds of a numerical program, the rules that type, check and differentiate them, and the
+canonical form and digest that identify a program. It is declared as data and read by Rust crates with C headers, so a backend
+library such as [eagle](https://github.com/amasat01/eagle)'s can build on it and a front end such as
+[hawk](https://github.com/amasat01/hawk) reaches it through that library.
 
 ```{raw} html
 :file: _static/ecosystem/ecosystem_cards_raptor.html
 ```
-
-It is pure Python with **zero hard dependencies**, so a kernel producer such
-as [hawk](https://github.com/amasat01/hawk) and an executor such as
-[eagle](https://github.com/amasat01/eagle) can both build on it directly —
-see [Concepts](content/concepts) for how the manifest format and the
-shape-checking contracts fit together.
 
 ```{image} _static/capmap.svg
 :alt: Which tool has a documented way to do each block of work, on the CPU and the GPU
@@ -31,19 +27,18 @@ shape-checking contracts fit together.
 
 raptor has no benchmarks of its own. [The family comparison](https://amasat01.github.io/compare.html) shows eagle running hawk kernels that follow raptor's manifest, next to the other tools.
 
-```python
-from raptor.schema import validate_manifest
+A kernel's manifest, as the plugin schema defines it:
 
-manifest = {
-    "schema_version": 2,
-    "pattern": "pure",
-    "aether_abi": "aether-abi/2",
-    "exec_targets": ["host", "device"],
-    "exec_access": "sample_local",
-    "plugins": [{"id": "two_body_step", "order": 0, "enabled": True, "artifact": "two_body_step.ptx",
-                "sidecar": "two_body_step.json", "format": "ptx"}],
+```json
+{
+  "schema_version": 2,
+  "pattern": "pure",
+  "aether_abi": "aether-abi/2",
+  "exec_targets": ["host", "device"],
+  "exec_access": "sample_local",
+  "plugins": [{"id": "two_body_step", "order": 0, "enabled": true, "artifact": "two_body_step.ptx",
+               "sidecar": "two_body_step.json", "format": "ptx"}]
 }
-validate_manifest(manifest)  # raises on a malformed or out-of-order document
 ```
 
 | key | meaning |
@@ -72,58 +67,18 @@ deployment route (hawk's kernels and manifest loading need eagle to run).
 ::::{grid} 2
 :gutter: 3
 
-:::{grid-item-card} {octicon}`desktop-download` Install
-:link: content/installation
+:::{grid-item-card} {octicon}`book` Plugin schema
+:link: content/devguide/plugin_schema
 :link-type: doc
-Pip install, zero hard dependencies, verify in one line.
+The manifest and sidecar file formats, with the machine-readable JSON Schema files.
 :::
 
-:::{grid-item-card} {octicon}`rocket` Quickstart
-:link: content/quickstart
+:::{grid-item-card} {octicon}`light-bulb` Concepts
+:link: content/concepts
 :link-type: doc
-Build and validate a kernel manifest in under five minutes.
+One declaration, several readers; what pins each contract.
 :::
-
-:::{grid-item-card} {octicon}`mortar-board` Tutorials
-:link: content/tutorials
-:link-type: doc
-What the contracts buy you, the manifest schema, the protocol contracts, and
-the certification matrix.
-:::
-
-:::{grid-item-card} {octicon}`code` API reference
-:link: content/api/index
-:link-type: doc
-Every public class and function in `raptor.schema`, `raptor.protocols` and
-`raptor.conformance`.
-:::
-
 ::::
-
-```{toctree}
-:caption: Start here
-:maxdepth: 1
-:hidden:
-
-content/installation
-content/quickstart
-```
-
-```{toctree}
-:caption: Tutorials
-:maxdepth: 1
-:hidden:
-
-content/tutorials
-```
-
-```{toctree}
-:caption: How-to guides
-:maxdepth: 1
-:hidden:
-
-content/howto
-```
 
 ```{toctree}
 :caption: Explanation
@@ -139,7 +94,7 @@ content/explanation
 :hidden:
 
 content/devguide/plugin_schema
-content/api/index
+MANIFEST
 content/glossary
 ```
 

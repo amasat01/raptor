@@ -1252,6 +1252,13 @@ fn item<'py>(py: Python<'py>, node: &Bound<'py, PyAny>, it: &Item) -> PyResult<O
             V::Tuple(o)
         }
         Item::Body => V::Str(loops::body_key(py, node)?),
+        Item::Structure(f) => {
+            let held = node.getattr(*f)?;
+            if held.is_none() {
+                return Ok(None);
+            }
+            V::Str(loops::structure_key(&held)?)
+        }
         Item::LitIfSet(l, f) => {
             if node.getattr(*f)?.is_none() {
                 return Ok(None);

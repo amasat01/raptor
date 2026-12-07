@@ -224,8 +224,9 @@ fn the_cell_sinks_are_the_recorded_ones() {
         let value = build(&mut c, &leaf("x", &shape, "f64"), &mut leaves);
         let op = case.get("op").and_then(J::str).unwrap();
         let reduction = if matches!(case.get("keyed"), Some(J::Bool(true))) {
-            let key = build(&mut c, &leaf("k", &[], "i32"), &mut leaves);
-            let count = build(&mut c, &leaf("n", &[], "i32"), &mut leaves);
+            // a key holds only lane indices and the count only extents: the sample count is one
+            let key = c.make("SampleIndex", "i32", &[], None, &[], "()").unwrap();
+            let count = c.make("Leaf", "i32", &[], None, &[], "(('kind', 'nsamples'), ('role', 'nsamples'), ('name', 'n'), ('quantity', None), ('wire_index', 0), ('sorted', False))").unwrap();
             let contract = case.get("contract").and_then(J::str).unwrap();
             let params = format!("(('op', '{op}'), ('value', #0), ('key', #1), ('count', #2), ('contract', '{contract}'), ('kept', (('net', None),)))");
             c.new_node("ReduceSamples", &params, &[value, key, count])

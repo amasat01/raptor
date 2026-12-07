@@ -29,7 +29,7 @@ Arms added beside `kinds`: `consts` (name -> list of strings, or one string; a n
 (named, reusable: `{params, steps}`). Keys added to a core row (all optional for a dialect row, ignored by `declare` for it): `class`; `refinable` (a dialect kind may
 refine it; with `role`, `wire`); `slots` (own `__slots__`); `wire_attr` (the class attribute `kind`); `params` (the constructor signature, with annotations);
 `assigns` (the slots `ctor.out` fills, in order); `binding` (`slot`|`none`); `dedup` (`none`|`py`|`one` item|`tup` items; items `f:field`, `r:field` (repr of the
-field as text), `s:text`, `k` (operand count - 1), `fx:field:v1,v2` (the field unless it is one of them)); `state`, `from`, `edges`, `from_edges`, `props` (how the
+field as text), `s:text`, `k` (operand count - 1), `fx:field:v1,v2` (the field unless it is one of them), `skey:field` (the structural key of the node the field holds, left out when it holds none)); `state`, `from`, `edges`, `from_edges`, `props` (how the
 class is read back: `@k`, `@k:plain`, `op:N`, `opq:N`, `ops:N:`, `edge:k`, `ttype`, `operands`); `watch` (`all`: the nodes the access and dispatch passes look at);
 `ctor` = `{steps, out}`: the construction CHECKS, run by one generic interpreter in the binding (`rs/binding/src/lib.rs`), in the order written.
 Steps: `["let", name, expr]`, `["check", expr, template]` (refuse with the rendered template when the expression is true), `["node", ttype_expr, operands_expr]`
@@ -44,7 +44,7 @@ feathers name known things; spelling args within the operands. The writer's spel
 At node build: operand count and families; each field present, typed, no extra; the type equals what `result` derives.
 ## 4. Canonical text of a node
 The walk key of a node is (wire, dtype, shape, tag, operand positions, identity values), so a declared kind and the class it
-replaces give the same key. Fields outside `identity` travel with the node (declared order) but never enter the digest. Values are
+replaces give the same key. Fields outside `identity` travel with the node (declared order) but never enter the digest; the edges of a class (fields that hold nodes) are among them and are never walked, so a class states an edge that is part of what it computes in its identity with `skey` (`reduce_samples`: `key`, `count`; they also hold only the nodes the `LANE_ADDRESS_*` constants list). The `reduced` edge of an `update` is outside the identity by design: it states the reduction the update stores one entry of, which is derivable from the update; the constructor refuses a `reduced` that reads a plane the value and indices do not reach, so everything it reads is reached by the operands. Values are
 written by the key-text rule of section 10. A node
 is rebuilt from (kind, type, operands, fields) by its declaration alone.
 ## 5. How a writer finds its spelling

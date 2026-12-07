@@ -106,6 +106,7 @@ fn item(x: &str) -> String {
         "names" => format!("Item::Names({})", q(p[1])),
         "skeys" => format!("Item::SinkKeys({})", q(p[1])),
         "body" => "Item::Body".to_string(),
+        "skey" => format!("Item::Structure({})", q(p[1])),
         "litif" => format!("Item::LitIfSet({}, {})", q(p[1]), q(p[2])),
         "fieldif" => format!("Item::FieldIfSet({}, {})", q(p[1]), q(p[2])),
         "fx" => format!(

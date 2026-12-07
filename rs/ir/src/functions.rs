@@ -225,7 +225,7 @@ impl Ctx {
 
     /// The structural key of a traced body: every node is keyed by a hash of its kind, type, child keys and identity; a parameter
     /// of the function by its position, so the names of the parameters of a body that never reads them do not matter.
-    fn body_key(&self, root: u32, params: &[u32]) -> Result<String, String> {
+    pub(crate) fn body_key(&self, root: u32, params: &[u32]) -> Result<String, String> {
         let mut key_of: HashMap<u32, String> = params
             .iter()
             .enumerate()

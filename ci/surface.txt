@@ -16,7 +16,6 @@ core.json class LoopIndex
 core.json class LoopValue
 core.json class Node
 core.json class Op
-core.json class Primitive
 core.json class ReduceSamples
 core.json class RoleConst
 core.json class SampleIndex
@@ -53,7 +52,6 @@ core.json const MINTED_OPS
 core.json const NAMESPACE_SEP
 core.json const PARAM_CELL
 core.json const PREDICATE
-core.json const PRIMITIVE_KIND
 core.json const QR_OPS
 core.json const QUANTITY_PACKS
 core.json const QUANTITY_ROLE_PAIRS
@@ -106,7 +104,6 @@ core.json kind loop_index
 core.json kind loop_value
 core.json kind node
 core.json kind op
-core.json kind primitive
 core.json kind reduce_samples
 core.json kind role_const
 core.json kind sample_index
@@ -463,3 +460,5 @@ core.json class Call # function
 core.json kind call # function
 core.json const FUNCTION_SCOPES # function
 core.json const FUNCTION_ACCESS # function
+core.json const LANE_ADDRESS_CLASSES # reduce
+core.json const LANE_ADDRESS_LEAF_ROLES # reduce

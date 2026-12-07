@@ -30,6 +30,8 @@ pub enum Item {
     SinkKeys(&'static str),
     /// the structural digest of a loop body
     Body,
+    /// the structural digest of the nodes a node field reaches, left out when the field is unset
+    Structure(&'static str),
     /// a literal, only when a field is set (not None)
     LitIfSet(&'static str, &'static str),
     /// a field's value, only when a gate field is set

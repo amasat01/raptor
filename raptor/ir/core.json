@@ -52,6 +52,17 @@
    "wrap",
    "zero"
   ],
+  "LANE_ADDRESS_CLASSES": [
+   "Const",
+   "RoleConst",
+   "SampleIndex",
+   "SamplePosition",
+   "Select",
+   "Op"
+  ],
+  "LANE_ADDRESS_LEAF_ROLES": [
+   "nsamples"
+  ],
   "AT_ROLES": [
    "lookup",
    "wide_in",
@@ -1599,6 +1610,11 @@
      ],
      [
       "check",
+      "data_read_fault(opt(reduced), cat((value,), indices), cat(LANE_ADDRESS_CLASSES, ('ReduceSamples',)), LANE_ADDRESS_LEAF_ROLES) is not None",
+      "update {name!r}: the reduction it states reads {data_read_fault(opt(reduced), cat((value,), indices), cat(LANE_ADDRESS_CLASSES, ('ReduceSamples',)), LANE_ADDRESS_LEAF_ROLES)} that the value and the indices do not reach, so no slot would bind it; state the reduction of the value and the key the update stores"
+     ],
+     [
+      "check",
       "role not in UPDATE_ROLES",
       "update {name!r}: the role {role!r} is not one of {UPDATE_ROLES}"
      ],
@@ -1749,7 +1765,9 @@
     "f:op",
     "fx:contract:auto",
     "fieldif:kept:key",
-    "fieldif:grid:key"
+    "fieldif:grid:key",
+    "skey:key",
+    "skey:count"
    ],
    "state": [
     "op",
@@ -1787,6 +1805,11 @@
       "check",
       "key is not None and op != 'sum'",
       "reduce over some lane axes: op {op!r} is not built, only sum"
+     ],
+     [
+      "check",
+      "data_read_fault(cat(opt(key), opt(count)), (), LANE_ADDRESS_CLASSES, LANE_ADDRESS_LEAF_ROLES) is not None",
+      "reduce over some lane axes: the key and the count are fixed by the reduction's identity fields, which do not follow their operands, so they hold only lane indices, constants, the sample count and operations over them, got {data_read_fault(cat(opt(key), opt(count)), (), LANE_ADDRESS_CLASSES, LANE_ADDRESS_LEAF_ROLES)}; build the key from lane indices and strides and the count from extents"
      ],
      [
       "check",

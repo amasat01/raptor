@@ -105,6 +105,24 @@ fn body_keys<'py>(
     }
     Ok((key_of, body))
 }
+/// The structural key of the value `root` computes: a hash of its kind, type, the keys of its operands and its identity,
+/// the text the record's `body_key` writes for a body without parameters, so both sides give one identity.
+pub fn structure_key(root: &Bound<'_, PyAny>) -> PyResult<String> {
+    let mut parts = vec![];
+    for c in root.getattr("operands")?.try_iter()? {
+        parts.push(V::Str(structure_key(&c?)?))
+    }
+    let t = root.getattr("ttype")?;
+    let raw = keytext::text(&V::Tuple(vec![
+        conv(&root.getattr("kind")?)?,
+        conv(&t.getattr("dtype")?)?,
+        conv(&t.getattr("shape")?)?,
+        conv(&t.getattr("tag")?)?,
+        V::Tuple(parts),
+        conv(&root.getattr("dedup_extra")?)?,
+    ]));
+    Ok(rcore::sha256::hex(raw.as_bytes())[..BODY_KEY_HEX].to_string())
+}
 /// The byte width of every structural key of the loop's body, in body order (the diagnostic that sees an O(2**depth) key).
 #[pyfunction]
 pub fn body_key_widths<'py>(lp: &Bound<'py, PyAny>) -> PyResult<Vec<usize>> {

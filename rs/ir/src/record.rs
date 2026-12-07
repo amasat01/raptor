@@ -527,6 +527,10 @@ impl Ctx {
                     .collect::<Result<_, Fault>>()?,
             ),
             Item::Body => Val::Str(self.body_digest(h)?),
+            Item::Structure(f) => match self.field(h, f)? {
+                Val::Node(root) => Val::Str(self.body_key(root, &[]).map_err(Fault::Refused)?),
+                _ => return Ok(None),
+            },
             Item::LitIfSet(l, f) => {
                 if self.field(h, f)? == Val::None {
                     return Ok(None);

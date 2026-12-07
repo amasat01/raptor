@@ -11,7 +11,7 @@ use std::ffi::CStr;
 fn reduce(c: *mut Ctx, keyed: bool, extra: &str) -> u32 {
     let x = leaf(c, "x");
     if keyed {
-        let key = mk_of(c, "Leaf", "i32", None, &[], &LEAF.replace("{}", "k"));
+        let key = mk_of(c, "SampleIndex", "i32", None, &[], "()");
         let fields = format!("(('op', 'sum'), ('key', #{key}), ('count', #{key}){extra})");
         mk(c, "ReduceSamples", None, &[x], &fields)
     } else {

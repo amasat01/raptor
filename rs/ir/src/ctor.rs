@@ -138,6 +138,7 @@ const BUILTINS: &[&str] = &[
     "sample_fault",
     "group_fault",
     "reduce_fault",
+    "data_read_fault",
     "loop_group_fault",
     "function_fault",
     "call_fault",
@@ -861,6 +862,15 @@ struct Ev<'a> {
     /// The compiled programs.
     ps: &'a Progs,
 }
+/// The texts among a sequence of values.
+fn texts(v: &[Val]) -> Vec<String> {
+    v.iter()
+        .filter_map(|x| match x {
+            Val::Str(s) => Some(s.clone()),
+            _ => None,
+        })
+        .collect()
+}
 /// The handles in a sequence of node values; refuses an element that is not a node.
 fn node_list(x: &Val) -> R<Vec<u32>> {
     seq(x)?
@@ -1010,7 +1020,7 @@ impl Ev<'_> {
             "width_of" | "first_ne_ttype" | "first_mismatch" | "first_not_instance"
             | "carry_fault" | "index_fault" | "sample_fault" | "group_fault" | "reduce_fault"
             | "loop_group_fault" | "function_fault" | "call_fault" | "call_result"
-            | "axis_fault" | "store_index_fault" => self.call_over_nodes(n, &v),
+            | "axis_fault" | "store_index_fault" | "data_read_fault" => self.call_over_nodes(n, &v),
             _ => self.call_plain(n, &v),
         }
     }
@@ -1214,6 +1224,12 @@ impl Ev<'_> {
                 self.c.call_fault(&args, &v[1]).map_or(Val::None, Val::Str)
             }
             "call_result" => self.c.call_result(&v[0])?,
+            "data_read_fault" => {
+                let (roots, bound) = (node_list(&v[0])?, node_list(&v[1])?);
+                let (classes, roles) = (seq(&v[2])?, seq(&v[3])?);
+                self.data_read_fault(&roots, &bound, &texts(classes), &texts(roles))
+                    .map_or(Val::None, Val::Str)
+            }
             "store_index_fault" => {
                 let Val::Str(name) = &v[0] else {
                     return Err("store_index_fault: a plane name".into());
@@ -1245,6 +1261,45 @@ impl Ev<'_> {
             }
             _ => return Err(format!("unknown function {n}")),
         })
+    }
+    /// The first node reachable from `roots` that is neither of a class in `classes` nor a leaf in a role of `leaf_roles`, nor
+    /// reachable from `bound` (what the node's own operands already bind), named; `None` when everything reached is one of those.
+    /// Classes are matched exactly: a refinement of a listed class is not listed.
+    fn data_read_fault(
+        &self,
+        roots: &[u32],
+        bound: &[u32],
+        classes: &[String],
+        leaf_roles: &[String],
+    ) -> Option<String> {
+        let mut seen = std::collections::HashSet::new();
+        let mut stack = bound.to_vec();
+        while let Some(h) = stack.pop() {
+            if seen.insert(h) {
+                stack.extend(self.c.reached_from(h));
+            }
+        }
+        stack = roots.to_vec();
+        while let Some(h) = stack.pop() {
+            if !seen.insert(h) {
+                continue;
+            }
+            let class = self.c.class_name(h);
+            let role = self.c.text_of(h, "role");
+            let is_leaf = class == "Leaf";
+            if is_leaf && role.as_ref().is_some_and(|r| leaf_roles.contains(r)) {
+                continue;
+            }
+            if !is_leaf && classes.iter().any(|k| k == class) {
+                stack.extend(self.c.reached_from(h));
+                continue;
+            }
+            return Some(match role {
+                Some(r) => format!("a {class} in the role '{r}'"),
+                None => format!("a {class}"),
+            });
+        }
+        None
     }
     /// The axes a plane leaf declares as (label, extent) pairs; a leaf without axes has the one runtime axis of a flat plane.
     fn plane_axes(&self, plane: u32) -> R<Vec<(String, bool)>> {

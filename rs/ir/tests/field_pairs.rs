@@ -22,9 +22,7 @@ fn kept_pairs(kept: &str) -> Vec<(Shown, Shown)> {
     let mut c = Ctx::new().unwrap();
     let fields = "(('kind', 'vocab_read'), ('role', 'plane_in'), ('name', 'x'), ('quantity', None), ('wire_index', 0), ('sorted', False))";
     let x = c.make("Leaf", "f64", &[], None, &[], fields).unwrap();
-    let k = c
-        .make("Leaf", "i32", &[], None, &[], &fields.replace("'x'", "'k'"))
-        .unwrap();
+    let k = c.make("SampleIndex", "i32", &[], None, &[], "()").unwrap();
     let params =
         format!("(('op', 'sum'), ('value', #0), ('key', #1), ('count', #1), ('kept', {kept}))");
     let node = c.new_node("ReduceSamples", &params, &[x, k]).unwrap();

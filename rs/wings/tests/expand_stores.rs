@@ -223,8 +223,8 @@ fn block(c: &mut Ctx, shape: &[i64], keyed: bool, contract: &str) -> u32 {
     let value = build(c, &spec("x", shape, "f64"), &mut leaves);
     let (key, count, kept) = if keyed {
         (
-            build(c, &spec("k", &[], "i32"), &mut leaves),
-            build(c, &spec("n", &[], "i32"), &mut leaves),
+            c.make("SampleIndex", "i32", &[], None, &[], "()").unwrap(),
+            c.make("Leaf", "i32", &[], None, &[], "(('kind', 'nsamples'), ('role', 'nsamples'), ('name', 'n'), ('quantity', None), ('wire_index', 0), ('sorted', False))").unwrap(),
             "(('net', None),)",
         )
     } else {

@@ -250,7 +250,13 @@ fn check_counts(counts: &[(String, String)], slots: &[(Key, Tt)]) -> Result<(), 
 /// Refuses a winner plane that ranks a plane the walk does not bind, that is not a written unsigned plane, or that ranks a plane of
 /// vectors (a winner is one lane per element).
 fn check_winners(winners: &[(String, String)], slots: &[(Key, Tt)]) -> Result<(), Fault> {
-    let bound = |name: &str| slots.iter().find(|(key, _)| key.1 == name);
+    // a plane a kernel writes and also reads is bound twice: the written binding is the one that is checked
+    let bound = |name: &str| {
+        let named = || slots.iter().filter(|(key, _)| key.1 == name);
+        named()
+            .find(|(key, _)| key.0 == "plane_out")
+            .or_else(|| named().next())
+    };
     for (winner, of) in winners {
         let (Some((key, tt)), Some((_, ranked))) = (bound(winner), bound(of)) else {
             return refuse(format!(

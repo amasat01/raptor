@@ -23,6 +23,11 @@ int rx_walk_binds(rx_ctx* ctx, rx_walk walk, const char* role, const char* name,
    samples or is an ordered accumulate. A slot that is not a written plane, or is not bound, answers 0. */
 int rx_walk_zeroed(rx_ctx* ctx, rx_walk walk, const char* role, const char* name, int* out);
 
+/* Whether the walk reduces over samples (*out is 0 or 1): some sink, or a node reached from a sink through its operands or the
+   nodes its fields hold (a keyed update's reduced value, a loop body), states the feather reduces_samples. A keyed scatter-add
+   does not. */
+int rx_walk_reduces_over_samples(rx_ctx* ctx, rx_walk walk, int* out);
+
 /* The walk's argument list as (role, name) pairs in argument order: *count pairs, role then name, each
    NUL-terminated, back to back in buf; *len is the bytes they take with their NULs (the text protocol:
    cap is at least *len + 1). */

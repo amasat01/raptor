@@ -446,6 +446,34 @@ pub unsafe extern "C" fn rx_walk_zeroed(
     })
 }
 
+/// Whether the walk reduces over samples (`*out` is 0 or 1): some sink, or a node reached from a sink through its operands or
+/// the fields that hold nodes (a keyed update's `reduced` value, a loop body), states the feather `reduces_samples`. A keyed
+/// scatter-add states none: it keeps one value per key and reads no total back. Refuses a walk the context does not hold.
+///
+/// # Safety
+/// `out` is valid for one write.
+#[no_mangle]
+pub unsafe extern "C" fn rx_walk_reduces_over_samples(
+    ctx: *mut Ctx,
+    walk: u32,
+    out: *mut c_int,
+) -> c_int {
+    guard(ctx, |c| {
+        let mut pending = c.walk(walk)?.order.clone();
+        let mut seen = std::collections::HashSet::new();
+        while let Some(node) = pending.pop() {
+            if !seen.insert(node) {
+                continue;
+            }
+            if c.has_feather(node, "reduces_samples")? {
+                return store(out, 1);
+            }
+            pending.extend(c.reached_from(node));
+        }
+        store(out, 0)
+    })
+}
+
 /// The walk's argument list: the slots it binds as (role, name) pairs, in argument order. `buf`
 /// holds the texts back to back, each NUL-terminated, role then name for each pair; `*count` is the
 /// number of pairs and `*len` the bytes they take with their NULs (the text protocol: `cap` is at

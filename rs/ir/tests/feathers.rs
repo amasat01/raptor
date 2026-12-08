@@ -66,6 +66,13 @@ fn build() -> (Ctx, Vec<Row>) {
     let reduce = c
         .new_node("ReduceSamples", "(('op', 'sum'), ('value', #0))", &[op])
         .unwrap();
+    let sample_sum = c
+        .new_node(
+            "SampleSum",
+            "(('name', 's'), ('op', 'sum'), ('cell', 's'), ('columns', 1), ('value', #0))",
+            &[op],
+        )
+        .unwrap();
     let mut rows = vec![
         Row {
             node: x,
@@ -87,10 +94,15 @@ fn build() -> (Ctx, Vec<Row>) {
             what: "Assign",
             has: &[],
         },
-        // the one core kind that states a feather itself
+        // the core kinds that state a feather themselves
         Row {
             node: reduce,
             what: "ReduceSamples",
+            has: &["reduces_samples"],
+        },
+        Row {
+            node: sample_sum,
+            what: "SampleSum",
             has: &["reduces_samples"],
         },
     ];
@@ -204,7 +216,7 @@ fn the_table_names_every_feather_the_manifest_declares_and_every_core_kind_that_
         .collect();
     assert_eq!(
         stating,
-        ["ReduceSamples"],
+        ["ReduceSamples", "SampleSum"],
         "a core kind that states a feather needs a row"
     );
 }

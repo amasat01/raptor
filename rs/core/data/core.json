@@ -1851,6 +1851,9 @@
     "cell",
     "columns"
    ],
+   "feathers": [
+    "reduces_samples"
+   ],
    "params": "name: str, value: Node, ttype: TensorType | None = None, op: str = \"sum\", cell: str | None = None, columns: int = 1",
    "assigns": [
     "kind",

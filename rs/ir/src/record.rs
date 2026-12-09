@@ -424,7 +424,8 @@ impl Ctx {
         }
     }
 
-    /// The walk's record of one node: kind, role, name and the dedup text derived from its fields.
+    /// The walk's record of one node: kind, role, name and, for a node that is not a leaf, its digest text (the dedup text
+    /// without the labels its class declares).
     pub fn rec_of(&self, h: u32) -> Result<Rec, Fault> {
         let n = self.node(h)?;
         let leaf = self.table.is_a(n.class, "Leaf");
@@ -438,17 +439,32 @@ impl Ctx {
             ops: n.ops.clone(),
             ..Default::default()
         };
+        if self.table.is_a(n.class, "Loop") {
+            r.captured = self.captured_span(h)?;
+        }
         if leaf {
             r.role = self.str_field(h, "role")?;
             r.name = self.str_field(h, "name")?;
         } else {
-            r.extra = text_val(&self.dedup_val(h)?);
+            r.extra = text_val(&self.digest_val(h)?);
         }
         Ok(r)
     }
 
     /// The value a node writes as its dedup identity, by the recipe of its class.
     pub fn dedup_val(&self, h: u32) -> Result<Val, Fault> {
+        self.recipe_val(h, true)
+    }
+
+    /// The dedup identity without labels: what the canonical form digests. A label names a value in text and messages and is
+    /// no part of a kernel's identity; a carry is identified in its loop by depth and slot, an index by depth. Applies to
+    /// the `tup` recipes: a labelled field is left out, and a labelled node in a `names` list is held by `None`.
+    pub fn digest_val(&self, h: u32) -> Result<Val, Fault> {
+        self.recipe_val(h, false)
+    }
+
+    /// The recipe of `h`'s class evaluated with its labels kept or left out.
+    fn recipe_val(&self, h: u32, keep_labels: bool) -> Result<Val, Fault> {
         let n = self.node(h)?;
         let c = &self.table.classes[n.class];
         let Some(spec) = c.spec else {
@@ -486,11 +502,11 @@ impl Ctx {
                 Dedup::Py => {
                     return refuse(format!("not in this build: the state text of a {}", c.name))
                 }
-                Dedup::One(it) => self.item(h, it)?.unwrap(),
+                Dedup::One(it) => self.item(h, it, keep_labels)?.unwrap(),
                 Dedup::Tup(its) => {
                     let mut v = vec![];
                     for it in its.iter() {
-                        if let Some(x) = self.item(h, it)? {
+                        if let Some(x) = self.item(h, it, keep_labels)? {
                             v.push(x)
                         }
                     }
@@ -502,8 +518,9 @@ impl Ctx {
     }
 
     /// The value of one item of a record's key: a slot, a field or a type part.
-    fn item(&self, h: u32, it: &Item) -> Result<Option<Val>, Fault> {
+    fn item(&self, h: u32, it: &Item, keep_labels: bool) -> Result<Option<Val>, Fault> {
         Ok(Some(match it {
+            Item::Field(f) if !keep_labels && self.is_label(h, f) => return Ok(None),
             Item::Field(f) => self.field(h, f)?,
             Item::ReprOf(f) => Val::Str(text_val(&self.field(h, f)?)),
             Item::Lit(l) => Val::Str(l.to_string()),
@@ -511,7 +528,13 @@ impl Ctx {
             Item::Names(f) => Val::Tuple(
                 self.refs(h, f)?
                     .into_iter()
-                    .map(|x| self.field(x, "name"))
+                    .map(|x| {
+                        if keep_labels || !self.is_label(x, "name") {
+                            self.field(x, "name")
+                        } else {
+                            Ok(Val::None)
+                        }
+                    })
                     .collect::<Result<_, _>>()?,
             ),
             Item::SinkKeys(f) => Val::Tuple(
@@ -551,6 +574,15 @@ impl Ctx {
                 v
             }
         }))
+    }
+
+    /// Whether slot `f` of node `h` is a label of its class (core.json `labels`).
+    fn is_label(&self, h: u32, f: &str) -> bool {
+        let class = &self.table.classes[self.nodes[h as usize].class];
+        class
+            .chain
+            .iter()
+            .any(|&k| self.table.classes[k].labels.iter().any(|l| l == f))
     }
 
     /// The kind string of the walk's key line: the `kind` slot, else the class's own.

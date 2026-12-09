@@ -568,6 +568,7 @@ fn build_class(t: &Table, decl: Decl, base: usize, wire: String) -> Class {
         fixed,
         kind: if has_kind { None } else { Some(wire) },
         props: b.props.clone(),
+        labels: b.labels.clone(),
         spec: b.spec,
         rule,
         binds: b.binds,

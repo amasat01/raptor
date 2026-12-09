@@ -119,6 +119,9 @@ pub struct Rec {
     pub tag: Option<String>,
     /// The records of its operands, as indices into the record list.
     pub ops: Vec<u32>,
+    /// The span of `ops` that is a set of captured values, not a list: a value the walk places once is listed once in the key
+    /// text, wherever the producer repeated it. Empty for a node that has no such span.
+    pub captured: std::ops::Range<usize>,
     /// The key text of its extra identity, already written.
     pub extra: String,
     /// For a leaf, its role.
@@ -190,7 +193,14 @@ fn key_of(r: &Rec, pos: &[u32], out: &mut String) {
         Some(t) => repr_str(t, out),
     }
     out.push_str(", ");
-    let p: Vec<i64> = r.ops.iter().map(|&c| pos[c as usize] as i64).collect();
+    let mut p: Vec<i64> = Vec::with_capacity(r.ops.len());
+    for (i, &c) in r.ops.iter().enumerate() {
+        let at = pos[c as usize] as i64;
+        let repeated = r.captured.contains(&i) && p[r.captured.start..].contains(&at);
+        if !repeated {
+            p.push(at)
+        }
+    }
     repr_ints(&p, out);
     out.push_str(", ");
     out.push_str(&r.extra);

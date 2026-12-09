@@ -5,7 +5,7 @@ A short map of why raptor is shaped the way it is. Unfamiliar words (manifest, s
 ## One declaration, several readers
 
 The IR is declared once, as data (`rs/core/data/core.json`): the kinds of node, their construction checks, their rules and the
-vocabularies they use. The dependency-free crate `rcore` reads it and provides canonical form, digest and manifest validation. The
+vocabularies they use. The dependency-free crate `rcore` reads it and provides canonical form, digest and manifest validation. The digest does not cover labels: the name of a loop's carried value or index (a `labels` list on its kind) names it in text only. Nor does it depend on whether a loop captures one value used twice or two equal values. The
 crates `raptor_ir`, `raptor_wings` and `raptor_support` build the IR, the declared vocabulary and the shared checks on top, and C
 headers expose them. A backend library depends on those crates by path and exports the C entry points; a front end reaches the IR
 through that library only.

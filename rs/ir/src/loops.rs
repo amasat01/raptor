@@ -18,6 +18,40 @@ impl Ctx {
         }
     }
 
+    /// The span of a loop's operands that its body captures: after the carried initial values, before the trip count.
+    pub(crate) fn captured_span(&self, lp: u32) -> Result<std::ops::Range<usize>, Fault> {
+        let start = self.refs(lp, "carries")?.len();
+        let Val::Int(end) = self.field(lp, "_free_end")? else {
+            return refuse("a loop's _free_end is an int");
+        };
+        let len = self.node(lp)?.ops.len();
+        Ok(start.min(len)..(end as usize).clamp(start.min(len), len))
+    }
+
+    /// The place each operand of a loop takes in its body keys. Captured values count once per structure, in first-use order,
+    /// because a producer may list one value twice (one node used in two places) or two equal values (one node per use) and
+    /// the kernel is the same; the carried initial values keep their places and the trip count follows the captured values.
+    fn canonical_places(&self, lp: u32) -> Result<Vec<usize>, Fault> {
+        let span = self.captured_span(lp)?;
+        let ops = &self.node(lp)?.ops;
+        let mut structures: Vec<String> = vec![];
+        let mut places: Vec<usize> = (0..span.start).collect();
+        for &o in &ops[span.clone()] {
+            let key = self.body_key(o, &[]).map_err(Fault::Refused)?;
+            let rank = structures
+                .iter()
+                .position(|s| *s == key)
+                .unwrap_or_else(|| {
+                    structures.push(key);
+                    structures.len() - 1
+                });
+            places.push(span.start + rank);
+        }
+        let after = span.start + structures.len();
+        places.extend((span.end..ops.len()).map(|k| after + k - span.end));
+        Ok(places)
+    }
+
     /// What the body evaluates, in emission order: the carried results, every sink operand, then the break condition and values.
     pub fn body_roots(&self, lp: u32) -> Result<Vec<u32>, Fault> {
         let mut roots = self.refs(lp, "nexts")?;
@@ -108,7 +142,7 @@ impl Ctx {
     /// fixed-width hash of (kind, dtype, shape, tag, child keys, dedup identity).
     fn body_keys(&self, lp: u32) -> Result<(HashMap<u32, String>, Vec<u32>), Fault> {
         let mut key_of: HashMap<u32, String> = HashMap::new();
-        for (k, &o) in self.node(lp)?.ops.iter().enumerate() {
+        for (&o, k) in self.node(lp)?.ops.iter().zip(self.canonical_places(lp)?) {
             key_of.entry(o).or_insert(format!("free{k}"));
         }
         let body = self.body_nodes(lp)?;
@@ -127,7 +161,7 @@ impl Ctx {
                 )),
                 text_val(&node.tag.clone().map_or(Val::None, Val::Str)),
                 text_val(&Val::Tuple(parts)),
-                text_val(&self.dedup_val(n)?)
+                text_val(&self.digest_val(n)?)
             );
             key_of.insert(
                 n,

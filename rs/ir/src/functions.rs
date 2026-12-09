@@ -248,7 +248,7 @@ impl Ctx {
                 .map(|c| Val::Str(key_of[c].clone()))
                 .collect();
             let kind = self.kind_of(n).map_err(|e| format!("{e:?}"))?;
-            let identity = self.dedup_val(n).map_err(|e| format!("{e:?}"))?;
+            let identity = self.digest_val(n).map_err(|e| format!("{e:?}"))?;
             let raw = format!(
                 "({}, {}, {}, {}, {}, {})",
                 text_val(&Val::Str(kind)),

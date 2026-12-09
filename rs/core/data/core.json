@@ -2072,6 +2072,9 @@
    "class": "LoopIndex",
    "family": "expr",
    "refines": "node",
+   "labels": [
+    "name"
+   ],
    "operands": {
     "min": 0,
     "max": 0
@@ -2131,6 +2134,9 @@
    "class": "LoopCarry",
    "family": "expr",
    "refines": "node",
+   "labels": [
+    "name"
+   ],
    "operands": {
     "min": 0,
     "max": 0

@@ -23,6 +23,8 @@ pub struct Class {
     pub kind: Option<String>,
     /// declared properties (core.json `props`): name, form and its arguments; nearest class first is found through the chain
     pub props: Vec<Vec<String>>,
+    /// the slots that only name a value in text and messages: the dedup text keeps them, the digest record leaves them out
+    pub labels: Vec<String>,
     /// the dedup recipe: the class's own, or of its nearest core ancestor
     pub spec: Option<&'static ClassSpec>,
     /// The operand-count and result-type rule.
@@ -147,6 +149,7 @@ impl Table {
             let props = row
                 .get("props")
                 .map_or(vec![], |p| p.arr().iter().map(|r| r.strs()).collect());
+            let labels = row.get("labels").map_or(vec![], J::strs);
             if let Some(n) = row.get("name").and_then(J::str) {
                 t.kinds.insert(n.into(), i);
             }
@@ -165,6 +168,7 @@ impl Table {
                 fixed,
                 kind,
                 props,
+                labels,
                 spec: Some(sp),
                 rule: rcore::core_rule(i),
                 binds: sp.binds,

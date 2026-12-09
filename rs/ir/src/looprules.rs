@@ -68,8 +68,8 @@ impl Ctx {
         Ok(false)
     }
 
-    /// Refuses, by name, a body whose nested `for` neither direction can carry: one that leaves early, one that
-    /// commits a sink per iteration or runs a recorded trip count (a derived loop).
+    /// Refuses, by name, a body whose nested `for` neither direction can carry: one that commits a sink per
+    /// iteration or runs a recorded trip count (a derived loop).
     pub fn refuse_nesting(&self, lp: u32) -> Fallible<()> {
         let outer = self.index_name(lp)?;
         for inner in self.body_nodes(lp)? {
@@ -77,9 +77,6 @@ impl Ctx {
                 continue;
             }
             let name = self.index_name(inner)?;
-            if self.node_field(inner, "exit_cond")?.is_some() {
-                return refuse(format!("loop over {outer} cannot be differentiated: its body contains a nested `for` over {name} with a `break`. A nested loop differentiates, but one that leaves early would need its per-sample trip count threaded through every outer iteration, which is not built. Move the `break` to the outer loop, or run the inner loop to its bound and mask"));
-            }
             if !self.refs(inner, "body_sinks")?.is_empty()
                 || self.node_field(inner, "count")?.is_some()
             {

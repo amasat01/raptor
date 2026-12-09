@@ -258,7 +258,7 @@ fn nested(c: &mut Ctx, extras: impl FnOnce(&mut Ctx, u32, u32) -> Extras) -> u32
 }
 
 #[test]
-fn a_nested_loop_that_leaves_early_is_refused_naming_both_indices() {
+fn a_nested_loop_that_leaves_early_is_not_refused() {
     let mut c = Ctx::new().unwrap();
     let lp = nested(&mut c, |c, k, next| {
         let bound = leaf(c, "f64", "bound");
@@ -268,16 +268,8 @@ fn a_nested_loop_that_leaves_early_is_refused_naming_both_indices() {
             ..Extras::default()
         }
     });
-    let why = format!("{:?}", c.refuse_nesting(lp).unwrap_err());
-    assert!(
-        why.contains("loop over 'i' cannot be differentiated: its body contains a nested `for` over 'j' with a `break`"),
-        "{why}"
-    );
-    assert_eq!(
-        format!("{:?}", c.is_accumulator(lp).unwrap_err()),
-        why,
-        "the classification refuses the same way"
-    );
+    c.refuse_nesting(lp).unwrap();
+    c.is_accumulator(lp).unwrap();
 }
 
 #[test]

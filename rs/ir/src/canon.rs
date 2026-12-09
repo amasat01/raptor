@@ -25,6 +25,9 @@ pub struct WalkRes {
     /// The winner planes the walk's slots state, each as `(winner plane, the plane it ranks)`, in the caller's order: the
     /// runtime makes the winner with the run and hands it back beside its plane.
     pub winners: Vec<(String, String)>,
+    /// The companion planes the walk's slots state, each as `(companion plane, the plane it compensates)`: the runtime folds the
+    /// companion into the plane it belongs to.
+    pub companions: Vec<(String, String)>,
     /// The access class of the walk.
     pub access: String,
     /// The name of the finish statement among the sinks, when there is one.
@@ -182,12 +185,15 @@ pub struct Declared {
     pub counts: Vec<(String, String)>,
     /// The winner planes a record states (`winner_of='<plane>'`), each as `(winner plane, the plane it ranks)`.
     pub winners: Vec<(String, String)>,
+    /// The companion planes a record states (`companion_of='<plane>'`), each as `(companion plane, the plane it compensates)`.
+    pub companions: Vec<(String, String)>,
 }
 
 /// The declared slots: a tuple of Slot records. A record may state `zeroed=True` for a written plane no sink of the walk writes
 /// by accumulating (a companion plane the runtime folds), `counts='<plane>'` for a one-element plane that counts the
-/// appends into `<plane>`, and `winner_of='<plane>'` for a plane that records, per element of `<plane>`, the lane whose value a
-/// minimum or maximum kept.
+/// appends into `<plane>`, `winner_of='<plane>'` for a plane that records, per element of `<plane>`, the lane whose value a
+/// minimum or maximum kept, and `companion_of='<plane>'` for a plane that holds the compensation (or the lanes) of `<plane>`, a sum
+/// over samples.
 pub fn declared_slots(text: Option<&str>) -> Result<Declared, Fault> {
     let (Val::Tuple(v) | Val::List(v)) = parse(text.unwrap_or("()")).map_err(Fault::Refused)?
     else {
@@ -214,6 +220,9 @@ pub fn declared_slots(text: Option<&str>) -> Result<Declared, Fault> {
             }
             if let Some(Val::Str(of)) = get("winner_of") {
                 declared.winners.push((key.1.clone(), of.clone()));
+            }
+            if let Some(Val::Str(of)) = get("companion_of") {
+                declared.companions.push((key.1.clone(), of.clone()));
             }
             declared.slots.push((key, Tt::of(t)?));
         }
@@ -279,6 +288,25 @@ fn check_winners(winners: &[(String, String)], slots: &[(Key, Tt)]) -> Result<()
     }
     Ok(())
 }
+/// Refuses a companion plane that compensates a plane the walk does not bind, or that is not a written one.
+fn check_companions(companions: &[(String, String)], slots: &[(Key, Tt)]) -> Result<(), Fault> {
+    for (companion, of) in companions {
+        let held = slots.iter().find(|(key, _)| key.1 == *companion);
+        let ranked = slots.iter().any(|(key, _)| key.1 == *of);
+        let Some((key, _)) = held.filter(|_| ranked) else {
+            return refuse(format!(
+                "companion_of: {companion:?} compensates {of:?}, and the walk binds both planes or neither"
+            ));
+        };
+        if key.0 != "plane_out" {
+            return refuse(format!(
+                "companion_of: {companion:?} is folded by the runtime: a written plane, not {:?}",
+                key.0
+            ));
+        }
+    }
+    Ok(())
+}
 /// The text constant `k` of the core, or empty.
 pub(crate) fn str_const(k: &str) -> &'static str {
     STR_CONSTS.iter().find(|c| c.0 == k).map_or("", |c| c.1)
@@ -321,6 +349,7 @@ impl Ctx {
         let ordered = order_slots(&layout)?;
         check_counts(&declared.counts, &ordered)?;
         check_winners(&declared.winners, &ordered)?;
+        check_companions(&declared.companions, &ordered)?;
         let (spans, quantities) = quantity_spans(&reached, &ordered, &layout.zeroed, sep)?;
         let watched = self.watched_nodes(&tr);
         let access = self.access_class(&watched, exempt, force)?;
@@ -339,6 +368,7 @@ impl Ctx {
             zeroed: layout.zeroed,
             counts: declared.counts.clone(),
             winners: declared.winners.clone(),
+            companions: declared.companions.clone(),
             access: access.to_string(),
             finish: match finish {
                 Val::Str(name) => Some(name),
@@ -1116,6 +1146,7 @@ pub unsafe extern "C" fn rx_canonical_like(
             zeroed: held.zeroed.clone(),
             counts: held.counts.clone(),
             winners: held.winners.clone(),
+            companions: held.companions.clone(),
         };
         let w = c.canonical(slice(sinks, n, "sinks")?, &kept, None, &[])?;
         unsafe { *out = w as u32 }

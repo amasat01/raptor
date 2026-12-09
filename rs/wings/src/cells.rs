@@ -294,9 +294,15 @@ fn has_companion(ctx: &Ctx, sink: u32, paired: bool) -> R<bool> {
     Ok(op == "sum" || (paired && ["min", "max", "argmin", "argmax"].contains(&op.as_str())))
 }
 
-/// The compensation slot of each summing `sample_sum` among the sinks: `<name>_comp`, of the sum's role and type. Refuses when a
-/// sink (or a body sink of a loop) already holds a plane of that role and name.
-pub fn companion_slots(ctx: &Ctx, sinks: &[u32]) -> R<Vec<(Key, Tt)>> {
+/// The compensation slot of each summing `sample_sum` among the sinks that the caller's slots do not already give one to: the sum's
+/// name with the manifest suffix, of the sum's role and type, with the sum it belongs to. This is where a companion plane is made,
+/// and the pair it returns is the fact every later reader takes. Refuses when a sink (or a body sink of a loop) already holds a
+/// plane of that role and name.
+pub fn companion_slots(
+    ctx: &Ctx,
+    sinks: &[u32],
+    stated: &[(String, String)],
+) -> R<Vec<(Key, Tt, String)>> {
     let (mut held, mut stack) = (vec![], sinks.to_vec());
     while let Some(node) = stack.pop() {
         if is_a(ctx, node, "Loop") {
@@ -308,33 +314,40 @@ pub fn companion_slots(ctx: &Ctx, sinks: &[u32]) -> R<Vec<(Key, Tt)>> {
     let paired = has_position(ctx, sinks)?;
     let mut out = vec![];
     for &sink in sinks {
-        if is_a(ctx, sink, "SampleSum") && has_companion(ctx, sink, paired)? {
-            let key = (
-                ctx.str_field(sink, "role")?,
-                format!("{}{}", ctx.str_field(sink, "name")?, sample_sum_comp()?),
-            );
-            if held.contains(&key) {
-                return refuse(format!(
-                    "sample_sum {}: its compensation plane {} collides with a plane of the same name",
-                    rcore::keytext::py_str(&ctx.str_field(sink, "name")?),
-                    rcore::keytext::py_str(&key.1)
-                ));
-            }
-            out.push((key, slot_type(ctx, sink)?));
+        if !is_a(ctx, sink, "SampleSum") || !has_companion(ctx, sink, paired)? {
+            continue;
         }
+        let sum = ctx.str_field(sink, "name")?;
+        if stated.iter().any(|(_, of)| *of == sum) {
+            continue;
+        }
+        let key = (
+            ctx.str_field(sink, "role")?,
+            format!("{sum}{}", sample_sum_comp()?),
+        );
+        if held.contains(&key) {
+            return refuse(format!(
+                "sample_sum {}: its compensation plane {} collides with a plane of the same name",
+                rcore::keytext::py_str(&sum),
+                rcore::keytext::py_str(&key.1)
+            ));
+        }
+        out.push((key, slot_type(ctx, sink)?, sum));
     }
     Ok(out)
 }
 
-/// The summing sample sums of the walk, each as the pair (the sum's plane, its compensation plane `<name>_comp`), in the walk's order.
+/// The summing sample sums of the walk, each as the pair (the sum's plane, its companion plane), in the walk's order: the companions
+/// the walk states, found by the sum they belong to.
 pub fn walk_companions(ctx: &Ctx, walk: u32) -> R<Vec<(String, String)>> {
-    let order = crate::walk_order(ctx, walk)?;
-    let paired = has_position(ctx, &order)?;
+    let stated = &ctx.walk(walk)?.companions;
     let mut pairs = vec![];
-    for node in order {
-        if is_a(ctx, node, "SampleSum") && has_companion(ctx, node, paired)? {
+    for node in crate::walk_order(ctx, walk)? {
+        if is_a(ctx, node, "SampleSum") {
             let row = ctx.str_field(node, "name")?;
-            pairs.push((row.clone(), format!("{row}{}", sample_sum_comp()?)));
+            if let Some((companion, _)) = stated.iter().find(|(_, of)| *of == row) {
+                pairs.push((row, companion.clone()));
+            }
         }
     }
     Ok(pairs)
@@ -385,8 +398,9 @@ pub fn kernel_walk(
 ) -> R<u32> {
     let mut slots = declared.clone();
     // a compensation plane is folded into its sum by the runtime, which zeroes it like the sum
-    for (key, tt) in companion_slots(ctx, sinks)? {
+    for (key, tt, sum) in companion_slots(ctx, sinks, &declared.companions)? {
         slots.zeroed.insert(key.clone());
+        slots.companions.push((key.1.clone(), sum));
         slots.slots.push((key, tt));
     }
     let uint32 = Tt {

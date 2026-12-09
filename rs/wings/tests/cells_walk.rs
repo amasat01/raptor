@@ -1,5 +1,6 @@
 //! The canonical walk of a kernel's sinks with the companion, finished-count, fused-steps and branch-mix rules, and the typed reads of
 //! the walk. Oracle: tests/data/walk.json, the finish, prior reads, dispatch groups and typed reads recorded from the previous Python `cells.walk`, and the digests of this build.
+use raptor_ir::canon::declared_slots;
 use raptor_ir::record::{Ctx, Fault};
 use raptor_ir::typed::{RxPair, RxPairPart, RxType};
 use raptor_ir::value::{ttype_val, Val};
@@ -461,4 +462,58 @@ fn the_plane_names_of_a_group_are_the_recorded_ones() {
             "dispatch3_mix"
         ]
     );
+}
+
+/// The pairs of companions the kernel's walk answers over the declared slots.
+fn companions_of(
+    c: &mut Ctx,
+    sinks: &[u32],
+    declared: &str,
+) -> Vec<(Option<String>, Option<String>)> {
+    let declared = declared_slots(Some(declared)).unwrap();
+    let w = kernel_walk(c, sinks, &declared, None, &[]).unwrap();
+    let ctx: *mut Ctx = c;
+    pairs_of(|b, cap, n| unsafe { rw_walk_companions(ctx, w, b, cap, n) })
+}
+
+/// A companion plane the caller states for a sum is its companion whatever its name, and no plane is made beside it.
+#[test]
+fn a_stated_companion_is_paired_by_the_fact_not_by_its_name() {
+    let mut c = Ctx::new().unwrap();
+    let x = leaf(&mut c, ("plane_in", "vocab_read"), "x", "f64");
+    let sinks = vec![sample_sum(&mut c, "s", x, "sum")];
+    let declared = "(Slot(role='plane_out', name='lanes', ttype=TensorType(shape=(), dtype='f64', tag=None), zeroed=True, companion_of='s'),)";
+    assert_eq!(
+        companions_of(&mut c, &sinks, declared),
+        [(Some("s".into()), Some("lanes".into()))]
+    );
+}
+
+/// A plane that ends in the suffix but is no companion of a sum is not paired.
+#[test]
+fn a_plane_named_like_a_companion_but_not_stated_is_not_paired() {
+    let mut c = Ctx::new().unwrap();
+    let x = leaf(&mut c, ("plane_in", "vocab_read"), "x", "f64");
+    let sinks = vec![
+        sample_sum(&mut c, "t", x, "max"),
+        sink(&mut c, "Assign", "t_comp", x),
+    ];
+    assert!(companions_of(&mut c, &sinks, "()").is_empty());
+}
+
+/// A companion that compensates a plane the walk does not bind is refused by name.
+#[test]
+fn a_stated_companion_of_an_unbound_plane_is_refused() {
+    let mut c = Ctx::new().unwrap();
+    let x = leaf(&mut c, ("plane_in", "vocab_read"), "x", "f64");
+    let sinks = vec![sink(&mut c, "Assign", "o", x)];
+    let declared = "(Slot(role='plane_out', name='lanes', ttype=TensorType(shape=(), dtype='f64', tag=None), companion_of='nowhere'),)";
+    let got = kernel_walk(
+        &mut c,
+        &sinks,
+        &declared_slots(Some(declared)).unwrap(),
+        None,
+        &[],
+    );
+    assert!(matches!(got, Err(Fault::Refused(m)) if m.contains("companion_of")));
 }

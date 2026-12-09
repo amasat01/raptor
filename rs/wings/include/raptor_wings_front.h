@@ -42,7 +42,7 @@ int rw_walk_strategies(rx_ctx* ctx, rx_walk walk, char* buf, size_t cap, size_t*
    group that has no mix slot, which only an automatic group has. The two-call protocol of rx_field_pairs (*n is the count, RX_TRUNC when cap is smaller). */
 int rw_walk_mix_slots(rx_ctx* ctx, rx_walk walk, rx_pair* buf, size_t cap, size_t* n);
 
-/* The summing sample sums of the walk in the walk's order as pairs (the sum's plane, its compensation plane <name>_comp), the two-call protocol of
+/* The summing sample sums of the walk in the walk's order as pairs (the sum's plane, the companion plane the walk states for it), the two-call protocol of
    rx_field_pairs. */
 int rw_walk_companions(rx_ctx* ctx, rx_walk walk, rx_pair* buf, size_t cap, size_t* n);
 

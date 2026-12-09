@@ -287,10 +287,10 @@ fn stored_pair(c: &mut Ctx, low_op: &str, at_op: &str) -> Vec<u32> {
 fn a_position_gives_the_minimum_and_itself_a_companion_for_the_winning_lanes() {
     let mut c = Ctx::new().unwrap();
     let sinks = stored_pair(&mut c, "min", "argmin");
-    let names: Vec<String> = companion_slots(&c, &sinks)
+    let names: Vec<String> = companion_slots(&c, &sinks, &[])
         .unwrap()
         .into_iter()
-        .map(|((_, name), _)| name)
+        .map(|((_, name), ..)| name)
         .collect();
     assert_eq!(names.len(), 2, "{names:?}");
     assert!(
@@ -299,5 +299,5 @@ fn a_position_gives_the_minimum_and_itself_a_companion_for_the_winning_lanes() {
     );
     let mut c = Ctx::new().unwrap();
     let sinks = stored_pair(&mut c, "min", "min");
-    assert!(companion_slots(&c, &sinks).unwrap().is_empty());
+    assert!(companion_slots(&c, &sinks, &[]).unwrap().is_empty());
 }

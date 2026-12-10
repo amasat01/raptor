@@ -65,7 +65,6 @@ jobs:
           digest: ${{ steps.memo.outputs.digest }}
 
   rust:
-    needs: docs-fresh
     # The compiled core: format, clippy (warnings denied), tests, headers against exports, no global state, no python crate
     # in the compiled path, the front-end word list. Hosted runners carry cargo, clang and nm.
     runs-on: ubuntu-24.04

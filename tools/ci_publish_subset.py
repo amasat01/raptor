@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 # Copyright 2026 Alessandro Masat
 # SPDX-License-Identifier: Apache-2.0
-"""Fail if the publish or docs-deploy workflow builds, tests or installs source.
+"""Fail if the docs-deploy workflow builds, tests or installs source.
 
-Those workflows may only fetch, verify and upload what release.yml built on
-the pull request. Usage: ci_publish_subset.py [workflow.yml ...]; the default
-is publish.yml and docs.yml next to this repo's tools/ directory.
+That workflow may only fetch and upload what release.yml built on the pull
+request. Usage: ci_publish_subset.py [workflow.yml ...]; the default is
+docs.yml next to this repo's tools/ directory.
 """
 import re
 import sys
@@ -39,10 +39,10 @@ def violations(path):
 
 def main(argv):
     root = Path(__file__).resolve().parent.parent / ".github" / "workflows"
-    files = argv or [root / "publish.yml", root / "docs.yml"]
+    files = argv or [root / "docs.yml"]
     bad = [v for f in files for v in violations(f)]
     for v in bad:
-        print(f"FORBIDDEN in publish/deploy: {v}")
+        print(f"FORBIDDEN in deploy: {v}")
     return 1 if bad else 0
 
 

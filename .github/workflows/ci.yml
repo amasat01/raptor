@@ -73,7 +73,7 @@ jobs:
       - run: make gate-rs JOBS=$(nproc)
 
   tools:
-    # The maintainer tools: the publish-subset check and the upstream manifest.
+    # The maintainer tool: the publish-subset check.
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7

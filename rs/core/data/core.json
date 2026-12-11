@@ -7560,47 +7560,63 @@
       [
        "add",
        [
-        "quat_mul",
+        "add",
         [
          "quat_mul",
-         "pg",
-         "q"
+         [
+          "quat_mul",
+          "pg",
+          "q"
+         ],
+         [
+          "quat_conj",
+          "pv"
+         ]
         ],
         [
-         "quat_conj",
+         "quat_mul",
+         [
+          "quat_mul",
+          [
+           "quat_conj",
+           "pg"
+          ],
+          "q"
+         ],
          "pv"
         ]
        ],
        [
-        "quat_mul",
+        "neg",
         [
-         "quat_mul",
+         "mul",
          [
-          "quat_conj",
-          "pg"
+          "add",
+          [
+           "dot",
+           "g",
+           "v"
+          ],
+          [
+           "dot",
+           "g",
+           "v"
+          ]
          ],
          "q"
-        ],
-        "pv"
+        ]
        ]
       ]
      ],
      [
       "dv",
       [
-       "as_vec3",
+       "quat_rotate",
        [
-        "quat_mul",
-        [
-         "quat_mul",
-         [
-          "quat_conj",
-          "q"
-         ],
-         "pg"
-        ],
+        "quat_conj",
         "q"
-       ]
+       ],
+       "g"
       ]
      ]
     ],
@@ -7638,59 +7654,72 @@
      ]
     ],
     "jvp": [
-     "as_vec3",
+     "sumn",
      [
-      "sumn",
+      "when",
+      "tq",
       [
-       "when",
-       "tq",
+       "as_vec3",
        [
-        "quat_mul",
+        "add",
         [
          "quat_mul",
-         "tq",
-         "pv"
-        ],
-        [
-         "quat_conj",
-         "q"
-        ]
-       ]
-      ],
-      [
-       "when",
-       "tq",
-       [
-        "quat_mul",
-        [
-         "quat_mul",
-         "q",
-         "pv"
-        ],
-        [
-         "quat_conj",
-         "tq"
-        ]
-       ]
-      ],
-      [
-       "when",
-       "tv",
-       [
-        "quat_mul",
-        [
-         "quat_mul",
-         "q",
          [
-          "as_pure",
-          "tv"
+          "quat_mul",
+          "tq",
+          "pv"
+         ],
+         [
+          "quat_conj",
+          "q"
          ]
         ],
         [
-         "quat_conj",
-         "q"
+         "quat_mul",
+         [
+          "quat_mul",
+          "q",
+          "pv"
+         ],
+         [
+          "quat_conj",
+          "tq"
+         ]
         ]
        ]
+      ]
+     ],
+     [
+      "when",
+      "tq",
+      [
+       "neg",
+       [
+        "mul",
+        [
+         "add",
+         [
+          "dot",
+          "q",
+          "tq"
+         ],
+         [
+          "dot",
+          "q",
+          "tq"
+         ]
+        ],
+        "v"
+       ]
+      ]
+     ],
+     [
+      "when",
+      "tv",
+      [
+       "quat_rotate",
+       "q",
+       "tv"
       ]
      ]
     ]

@@ -58,6 +58,9 @@ pub struct Stage {
     pub recomputed: Vec<String>,
     /// The team the stage runs on, when it is a team stage or a stage whose threads copy operands into team scratch.
     pub team: Option<TeamSpec>,
+    /// Whether the stage runs once per run, over no samples: every sink of it stores a value that is one per run, from the cells
+    /// the stages before it folded.
+    pub once: bool,
 }
 
 /// What the split reads besides the IR: the build's routing of keyed sums and the limits of a team.
@@ -267,6 +270,15 @@ fn per_sample(ctx: &Ctx, node: u32) -> R<bool> {
         stack.extend(ctx.nodes[next as usize].ops.iter().copied());
     }
     Ok(false)
+}
+
+/// Whether the sink stores, at constant keys, a value that is one per run (the library's `is_per_run`): it needs no sample to
+/// run and is stored once.
+fn is_run_store(ctx: &Ctx, sink: u32) -> R<bool> {
+    let record = &ctx.nodes[sink as usize];
+    Ok(is_update_of(ctx, sink, "store")?
+        && record.ops[1..].iter().all(|&key| is_a(ctx, key, "Const"))
+        && ctx.is_per_run(record.ops[0])?)
 }
 
 /// The kept axes of a keyed reduction, as the record states them.
@@ -575,10 +587,11 @@ fn team_stage(ctx: &mut Ctx, spec: TeamSpec) -> R<Stage> {
         cells_out: vec![],
         recomputed: vec![],
         team: Some(spec),
+        once: false,
     })
 }
 
-/// The stages of a kernel with plain reductions over samples.
+/// The stages of a kernel with plain reductions over samples. A store of a per-run value is a stage of its own that runs once.
 fn cut_stages(
     ctx: &mut Ctx,
     (given, order, cuts): (&[u32], &[u32], &[u32]),
@@ -602,12 +615,22 @@ fn cut_stages(
         .max()
         .unwrap_or(0);
     let made: HashSet<u32> = marks.iter().filter(|m| m.1).map(|m| m.0).collect();
+    let mut run_stores = HashSet::new();
+    for &sink in sinks {
+        if is_run_store(ctx, sink)? {
+            run_stores.insert(sink);
+        }
+    }
     let mut seen_before = HashSet::new();
     let (mut keys, mut factored) = (HashMap::new(), vec![]);
     let mut out = vec![];
     let (mut cells, mut keyed_planes): (Vec<Cell>, Vec<Keyed>) = (vec![], vec![]);
     for k in 1..=count {
-        let mut own: Vec<u32> = sinks.iter().copied().filter(|s| stage_of[s] == k).collect();
+        let (once, mut own): (Vec<u32>, Vec<u32>) = sinks
+            .iter()
+            .copied()
+            .filter(|s| stage_of[s] == k)
+            .partition(|s| run_stores.contains(s));
         for &cut in cuts {
             if made.contains(&cut) && depth[&cut] == k {
                 let stores = stored(ctx, cut, &cell_of[&cut])?;
@@ -649,6 +672,19 @@ fn cut_stages(
             }
         }
         let (new, copy) = copy_stage(ctx, new, &facts.team)?;
+        if !once.is_empty() {
+            // the once sinks come first: a sample sink of this stage may read the plane they store
+            let sinks = swap(ctx, &once, &mapping)?;
+            let Edges { read, .. } = edges(ctx, &sinks, &cell_plane, &keyed_of)?;
+            out.push(Stage {
+                sinks,
+                cells_in: read,
+                cells_out: vec![],
+                recomputed: vec![],
+                team: None,
+                once: true,
+            });
+        }
         if !new.is_empty() || !cells_in.is_empty() || !cells_out.is_empty() {
             out.push(Stage {
                 sinks: new,
@@ -656,6 +692,7 @@ fn cut_stages(
                 cells_out,
                 recomputed,
                 team: copy,
+                once: false,
             });
         }
         if let Some(spec) = team::spec_of(ctx, &groups, k, &depth, (&mut factored, &facts.team))? {
@@ -677,6 +714,7 @@ fn cut_stages(
             cells_out: vec![],
             recomputed,
             team: None,
+            once: false,
         });
     }
     for (target, slots) in &scattered {

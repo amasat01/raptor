@@ -1,6 +1,6 @@
 //! Small questions and rewrites the writers ask the core: whether two index
 //! expressions are one value, a node's feathers and kinds, a sink over a new value. Owns the C
-//! doors `rx_same_index`, `rx_is_param_cell`, `rx_has_feather`,
+//! doors `rx_same_index`, `rx_is_param_cell`, `rx_has_feather`, `rx_is_per_run`,
 //! `rx_sample_sums`, `rx_is_a`, `rx_with_value` and `rx_dispatch_nodes`.
 use crate::door::{cstr, guard, Node};
 use crate::loops::give;
@@ -59,6 +59,53 @@ impl Ctx {
         }
         let label = crate::consts::constant("PARAM_CELL").unwrap_or_default();
         Ok(self.field(index, "label")? == Val::Str(label.trim_matches('"').to_string()))
+    }
+
+    /// Whether the value of `node` is one value per run that a whole-run reduction gives: it reads at least one reduction over
+    /// all the samples (a `ReduceSamples` with no key, a `BlockSum` keeping no axis) and otherwise only constants, run-wide
+    /// leaves (a uniform, the sample count) and parameter-cell reads, through operations and selections. A per-sample leaf, a
+    /// keyed reduction, a loop, a dispatch or a group anywhere below makes it false; so does a value that reads no reduction,
+    /// which is the same in every sample without being the result of a run.
+    pub fn is_per_run(&self, node: Node) -> Fallible<bool> {
+        self.node(node)?;
+        Ok(self.run_wide_memo(node, &mut HashMap::new())? == Some(true))
+    }
+
+    /// For `is_per_run`: none when the value of `node` varies with the sample, else whether it reads a whole-run reduction.
+    /// `seen` keeps a shared subexpression from being asked once per path.
+    fn run_wide_memo(
+        &self,
+        node: Node,
+        seen: &mut HashMap<Node, Option<bool>>,
+    ) -> Fallible<Option<bool>> {
+        if let Some(&known) = seen.get(&node) {
+            return Ok(known);
+        }
+        let run_wide = |is: bool| is.then_some(false);
+        let answer = if self.is_a(node, "Const") || self.is_param_cell(node)? {
+            Some(false)
+        } else if self.is_a(node, "Leaf") {
+            run_wide(matches!(self.field(node, "role")?,
+                Val::Str(role) if role == "uniform" || role == "nsamples"))
+        } else if self.is_a(node, "ReduceSamples") {
+            (!matches!(self.field(node, "key")?, Val::Node(_))).then_some(true)
+        } else if self.is_a(node, "BlockSum") {
+            // a block sum keeps the lane axes its `kept` field names: none means all the samples
+            matches!(self.field(node, "kept")?, Val::Tuple(kept) if kept.is_empty()).then_some(true)
+        } else if self.is_a(node, "At") || !(self.is_a(node, "Op") || self.is_a(node, "Select")) {
+            None
+        } else {
+            let mut reads = Some(false);
+            for &operand in &self.node(node)?.ops {
+                reads = match (reads, self.run_wide_memo(operand, seen)?) {
+                    (Some(a), Some(b)) => Some(a || b),
+                    _ => None,
+                };
+            }
+            reads
+        };
+        seen.insert(node, answer);
+        Ok(answer)
     }
 
     /// Whether the kind of `node` states the feather `name`; an unknown feather is refused.
@@ -213,6 +260,15 @@ pub unsafe extern "C" fn rx_has_feather(
 #[no_mangle]
 pub unsafe extern "C" fn rx_is_param_cell(ctx: *mut Ctx, node: Node, out: *mut c_int) -> c_int {
     guard(ctx, |c| flag(out, c.is_param_cell(node)?))
+}
+
+/// Whether the value of a node is one value per run (`Ctx::is_per_run`).
+///
+/// # Safety
+/// `out` must be valid for one write, as the header states.
+#[no_mangle]
+pub unsafe extern "C" fn rx_is_per_run(ctx: *mut Ctx, node: Node, out: *mut c_int) -> c_int {
+    guard(ctx, |c| flag(out, c.is_per_run(node)?))
 }
 
 /// The sink `sink` committing `value` instead of the value it commits.

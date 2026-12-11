@@ -124,6 +124,111 @@ fn a_value_read_after_its_sum_is_cut_into_two_stages() {
     rx_ctx_free(c);
 }
 
+/// The sum over all samples of `x`, and `sum(x) + 1`.
+fn sum_and_shifted(c: *mut Ctx, x: u32) -> (u32, u32) {
+    let sum = make(
+        c,
+        "ReduceSamples",
+        "f64",
+        &[],
+        &[x],
+        "((\"op\", \"sum\"), (\"key\", None), (\"count\", None), (\"contract\", \"auto\"), (\"kept\", ()))",
+    );
+    let one = make(c, "Const", "f64", &[], &[], "((\"literal\", 1.0),)");
+    let shifted = make(
+        c,
+        "Op",
+        "f64",
+        &[],
+        &[sum, one],
+        "((\"kind\", \"add\"), (\"literal\", None))",
+    );
+    (sum, shifted)
+}
+
+/// A plain store of `value` into cell 0 of the plane `name`.
+fn store_at_zero(c: *mut Ctx, name: &str, value: u32) -> u32 {
+    let zero = make(c, "Const", "i32", &[], &[], "((\"literal\", 0),)");
+    let fields = format!(
+        "((\"kind\", \"update\"), (\"name\", \"{name}\"), (\"role\", \"plane_out\"), (\"op\", \"store\"), (\"edge\", \"unchecked\"))"
+    );
+    make(c, "Update", "f64", &[], &[value, zero], &fields)
+}
+
+/// A per-run value stored alone is the cell's stage, then one stage that runs once and reads the cell.
+#[test]
+fn a_per_run_store_alone_is_a_stage_that_runs_once_after_the_cell() {
+    let c = fresh();
+    let x = read(c, "x");
+    let (_, shifted) = sum_and_shifted(c, x);
+    let flag = store_at_zero(c, "f", shifted);
+    let Stages::Cut(cut) = stages(unsafe { &mut *c }, &[flag], &facts()).unwrap() else {
+        panic!("not cut")
+    };
+    let once: Vec<bool> = cut.stages.iter().map(|s| s.once).collect();
+    assert_eq!(once, [false, true]);
+    assert_eq!(cut.stages[0].cells_out, ["cut0"]);
+    assert_eq!(cut.stages[1].cells_in, ["cut0"]);
+    assert_eq!(cut.stages[1].sinks.len(), 1);
+    assert!(cut.stages[1].recomputed.is_empty() && cut.stages[1].team.is_none());
+    rx_ctx_free(c);
+}
+
+/// Beside a sample sink that reads the same sum, the once stage comes first and holds only the per-run store.
+#[test]
+fn a_per_run_store_beside_a_sample_sink_is_its_own_stage_before_it() {
+    let c = fresh();
+    let x = read(c, "x");
+    let (sum, shifted) = sum_and_shifted(c, x);
+    let scaled = make(
+        c,
+        "Op",
+        "f64",
+        &[],
+        &[x, sum],
+        "((\"kind\", \"div\"), (\"literal\", None))",
+    );
+    let out = make(
+        c,
+        "Assign",
+        "f64",
+        &[],
+        &[scaled],
+        "((\"kind\", \"assign\"), (\"role\", \"mutable\"), (\"name\", \"out\"))",
+    );
+    let flag = store_at_zero(c, "f", shifted);
+    let Stages::Cut(cut) = stages(unsafe { &mut *c }, &[out, flag], &facts()).unwrap() else {
+        panic!("not cut")
+    };
+    let once: Vec<bool> = cut.stages.iter().map(|s| s.once).collect();
+    assert_eq!(once, [false, true, false]);
+    assert_eq!(cut.stages[1].sinks.len(), 1);
+    assert_eq!(cut.stages[2].sinks.len(), 1);
+    rx_ctx_free(c);
+}
+
+/// A store of a value that also reads a sample is per sample, so it is no once stage.
+#[test]
+fn a_store_that_reads_a_per_sample_value_is_not_a_once_stage() {
+    let c = fresh();
+    let x = read(c, "x");
+    let (_, shifted) = sum_and_shifted(c, x);
+    let mixed = make(
+        c,
+        "Op",
+        "f64",
+        &[],
+        &[x, shifted],
+        "((\"kind\", \"mul\"), (\"literal\", None))",
+    );
+    let flag = store_at_zero(c, "f", mixed);
+    let Stages::Cut(cut) = stages(unsafe { &mut *c }, &[flag], &facts()).unwrap() else {
+        panic!("not cut")
+    };
+    assert!(cut.stages.iter().all(|s| !s.once));
+    rx_ctx_free(c);
+}
+
 /// A block sum the thread form does not keep is written as the keyed accumulates of its plain sum.
 #[test]
 fn a_block_sum_is_written_per_entry_under_the_thread_form() {

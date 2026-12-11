@@ -65,6 +65,12 @@ int rx_const_names(rx_ctx* ctx, const char* name, char* buf, size_t cap, size_t*
 /* Whether the kind of a node states the feather `name` (*out is 0 or 1); a name that is no feather is a refusal. */
 int rx_has_feather(rx_ctx* ctx, rx_node node, const char* name, int* out);
 
+/* Whether the value of a node is one value per run that a whole-run reduction gives (*out is 0 or 1): it reads a reduction over all
+   the samples and otherwise only constants, uniforms, the sample count and parameter-cell reads, through operations and
+   selections. A per-sample leaf, a keyed reduction, a loop, a dispatch or a group below makes it 0; so does a value with no
+   reduction in it. */
+int rx_is_per_run(rx_ctx* ctx, rx_node node, int* out);
+
 /* Whether a node reads a parameter cell: an At of a role constant labelled so (*out is 0 or 1). */
 int rx_is_param_cell(rx_ctx* ctx, rx_node node, int* out);
 

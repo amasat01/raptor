@@ -1,7 +1,7 @@
 //! Block sums made plain: the sum over the lanes of a key of a block-shaped payload is kept as one block for a team of threads when
 //! the build asks for it and the block is big enough, and is otherwise written as the plain sum of its payload (the per-entry
 //! accumulates of the keyed sum, or the cells of the all-lane sum).
-use crate::cells::{build, stored};
+use crate::cells::{build, stored_over};
 use crate::place::Graph;
 use crate::{flag_out, is_a, list_out, name_of, R};
 use raptor_ir::door::guard;
@@ -187,7 +187,10 @@ pub fn plain_blocks(
             let block = ctx.nodes[sink as usize].ops[0];
             let name = ctx.str_field(sink, "name")?;
             match mapping.get(&block) {
-                Some(&plain) => out.extend(stored(ctx, plain, &name)?),
+                Some(&plain) => {
+                    let axes = ctx.field(sink, "axes")?;
+                    out.extend(stored_over(ctx, plain, &name, Some(axes))?)
+                }
                 None => out.push(sink),
             }
         } else if is_a(ctx, sink, "Loop") {
@@ -326,7 +329,8 @@ pub fn expand_stores(ctx: &mut Ctx, sinks: &[u32]) -> R<Vec<u32>> {
             let block = ctx.nodes[sink as usize].ops[0];
             let name = ctx.str_field(sink, "name")?;
             let reduction = keyed_reduction(ctx, block)?;
-            out.extend(stored(ctx, reduction, &name)?);
+            let axes = ctx.field(sink, "axes")?;
+            out.extend(stored_over(ctx, reduction, &name, Some(axes))?);
         } else {
             out.push(sink);
         }

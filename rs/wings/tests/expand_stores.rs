@@ -351,3 +351,45 @@ fn the_keyed_reduction_of_a_block_sum_states_the_grid_of_the_block() {
     };
     assert_eq!(c.field(reduced, "grid").unwrap(), parse(grid).unwrap());
 }
+
+/// A block-sum write into a plane that states axes becomes accumulates that state them, one index per axis: the entry's own, then
+/// each kept lane axis taken out of the flat key (the last kept axis varies fastest).
+#[test]
+fn a_write_into_a_plane_with_axes_is_indexed_by_each_axis() {
+    let mut c = Ctx::new().unwrap();
+    declare_kinds(&mut c).unwrap();
+    let b = block(&mut c, &[2], true, "auto");
+    let (value, key, count) = {
+        let ops = &c.node(b).unwrap().ops;
+        (ops[0], ops[1], ops[2])
+    };
+    let kept = "(('row', None), ('net', 4))";
+    let fields = format!("(('contract', 'auto'), ('kept', {kept}), ('grid', {kept}))");
+    let block = c
+        .make("BlockSum", "f64", &[2], None, &[value, key, count], &fields)
+        .unwrap();
+    let axes = "(('component', 2), ('row', None), ('net', 4))";
+    let sink = c
+        .make(
+            "BlockSumWrite",
+            "f64",
+            &[],
+            None,
+            &[block],
+            &format!("(('name', 'g'), ('axes', {axes}))"),
+        )
+        .unwrap();
+    let done = expand_stores(&mut c, &[sink]).unwrap();
+    assert_eq!(done.len(), 2);
+    for (entry, &update) in done.iter().enumerate() {
+        assert_eq!(c.field(update, "axes").unwrap(), parse(axes).unwrap());
+        let indices = &c.node(update).unwrap().ops[1..];
+        assert_eq!(indices.len(), 3, "one index per axis");
+        let own = c.node(indices[0]).unwrap();
+        assert_eq!(
+            c.field(indices[0], "literal").unwrap(),
+            Val::Int(entry as i128)
+        );
+        assert!(own.shape.is_empty());
+    }
+}

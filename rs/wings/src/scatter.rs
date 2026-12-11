@@ -70,6 +70,10 @@ fn route(ctx: &mut Ctx, sink: u32, max_dim: i64) -> R<Routed> {
         return Ok(Routed::Keep);
     }
     let payload = ctx.nodes[reduced as usize].ops[0];
+    if ctx.nodes[sink as usize].ops[0] != payload {
+        // an entry of a vector payload (one component of it): its reduction is the whole payload's, not its own
+        return Ok(Routed::Keep);
+    }
     if !ordered_case(ctx, payload, "ordered", Some(max_dim)) {
         let shaped = block_shaped(ctx, payload, "ordered", Some(max_dim));
         return Ok(if shaped {

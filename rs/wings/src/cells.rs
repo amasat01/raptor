@@ -77,13 +77,19 @@ fn entry_index(ctx: &mut Ctx, key: u32, count: u32, k: usize) -> R<u32> {
 /// The cell sinks that store the reduction to the plane `name`: one for a scalar and one per component (planes `name_0`,
 /// `name_1`, ...) for a vector or matrix, or the keyed accumulates of a reduction over some lane axes.
 pub fn stored(ctx: &mut Ctx, reduction: u32, name: &str) -> R<Vec<u32>> {
+    stored_over(ctx, reduction, name, None)
+}
+
+/// `stored` for the sink of a block-sum write: a keyed sum is written into the plane the sink declared, so its accumulates
+/// state `axes`, the sink's own, exactly as a keyed sum the caller wrote as accumulates does.
+pub fn stored_over(ctx: &mut Ctx, reduction: u32, name: &str, axes: Option<Val>) -> R<Vec<u32>> {
     let value = ctx.nodes[reduction as usize].ops[0];
     let parts = type_parts(ctx, value);
     let scalar = ttype_val(&parts.dtype, &[], None);
     let contract = ctx.str_field(reduction, "contract")?;
     let op = ctx.str_field(reduction, "op")?;
     if let Some(key) = node_field(ctx, reduction, "key")? {
-        return stored_keyed(ctx, (reduction, key), name, &contract);
+        return stored_keyed(ctx, (reduction, key), name, (&contract, axes));
     }
     if parts.shape.is_empty() {
         let given = vec![
@@ -116,27 +122,85 @@ pub fn stored(ctx: &mut Ctx, reduction: u32, name: &str) -> R<Vec<u32>> {
     Ok(out)
 }
 
-/// The accumulates of a reduction over some lane axes: entry `k` of the payload adds into the plane at `key + k * count`.
+/// The index of each kept lane axis in `key`, the flat key of the kept axes (the last varies fastest): the quotient of the key by
+/// the extents of the axes after it, modulo the axis's own extent (the first kept axis may be as long as the run, so it has no
+/// modulo).
+fn kept_indices(ctx: &mut Ctx, key: u32, reduction: u32) -> R<Vec<u32>> {
+    let kept = crate::stages::kept_of(ctx, reduction)?;
+    let mut out = vec![];
+    for (at, (_, extent)) in kept.iter().enumerate() {
+        let stride = kept[at + 1..]
+            .iter()
+            .map(|(_, e)| {
+                e.ok_or_else(|| Fault::Refused("a kept axis after the first has no extent".into()))
+            })
+            .product::<R<i64>>()?;
+        let mut index = key;
+        if stride != 1 {
+            let by = int_like(ctx, stride, key)?;
+            index = ctx.make_op("div", &[index, by], &Val::None)?;
+        }
+        if let (true, Some(extent)) = (at > 0, extent) {
+            let by = int_like(ctx, *extent, key)?;
+            let whole = ctx.make_op("div", &[index, by], &Val::None)?;
+            let back = ctx.make_op("mul", &[whole, by], &Val::None)?;
+            index = ctx.make_op("sub", &[index, back], &Val::None)?;
+        }
+        out.push(index);
+    }
+    Ok(out)
+}
+
+/// The accumulates of a reduction over some lane axes: entry `k` of the payload adds into the plane at `key + k * count`, or, for
+/// a plane that states `axes`, at one index per axis: the entry's own, then those of the kept lane axes.
 fn stored_keyed(
     ctx: &mut Ctx,
     (reduction, key): (u32, u32),
     name: &str,
-    contract: &str,
+    (contract, axes): (&str, Option<Val>),
 ) -> R<Vec<u32>> {
     let value = ctx.nodes[reduction as usize].ops[0];
     let parts = type_parts(ctx, value);
     let scalar = ttype_val(&parts.dtype, &[], None);
     let count = node_field(ctx, reduction, "count")?;
+    let axes = axes.filter(|a| *a != Val::Tuple(vec![]));
+    let kept = match axes {
+        Some(_) => kept_indices(ctx, key, reduction)?,
+        None => vec![],
+    };
+    let sink = |ctx: &mut Ctx, entry: u32, indices: Vec<u32>| {
+        let mut given = vec![
+            ("name", Val::Str(name.into())),
+            ("value", Val::Node(entry)),
+            (
+                "indices",
+                Val::Tuple(indices.into_iter().map(Val::Node).collect()),
+            ),
+            ("ttype", scalar.clone()),
+        ];
+        given.extend(add_fields(contract));
+        if let Some(a) = axes.clone() {
+            // A plane with axes states the reduction its entries are of: the count of its keys is what an ordered log needs
+            // to name a cell of the plane when the first kept axis is as long as the run (see `cell_of`).
+            given.push(("axes", a));
+            given.push(("reduced", Val::Node(reduction)));
+        }
+        build(ctx, "Update", given)
+    };
     if parts.shape.is_empty() {
-        let given = vec![
+        let at = if axes.is_some() { kept } else { vec![key] };
+        let mut given = vec![
             ("name", Val::Str(name.into())),
             ("value", Val::Node(value)),
-            ("indices", Val::Tuple(vec![Val::Node(key)])),
-            ("ttype", scalar),
+            (
+                "indices",
+                Val::Tuple(at.into_iter().map(Val::Node).collect()),
+            ),
+            ("ttype", scalar.clone()),
             ("reduced", Val::Node(reduction)),
         ];
-        let mut given = given;
         given.extend(add_fields(contract));
+        given.extend(axes.map(|a| ("axes", a)));
         return Ok(vec![build(ctx, "Update", given)?]);
     }
     let count = count.ok_or_else(|| Fault::Refused("a keyed vector sum without a count".into()))?;
@@ -144,19 +208,27 @@ fn stored_keyed(
     for (k, index) in components(&parts.shape).into_iter().enumerate() {
         let literal = match (&index, parts.shape.len()) {
             (Val::Tuple(pair), 1) => pair[0].clone(),
-            _ => index,
+            _ => index.clone(),
         };
         let entry = ctx.make_op("component", &[value], &literal)?;
-        let at = entry_index(ctx, key, count, k)?;
-        let given = vec![
-            ("name", Val::Str(name.into())),
-            ("value", Val::Node(entry)),
-            ("indices", Val::Tuple(vec![Val::Node(at)])),
-            ("ttype", scalar.clone()),
-        ];
-        let mut given = given;
-        given.extend(add_fields(contract));
-        out.push(build(ctx, "Update", given)?);
+        let at = if axes.is_some() {
+            let own = match &index {
+                Val::Tuple(each) => each.clone(),
+                one => vec![one.clone()],
+            };
+            let mut at = vec![];
+            for part in own {
+                let Val::Int(n) = part else {
+                    return Err(Fault::Refused("a payload index is a whole number".into()));
+                };
+                at.push(int_like(ctx, n as i64, key)?);
+            }
+            at.extend(&kept);
+            at
+        } else {
+            vec![entry_index(ctx, key, count, k)?]
+        };
+        out.push(sink(ctx, entry, at)?);
     }
     Ok(out)
 }

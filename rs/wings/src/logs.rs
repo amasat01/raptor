@@ -229,7 +229,9 @@ fn stores(ctx: &mut Ctx, sink: u32, (width, slot): (i64, &Slot)) -> R<[u32; 2]> 
 
 /// The one cell of the target plane that the index list `indices` of the ordered accumulate `sink` names: the position in storage
 /// order, last axis fastest, so `(i, j)` over the axes `(m, n)` is `i * n + j`. The extent of the first axis is never needed; the
-/// others must be stated, since the log holds a single number for the cell.
+/// others must be stated, since the log holds a single number for the cell. An axis as long as the run has no stated extent: when
+/// the sink states the reduction it sums (`reduced`), that axis is the first kept one, and its extent is the count of the
+/// reduction's keys over the extents of the axes after it.
 pub(crate) fn cell_of(ctx: &mut Ctx, sink: u32, indices: &[u32]) -> R<u32> {
     let Val::Tuple(axes) = ctx.field(sink, "axes")? else {
         return refuse("an ordered accumulate states no axes");
@@ -240,23 +242,50 @@ pub(crate) fn cell_of(ctx: &mut Ctx, sink: u32, indices: &[u32]) -> R<u32> {
     if rest.is_empty() {
         return Ok(first);
     }
-    let mut cell = ctx.make_op("cast", &[first], &Val::Str("i32".into()))?;
-    for (&index, axis) in rest.iter().zip(axes.iter().skip(1)) {
+    let mut extents = vec![];
+    for axis in axes.iter().skip(1) {
         let Val::Tuple(pair) = axis else {
             return refuse("an ordered accumulate states an axis that is not a pair");
         };
-        let Some(Val::Int(extent)) = pair.get(1) else {
-            return refuse(format!(
-                "an ordered accumulate into {} at several indices needs the extent of every axis but the first",
-                ctx.str_field(sink, "name")?
-            ));
+        extents.push(match pair.get(1) {
+            Some(Val::Int(extent)) => Some(*extent as i64),
+            _ => None,
+        });
+    }
+    let mut cell = ctx.make_op("cast", &[first], &Val::Str("i32".into()))?;
+    for (at, (&index, extent)) in rest.iter().zip(&extents).enumerate() {
+        let stride = match extent {
+            Some(extent) => constant(ctx, *extent, "i32")?,
+            None => run_extent(ctx, sink, &extents[at + 1..])?,
         };
-        let stride = constant(ctx, *extent as i64, "i32")?;
         let scaled = ctx.make_op("mul", &[cell, stride], &Val::None)?;
         let at = ctx.make_op("cast", &[index], &Val::Str("i32".into()))?;
         cell = ctx.make_op("add", &[scaled, at], &Val::None)?;
     }
     Ok(cell)
+}
+
+/// The extent of the axis as long as the run, as a value of the kernel: the count of the keys of the reduction `sink` states, over
+/// the extents `later` of the axes after it, which are all stated. Refuses when the sink states no reduction or an axis after
+/// this one has no extent either.
+fn run_extent(ctx: &mut Ctx, sink: u32, later: &[Option<i64>]) -> R<u32> {
+    let count = match ctx.field(sink, "reduced")? {
+        Val::Node(reduction) => ctx.field(reduction, "count")?,
+        _ => Val::None,
+    };
+    let (Val::Node(count), Some(per_key)) = (count, later.iter().copied().product::<Option<i64>>())
+    else {
+        return refuse(format!(
+            "an ordered accumulate into {} at several indices needs the extent of every axis but the first",
+            ctx.str_field(sink, "name")?
+        ));
+    };
+    let count = ctx.make_op("cast", &[count], &Val::Str("i32".into()))?;
+    if per_key == 1 {
+        return Ok(count);
+    }
+    let by = constant(ctx, per_key, "i32")?;
+    ctx.make_op("div", &[count, by], &Val::None)
 }
 
 /// The loop `lp` made again with the sinks `body` in place of its own, everything else kept.

@@ -5,6 +5,7 @@
 //! each stage records which values it recomputes.
 use crate::blockteam::{self, Block};
 use crate::cells::{build, cell_read, stored};
+use crate::keystore;
 use crate::logs::{self, Log, Logged};
 use crate::place::{kind_of, Graph};
 use crate::planes::type_parts;
@@ -12,6 +13,7 @@ use crate::scatter;
 use crate::team::{self, Grid, Group, TeamLimits, TeamSpec};
 use crate::winner;
 use crate::{is_a, is_routable_add, is_update_of, R};
+use raptor_ir::query::KeptAxis;
 use raptor_ir::record::{refuse, Ctx, Fault};
 use raptor_ir::value::Val;
 use std::collections::{HashMap, HashSet};
@@ -58,9 +60,21 @@ pub struct Stage {
     pub recomputed: Vec<String>,
     /// The team the stage runs on, when it is a team stage or a stage whose threads copy operands into team scratch.
     pub team: Option<TeamSpec>,
-    /// Whether the stage runs once per run, over no samples: every sink of it stores a value that is one per run, from the cells
-    /// the stages before it folded.
-    pub once: bool,
+    /// The space the stage's unit ranges over.
+    pub space: Space,
+}
+
+/// What a stage's unit ranges over.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Space {
+    /// The lanes of the launch: the ordinary stage.
+    Lanes,
+    /// The run, once: every sink of the stage stores a value that is one per run, from the cells the stages before it folded. It
+    /// has no lanes, active set, box or team.
+    Run,
+    /// The keys of the keyed plane the stage reads, once each, with no lane: every sink stores a value that is one per key over
+    /// these kept axes, into a plane with those axes, after the stage that folded the keyed plane.
+    Keys(Vec<KeptAxis>),
 }
 
 /// What the split reads besides the IR: the build's routing of keyed sums and the limits of a team.
@@ -68,6 +82,9 @@ pub struct Stage {
 pub struct StageFacts {
     /// Whether keyed accumulates take the ordered stages.
     pub routed: bool,
+    /// Whether the target runs the lanes of a launch one after another in lane order, so that an accumulate of the ordered
+    /// contract is its plain accumulate and needs no stages of its own.
+    pub serial: bool,
     /// The numbers a team plan reads.
     pub team: TeamLimits,
     /// The most chunks an ordered scatter cuts the lanes into, and the team of each of its stages.
@@ -78,6 +95,9 @@ pub struct StageFacts {
     /// The winner planes the caller declares, each as (winner plane, the plane it ranks): a minimum or maximum in lane order into
     /// a ranked plane records its winners there.
     pub winners: Vec<(String, String)>,
+    /// The companion planes the caller declares, each as (companion plane, the plane it compensates): the correction of a
+    /// compensated accumulate lands there.
+    pub companions: Vec<(String, String)>,
 }
 
 /// The stages of a kernel and the cells and keyed planes between them.
@@ -89,6 +109,8 @@ pub struct Cut {
     pub cells: Vec<Cell>,
     /// The keyed planes the stages accumulate into.
     pub keyed: Vec<Keyed>,
+    /// The correction planes the cut made for the compensated cells it stores, each as (correction plane, the cell it corrects).
+    pub companions: Vec<(String, String)>,
 }
 
 /// What the split makes of a kernel's sinks.
@@ -272,36 +294,6 @@ fn per_sample(ctx: &Ctx, node: u32) -> R<bool> {
     Ok(false)
 }
 
-/// Whether the sink stores, at constant keys, a value that is one per run (the library's `is_per_run`): it needs no sample to
-/// run and is stored once.
-fn is_run_store(ctx: &Ctx, sink: u32) -> R<bool> {
-    let record = &ctx.nodes[sink as usize];
-    Ok(is_update_of(ctx, sink, "store")?
-        && record.ops[1..].iter().all(|&key| is_a(ctx, key, "Const"))
-        && ctx.is_per_run(record.ops[0])?)
-}
-
-/// The kept axes of a keyed reduction, as the record states them.
-pub(crate) fn kept_of(ctx: &Ctx, node: u32) -> R<Vec<(Option<String>, Option<i64>)>> {
-    let Val::Tuple(axes) = ctx.field(node, "kept")? else {
-        return Ok(vec![]);
-    };
-    let one = |axis: &Val| match axis {
-        Val::Tuple(pair) if pair.len() == 2 => (
-            match &pair[0] {
-                Val::Str(label) => Some(label.clone()),
-                _ => None,
-            },
-            match &pair[1] {
-                Val::Int(extent) => i64::try_from(*extent).ok(),
-                _ => None,
-            },
-        ),
-        _ => (None, None),
-    };
-    Ok(axes.iter().map(one).collect())
-}
-
 /// Whether the sink is an ordered scatter: a keyed accumulate of the ordered contract, or of any contract when the build routes
 /// them to the ordered stages.
 pub(crate) fn is_ordered_sink(ctx: &Ctx, sink: u32, routed: bool) -> R<bool> {
@@ -426,8 +418,13 @@ fn order_under(ctx: &Ctx, roots: &[u32], stop: &HashMap<u32, u32>) -> Vec<u32> {
 /// whole kernel when it reads no reduction over samples and needs no team, or a note that it folds an ordered log.
 pub fn stages(ctx: &mut Ctx, sinks: &[u32], facts: &StageFacts) -> R<Stages> {
     let limits = (facts.routed, facts.team.team_max_dim);
-    let Some((sinks, scattered)) = scatter::logged(ctx, sinks, limits)? else {
-        return Ok(Stages::Unwritten);
+    let (sinks, scattered) = if facts.serial {
+        (sinks.to_vec(), vec![])
+    } else {
+        match scatter::logged(ctx, sinks, limits, &facts.companions)? {
+            Some(found) => found,
+            None => return Ok(Stages::Unwritten),
+        }
     };
     let (sinks, logs) = match logs::ordered(ctx, &sinks)? {
         Logged::Done(sinks, logs) => (sinks, logs),
@@ -548,7 +545,7 @@ fn cell_planes(
         let width = shape.first().copied().unwrap_or(1);
         let cell = &cell_of[&cut];
         if matches!(ctx.field(cut, "key")?, Val::Node(_)) {
-            let kept = kept_of(ctx, cut)?;
+            let kept = ctx.axes_in(cut, "kept")?;
             let found = Keyed {
                 name: cell.clone(),
                 width,
@@ -587,11 +584,12 @@ fn team_stage(ctx: &mut Ctx, spec: TeamSpec) -> R<Stage> {
         cells_out: vec![],
         recomputed: vec![],
         team: Some(spec),
-        once: false,
+        space: Space::Lanes,
     })
 }
 
-/// The stages of a kernel with plain reductions over samples. A store of a per-run value is a stage of its own that runs once.
+/// The stages of a kernel with plain reductions over samples. A store of a per-run value is a stage of its own that runs once; a
+/// store of a per-key value is a stage of its own over the keys.
 fn cut_stages(
     ctx: &mut Ctx,
     (given, order, cuts): (&[u32], &[u32], &[u32]),
@@ -615,26 +613,32 @@ fn cut_stages(
         .max()
         .unwrap_or(0);
     let made: HashSet<u32> = marks.iter().filter(|m| m.1).map(|m| m.0).collect();
-    let mut run_stores = HashSet::new();
+    let settled = Settled {
+        cell_of: &cell_of,
+        cell_plane: &cell_plane,
+        keyed_of: &keyed_of,
+        cuts,
+        depth: &depth,
+    };
+    let mut spaces = HashMap::new();
     for &sink in sinks {
-        if is_run_store(ctx, sink)? {
-            run_stores.insert(sink);
-        }
+        spaces.insert(sink, keystore::space_of_store(ctx, sink)?);
     }
     let mut seen_before = HashSet::new();
     let (mut keys, mut factored) = (HashMap::new(), vec![]);
     let mut out = vec![];
+    let mut corrections = vec![];
     let (mut cells, mut keyed_planes): (Vec<Cell>, Vec<Keyed>) = (vec![], vec![]);
     for k in 1..=count {
-        let (once, mut own): (Vec<u32>, Vec<u32>) = sinks
+        let (apart, mut own): (Vec<u32>, Vec<u32>) = sinks
             .iter()
             .copied()
             .filter(|s| stage_of[s] == k)
-            .partition(|s| run_stores.contains(s));
+            .partition(|s| spaces[s] != Space::Lanes);
         for &cut in cuts {
             if made.contains(&cut) && depth[&cut] == k {
                 let stores = stored(ctx, cut, &cell_of[&cut])?;
-                own.extend(with_companions(ctx, stores)?);
+                own.extend(with_companions(ctx, stores, &mut corrections)?);
             }
         }
         let mut mapping = HashMap::new();
@@ -642,7 +646,7 @@ fn cut_stages(
             if depth[&cut] < k {
                 let read = match blocks.iter().find(|b| b.node == cut) {
                     Some(block) => blockteam::block_read(ctx, block)?,
-                    None => cell_read(ctx, cut, &cell_of[&cut])?,
+                    None => cell_read(ctx, cut, &cell_of[&cut], None)?,
                 };
                 mapping.insert(cut, read);
             }
@@ -672,18 +676,10 @@ fn cut_stages(
             }
         }
         let (new, copy) = copy_stage(ctx, new, &facts.team)?;
-        if !once.is_empty() {
-            // the once sinks come first: a sample sink of this stage may read the plane they store
-            let sinks = swap(ctx, &once, &mapping)?;
-            let Edges { read, .. } = edges(ctx, &sinks, &cell_plane, &keyed_of)?;
-            out.push(Stage {
-                sinks,
-                cells_in: read,
-                cells_out: vec![],
-                recomputed: vec![],
-                team: None,
-                once: true,
-            });
+        // the sinks that are not per lane come first: a lane sink of this stage may read the plane they store
+        for space in distinct_spaces(&apart, &spaces) {
+            let stage = apart_stage(ctx, &space, &apart, (&spaces, &mapping), &settled, k)?;
+            out.push(stage);
         }
         if !new.is_empty() || !cells_in.is_empty() || !cells_out.is_empty() {
             out.push(Stage {
@@ -692,7 +688,7 @@ fn cut_stages(
                 cells_out,
                 recomputed,
                 team: copy,
-                once: false,
+                space: Space::Lanes,
             });
         }
         if let Some(spec) = team::spec_of(ctx, &groups, k, &depth, (&mut factored, &facts.team))? {
@@ -714,7 +710,7 @@ fn cut_stages(
             cells_out: vec![],
             recomputed,
             team: None,
-            once: false,
+            space: Space::Lanes,
         });
     }
     for (target, slots) in &scattered {
@@ -730,11 +726,91 @@ fn cut_stages(
         stages: out,
         cells,
         keyed: keyed_planes,
+        companions: corrections,
     })
 }
 
-/// The stores and, for each compensated keyed accumulate, the zero commit that binds its companion plane at the same key.
-fn with_companions(ctx: &mut Ctx, stores: Vec<u32>) -> R<Vec<u32>> {
+/// What the cut has settled before its stages are made: the cell and plane each cut is read through and the depth of each cut.
+struct Settled<'a> {
+    /// The cell each cut is read through.
+    cell_of: &'a HashMap<u32, String>,
+    /// The cell each of its row planes belongs to.
+    cell_plane: &'a HashMap<String, String>,
+    /// The keyed planes, by cell name.
+    keyed_of: &'a HashMap<String, Keyed>,
+    /// The reductions over samples.
+    cuts: &'a [u32],
+    /// The depth of every node.
+    depth: &'a HashMap<u32, usize>,
+}
+
+/// The spaces the sinks `apart` are computed over, each once, in the order the sinks are found.
+fn distinct_spaces(apart: &[u32], spaces: &HashMap<u32, Space>) -> Vec<Space> {
+    let mut found: Vec<Space> = vec![];
+    for sink in apart {
+        if !found.contains(&spaces[sink]) {
+            found.push(spaces[sink].clone());
+        }
+    }
+    found
+}
+
+/// The stage of the sinks of `apart` whose space is `space`, a space other than the lanes: their values read the cells the stages
+/// before stage `k` finished, and a keyed cell is read at the stage's own key.
+fn apart_stage(
+    ctx: &mut Ctx,
+    space: &Space,
+    apart: &[u32],
+    (spaces, mapping): (&HashMap<u32, Space>, &HashMap<u32, u32>),
+    settled: &Settled,
+    k: usize,
+) -> R<Stage> {
+    let Settled {
+        cell_of,
+        cell_plane,
+        keyed_of,
+        cuts,
+        depth,
+    } = *settled;
+    let own: Vec<u32> = apart
+        .iter()
+        .copied()
+        .filter(|s| &spaces[s] == space)
+        .collect();
+    let sinks = match space {
+        Space::Keys(kept) => {
+            let finished: Vec<(u32, &str)> = cuts
+                .iter()
+                .filter(|&&cut| depth[&cut] < k && !is_a(ctx, cut, "BlockSum"))
+                .map(|&cut| (cut, cell_of[&cut].as_str()))
+                .collect();
+            let mut sinks = vec![];
+            for &sink in &own {
+                sinks.push(keystore::over_keys(ctx, sink, kept, &finished)?);
+            }
+            sinks
+        }
+        _ => swap(ctx, &own, mapping)?,
+    };
+    let Edges { read: cells_in, .. } = edges(ctx, &sinks, cell_plane, keyed_of)?;
+    Ok(Stage {
+        sinks,
+        cells_in,
+        cells_out: vec![],
+        recomputed: vec![],
+        team: None,
+        space: space.clone(),
+    })
+}
+
+/// The stores and, for each compensated keyed accumulate of a cell the cut made, the zero commit that binds the correction plane
+/// made for it at the same key; each correction plane is pushed onto `pairs` with the cell it corrects. The cell is the cut's own
+/// plane, so the cut names its correction plane where it makes it, and states it there; no reader takes that name apart.
+fn with_companions(
+    ctx: &mut Ctx,
+    stores: Vec<u32>,
+    pairs: &mut Vec<(String, String)>,
+) -> R<Vec<u32>> {
     let mut out = stores.clone();
     for sink in stores {
         if ctx.compensates(sink)? {
@@ -745,7 +821,9 @@ fn with_companions(ctx: &mut Ctx, stores: Vec<u32>) -> R<Vec<u32>> {
                 "Const",
                 vec![("literal", Val::Float(0.0)), ("ttype", tt.clone())],
             )?;
-            let name = format!("{}_c", ctx.str_field(sink, "name")?);
+            let cell = ctx.str_field(sink, "name")?;
+            let name = format!("{cell}_c");
+            pairs.push((name.clone(), cell));
             let indices = ctx.nodes[sink as usize].ops[1..]
                 .iter()
                 .map(|&at| Val::Node(at))

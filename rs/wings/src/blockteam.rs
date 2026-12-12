@@ -123,7 +123,7 @@ fn plane_name(block: &Block, role: &str) -> String {
 /// The keyed plane a block sum accumulates into: one key's payload is the block.
 pub fn keyed(ctx: &Ctx, block: &Block) -> R<Keyed> {
     let node = &ctx.nodes[block.node as usize];
-    let kept = crate::stages::kept_of(ctx, block.node)?;
+    let kept = ctx.axes_in(block.node, "kept")?;
     Ok(Keyed {
         name: plane_name(block, "g"),
         width: size_of(ctx, block.node),

@@ -61,7 +61,7 @@ fn key_of(axes: &str, indices: &[&str], at: &[(&str, i128)]) -> i128 {
         "(('kind', 'update'), ('name', 'acc'), ('role', 'plane_out'), ('op', 'add'), ('summation', 'plain'), ('order', 'lane'), ('reduced', None), ('axes', {axes}))"
     );
     let sink = c.make("Update", "f64", &[], None, &ops, &fields).unwrap();
-    let (stores, slots) = logged(&mut c, &[sink], (false, 32)).unwrap().unwrap();
+    let (stores, slots) = logged(&mut c, &[sink], (false, 32), &[]).unwrap().unwrap();
     assert_eq!(slots, [("acc".to_string(), 1)]);
     let keys = &names("acc")[0];
     let store = stores
@@ -96,7 +96,7 @@ fn logged_vector_add(shape: &[i64]) -> (Ctx, Vec<u32>, Vec<(String, i64)>) {
     let sink = c
         .make("Update", "f64", shape, None, &[value, index], fields)
         .unwrap();
-    let (stores, slots) = logged(&mut c, &[sink], (false, 32)).unwrap().unwrap();
+    let (stores, slots) = logged(&mut c, &[sink], (false, 32), &[]).unwrap().unwrap();
     (c, stores, slots)
 }
 
@@ -153,7 +153,7 @@ fn block_keys(width: i64, (kept, axes): (&str, &str), (key, keys): (i128, i128))
         .make("BlockSumWrite", "f64", &[], None, &[block], &fields)
         .unwrap();
     let entries = expand_stores(&mut c, &[write]).unwrap();
-    let (stores, _) = logged(&mut c, &entries, (false, 32)).unwrap().unwrap();
+    let (stores, _) = logged(&mut c, &entries, (false, 32), &[]).unwrap().unwrap();
     let plane = &names("out")[0];
     stores
         .into_iter()

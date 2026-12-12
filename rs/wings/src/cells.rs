@@ -126,7 +126,7 @@ pub fn stored_over(ctx: &mut Ctx, reduction: u32, name: &str, axes: Option<Val>)
 /// the extents of the axes after it, modulo the axis's own extent (the first kept axis may be as long as the run, so it has no
 /// modulo).
 fn kept_indices(ctx: &mut Ctx, key: u32, reduction: u32) -> R<Vec<u32>> {
-    let kept = crate::stages::kept_of(ctx, reduction)?;
+    let kept = ctx.axes_in(reduction, "kept")?;
     let mut out = vec![];
     for (at, (_, extent)) in kept.iter().enumerate() {
         let stride = kept[at + 1..]
@@ -256,8 +256,9 @@ pub(crate) fn plane_read(ctx: &mut Ctx, plane: &str, index: u32, dtype: &str) ->
 }
 
 /// The read of the finished cell of a reduction: the one-cell plane `cell` (a vector's column `k` is the plane `cell_k`), or the
-/// plane of a keyed reduction at the lane's own key. A value of rank two or more is refused.
-pub(crate) fn cell_read(ctx: &mut Ctx, reduction: u32, cell: &str) -> R<u32> {
+/// plane of a keyed reduction at the lane's own key, or at `key_at` when a stage that has no lane states the key it reads. A value
+/// of rank two or more is refused.
+pub(crate) fn cell_read(ctx: &mut Ctx, reduction: u32, cell: &str, key_at: Option<u32>) -> R<u32> {
     let parts = type_parts(ctx, reduction);
     if parts.shape.len() >= 2 {
         return refuse(
@@ -271,7 +272,7 @@ pub(crate) fn cell_read(ctx: &mut Ctx, reduction: u32, cell: &str) -> R<u32> {
             Some(key) => {
                 let count = node_field(ctx, reduction, "count")?
                     .ok_or_else(|| Fault::Refused("a keyed sum without a count".into()))?;
-                let at = entry_index(ctx, key, count, k)?;
+                let at = entry_index(ctx, key_at.unwrap_or(key), count, k)?;
                 plane_read(ctx, cell, at, &parts.dtype)?
             }
             None => {
@@ -329,7 +330,7 @@ pub const FINISHED_PLANE: &str = "finished_count";
 pub const FUSED_STEPS_PLANE: &str = "fused_steps";
 
 /// The suffix of the companion plane a summing `sample_sum` keeps beside its target, from the manifest constant a front end reads
-/// too (`SAMPLE_SUM_COMP_SUFFIX`; not `COMPANION_SUFFIX`, which names the companion of a keyed accumulate).
+/// too (`SAMPLE_SUM_COMP_SUFFIX`).
 fn sample_sum_comp() -> R<&'static str> {
     rcore::STR_CONSTS
         .iter()

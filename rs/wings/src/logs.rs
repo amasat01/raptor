@@ -160,7 +160,7 @@ fn widths(ctx: &Ctx, sinks: &[u32]) -> R<Result<Vec<Log>, String>> {
             None => logs.push(Log {
                 target,
                 width: slots,
-                kept: crate::stages::kept_of(ctx, sink)?,
+                kept: ctx.axes_in(sink, "kept")?,
             }),
         }
         Ok(None)

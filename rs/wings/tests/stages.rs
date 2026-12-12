@@ -3,7 +3,7 @@ use raptor_ir::record::Ctx;
 use raptor_support::safe::{rx_ctx_free, rx_ctx_new, rx_last_error, rx_make};
 use raptor_wings::blocks::{plain_blocks, BlockLimits, LinalgForm};
 use raptor_wings::declare::rw_declare_kinds;
-use raptor_wings::stages::{stages, StageFacts, Stages};
+use raptor_wings::stages::{stages, Space, StageFacts, Stages};
 use raptor_wings::team::{TeamLimits, WarpEntry};
 use std::ffi::{CStr, CString};
 
@@ -23,10 +23,12 @@ fn facts() -> StageFacts {
     };
     StageFacts {
         routed: false,
+        serial: false,
         team,
         in_place: true,
         scatter: (256, 32),
         winners: vec![],
+        companions: vec![],
     }
 }
 
@@ -165,7 +167,7 @@ fn a_per_run_store_alone_is_a_stage_that_runs_once_after_the_cell() {
     let Stages::Cut(cut) = stages(unsafe { &mut *c }, &[flag], &facts()).unwrap() else {
         panic!("not cut")
     };
-    let once: Vec<bool> = cut.stages.iter().map(|s| s.once).collect();
+    let once: Vec<bool> = cut.stages.iter().map(|s| s.space == Space::Run).collect();
     assert_eq!(once, [false, true]);
     assert_eq!(cut.stages[0].cells_out, ["cut0"]);
     assert_eq!(cut.stages[1].cells_in, ["cut0"]);
@@ -200,7 +202,7 @@ fn a_per_run_store_beside_a_sample_sink_is_its_own_stage_before_it() {
     let Stages::Cut(cut) = stages(unsafe { &mut *c }, &[out, flag], &facts()).unwrap() else {
         panic!("not cut")
     };
-    let once: Vec<bool> = cut.stages.iter().map(|s| s.once).collect();
+    let once: Vec<bool> = cut.stages.iter().map(|s| s.space == Space::Run).collect();
     assert_eq!(once, [false, true, false]);
     assert_eq!(cut.stages[1].sinks.len(), 1);
     assert_eq!(cut.stages[2].sinks.len(), 1);
@@ -225,7 +227,7 @@ fn a_store_that_reads_a_per_sample_value_is_not_a_once_stage() {
     let Stages::Cut(cut) = stages(unsafe { &mut *c }, &[flag], &facts()).unwrap() else {
         panic!("not cut")
     };
-    assert!(cut.stages.iter().all(|s| !s.once));
+    assert!(cut.stages.iter().all(|s| s.space == Space::Lanes));
     rx_ctx_free(c);
 }
 
@@ -641,5 +643,118 @@ fn a_winner_plane_a_kernel_writes_and_reads_is_written_in_the_launches_before_it
         stages(unsafe { &mut *c }, &sinks, &facts()).unwrap(),
         Stages::Whole
     );
+    rx_ctx_free(c);
+}
+
+/// Oracle: the ordered keyed add `acc[key] += x` written by hand. A target that runs its lanes in lane order keeps it as one kernel;
+/// any other target cuts it into the stages of the ordered scatter.
+#[test]
+fn an_ordered_keyed_add_is_one_kernel_where_the_lanes_run_in_lane_order() {
+    let c = fresh();
+    let x = read(c, "x");
+    let key = make(
+        c,
+        "Leaf",
+        "i32",
+        &[],
+        &[],
+        "((\"kind\", \"vocab_read\"), (\"role\", \"plane_in\"), (\"name\", \"key\"), (\"quantity\", None), (\"wire_index\", 1), (\"sorted\", False))",
+    );
+    let fields = "((\"kind\", \"update\"), (\"name\", \"acc\"), (\"role\", \"plane_out\"), (\"op\", \"add\"), (\"summation\", \"plain\"), (\"order\", \"lane\"), (\"reduced\", None), (\"axes\", ((\"bin\", 9),)))";
+    let add = make(c, "Update", "f64", &[], &[x, key], fields);
+    let serial = StageFacts {
+        serial: true,
+        ..facts()
+    };
+    assert_eq!(
+        stages(unsafe { &mut *c }, &[add], &serial).unwrap(),
+        Stages::Whole
+    );
+    assert!(matches!(
+        stages(unsafe { &mut *c }, &[add], &facts()).unwrap(),
+        Stages::Cut(_)
+    ));
+    rx_ctx_free(c);
+}
+
+/// A sum of `x` over the lanes of a key that keeps the axes `kept` (a text of pairs), the key being the lane index.
+fn keyed_sum(c: *mut Ctx, x: u32, kept: &str) -> u32 {
+    let lane = make(c, "SampleIndex", "i32", &[], &[], "()");
+    let count = make(c, "Const", "i32", &[], &[], "((\"literal\", 6),)");
+    let fields = format!(
+        "((\"op\", \"sum\"), (\"value\", #0), (\"key\", #1), (\"count\", #2), (\"contract\", \"auto\"), (\"kept\", {kept}), (\"grid\", {kept}))"
+    );
+    unsafe { &mut *c }
+        .new_node("ReduceSamples", &fields, &[x, lane, count])
+        .unwrap()
+}
+
+/// The store of `value` into the plane `v` with the kept axes `axes` (a text of pairs) at the lane index.
+fn store_by_key(c: *mut Ctx, value: u32, axes: &str, coordinates: &[u32]) -> u32 {
+    let fields = format!(
+        "((\"kind\", \"update\"), (\"name\", \"v\"), (\"role\", \"plane_out\"), (\"op\", \"store\"), (\"edge\", \"unchecked\"), (\"axes\", {axes}))"
+    );
+    let mut operands = vec![value];
+    operands.extend(coordinates);
+    make(c, "Update", "f64", &[], &operands, &fields)
+}
+
+/// A store of a value around a keyed sum, at the kept coordinate of the plane, is a stage over the keys after the stage that folds
+/// the sum; its sinks read the keyed plane at the stage's own index and no lane.
+#[test]
+fn a_per_key_store_is_a_stage_over_the_keys_after_the_keyed_fold() {
+    let c = fresh();
+    let x = read(c, "x");
+    let kept = "((\"a\", 3),)";
+    let sum = keyed_sum(c, x, kept);
+    let one = make(c, "Const", "f64", &[], &[], "((\"literal\", 1.0),)");
+    let shifted = make(
+        c,
+        "Op",
+        "f64",
+        &[],
+        &[sum, one],
+        "((\"kind\", \"add\"), (\"literal\", None))",
+    );
+    let lane = make(c, "SampleIndex", "i32", &[], &[], "()");
+    let store = store_by_key(c, shifted, kept, &[lane]);
+    let Stages::Cut(cut) = stages(unsafe { &mut *c }, &[store], &facts()).unwrap() else {
+        panic!("not cut")
+    };
+    let spaces: Vec<Space> = cut.stages.iter().map(|s| s.space.clone()).collect();
+    assert_eq!(
+        spaces,
+        [Space::Lanes, Space::Keys(vec![(Some("a".into()), Some(3))])]
+    );
+    assert_eq!(cut.keyed.len(), 1);
+    assert_eq!(cut.keyed[0].kept, [(Some("a".into()), Some(3))]);
+    assert!(cut.stages[1].team.is_none());
+    rx_ctx_free(c);
+}
+
+/// A store of a value that reads a keyed sum and a per-lane leaf is per lane, and so is one whose plane keeps other axes than the
+/// sum: no stage over the keys.
+#[test]
+fn a_store_that_is_not_per_key_over_the_planes_axes_is_no_keys_stage() {
+    let c = fresh();
+    let x = read(c, "x");
+    let sum = keyed_sum(c, x, "((\"a\", 3),)");
+    let lane = make(c, "SampleIndex", "i32", &[], &[], "()");
+    let mixed = make(
+        c,
+        "Op",
+        "f64",
+        &[],
+        &[sum, x],
+        "((\"kind\", \"mul\"), (\"literal\", None))",
+    );
+    let per_lane = store_by_key(c, mixed, "((\"a\", 3),)", &[lane]);
+    let other_axes = store_by_key(c, sum, "((\"b\", 3),)", &[lane]);
+    for sink in [per_lane, other_axes] {
+        let Stages::Cut(cut) = stages(unsafe { &mut *c }, &[sink], &facts()).unwrap() else {
+            panic!("not cut")
+        };
+        assert!(cut.stages.iter().all(|s| s.space == Space::Lanes));
+    }
     rx_ctx_free(c);
 }

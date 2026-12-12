@@ -108,6 +108,7 @@ fn case_sinks(c: &mut Ctx, name: &str) -> (Vec<u32>, String) {
             vec![sink(c, "Assign", "o", d)]
         }
         "accum_compensated_and_plain" => {
+            declared = "(Slot(role='plane_out', name='a_c', ttype=TensorType(shape=(), dtype='f64', tag=None), companion_of='a'), Slot(role='plane_out', name='c_c', ttype=TensorType(shape=(), dtype='f64', tag=None), companion_of='c'))".into();
             let write = |c: &mut Ctx, name: &str, value: u32, summation: &str| {
                 let fields = format!("(('kind', 'update'), ('name', '{name}'), ('role', 'plane_out'), ('op', 'add'), ('summation', '{summation}'), ('reduced', None))");
                 c.make("Update", "f64", &[], None, &[value], &fields)
@@ -516,4 +517,78 @@ fn a_stated_companion_of_an_unbound_plane_is_refused() {
         &[],
     );
     assert!(matches!(got, Err(Fault::Refused(m)) if m.contains("companion_of")));
+}
+
+/// The pairs the walk answers for the compensated accumulates among `sinks`, over the declared slots.
+fn accum_pairs_of(
+    c: &mut Ctx,
+    sinks: &[u32],
+    declared: &str,
+) -> Result<Vec<(String, String)>, Fault> {
+    let declared = declared_slots(Some(declared)).unwrap();
+    let w = kernel_walk(c, sinks, &declared, None, &[])?;
+    let ctx: *mut Ctx = c;
+    Ok(
+        pairs_of(|b, cap, n| unsafe { rx_walk_accum_companions(ctx, w, b, cap, n) })
+            .into_iter()
+            .map(|(comp, plane)| (comp.unwrap(), plane.unwrap()))
+            .collect(),
+    )
+}
+
+/// A compensated accumulate into `plane` of `value`, commit by commit as a front end builds it.
+fn compensated_add(c: &mut Ctx, plane: &str, value: u32) -> u32 {
+    let fields = format!("(('kind', 'update'), ('name', '{plane}'), ('role', 'plane_out'), ('op', 'add'), ('summation', 'compensated'), ('reduced', None))");
+    c.make("Update", "f64", &[], None, &[value], &fields)
+        .unwrap()
+}
+
+/// The slot of a written plane that holds the correction of `of`.
+fn correction_slot(name: &str, of: &str) -> String {
+    format!("Slot(role='plane_out', name='{name}', ttype=TensorType(shape=(), dtype='f64', tag=None), companion_of='{of}')")
+}
+
+/// The correction plane of a compensated accumulate is the plane the declaration states, whatever its name.
+#[test]
+fn a_correction_plane_without_the_old_suffix_is_the_stated_pair() {
+    let mut c = Ctx::new().unwrap();
+    let x = leaf(&mut c, ("plane_in", "vocab_read"), "x", "f64");
+    let sinks = vec![compensated_add(&mut c, "total", x)];
+    let declared = format!("({},)", correction_slot("rounding", "total"));
+    assert_eq!(
+        accum_pairs_of(&mut c, &sinks, &declared).unwrap(),
+        [("rounding".to_string(), "total".to_string())]
+    );
+}
+
+/// A plane that ends in the old suffix is no companion unless the declaration says so.
+#[test]
+fn a_plane_ending_in_the_old_suffix_is_not_taken_as_a_correction_plane() {
+    let mut c = Ctx::new().unwrap();
+    let x = leaf(&mut c, ("plane_in", "vocab_read"), "x", "f64");
+    let sinks = vec![
+        compensated_add(&mut c, "total", x),
+        sink(&mut c, "Assign", "total_c", x),
+    ];
+    let declared = format!("({},)", correction_slot("rounding", "total"));
+    assert_eq!(
+        accum_pairs_of(&mut c, &sinks, &declared).unwrap(),
+        [("rounding".to_string(), "total".to_string())]
+    );
+}
+
+/// A compensated accumulate whose correction plane is not declared is refused by name, even when a plane of the old name exists.
+#[test]
+fn a_compensated_accumulate_without_a_declared_correction_plane_is_refused() {
+    let mut c = Ctx::new().unwrap();
+    let x = leaf(&mut c, ("plane_in", "vocab_read"), "x", "f64");
+    let sinks = vec![
+        compensated_add(&mut c, "total", x),
+        sink(&mut c, "Assign", "total_c", x),
+    ];
+    let got = accum_pairs_of(&mut c, &sinks, "()");
+    assert!(
+        matches!(&got, Err(Fault::Refused(m)) if m.contains("\"total\"") && m.contains("companion_of")),
+        "{got:?}"
+    );
 }

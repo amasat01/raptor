@@ -1,6 +1,6 @@
 //! Typed reads of a walk a front end asks beyond the arguments: the type of a bound slot, the planes read at launch start, and
 //! whether a dispatch's selector is static. Owns the C doors `rx_walk_slot_type`, `rx_walk_prior`, `rx_walk_static_selector`, `rx_walk_selector_reads`, `rx_walk_access_class`, `rx_walk_accum_companions`, `rx_walk_quantity_wires` and `rx_walk_quantity_slots`.
-use crate::canon::str_const;
+use crate::canon::accum_companion;
 use crate::consts::put_names;
 use crate::door::{cstr, guard, put};
 use crate::record::{badarg, refuse, Ctx, Fault};
@@ -122,8 +122,8 @@ pub unsafe extern "C" fn rx_walk_access_class(
     guard(ctx, |c| put(buf, cap, len, &c.walk(walk)?.access))
 }
 
-/// The companion planes of the compensated keyed accumulates of the walk, each as the pair (companion plane `<plane>_c`, the plane it
-/// compensates), in the walk's order, once per companion.
+/// The companion planes of the compensated keyed accumulates of the walk, each as the pair (the companion plane the caller declared
+/// for the plane, the plane it compensates), in the walk's order, once per companion.
 ///
 /// # Safety
 /// `buf` is valid for `cap` pairs and `n` for one write.
@@ -136,11 +136,12 @@ pub unsafe extern "C" fn rx_walk_accum_companions(
     n: *mut usize,
 ) -> c_int {
     guard(ctx, |c| {
+        let walk = c.walk(walk)?;
         let mut pairs: Vec<(String, String)> = vec![];
-        for &node in &c.walk(walk)?.order {
+        for &node in &walk.order {
             if c.compensates(node)? {
                 let plane = c.str_field(node, "name")?;
-                let comp = format!("{plane}{}", str_const("COMPANION_SUFFIX"));
+                let comp = accum_companion(&walk.companions, &plane)?.to_string();
                 if !pairs.iter().any(|(held, _)| *held == comp) {
                     pairs.push((comp, plane));
                 }

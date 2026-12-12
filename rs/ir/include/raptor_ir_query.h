@@ -71,6 +71,14 @@ int rx_has_feather(rx_ctx* ctx, rx_node node, const char* name, int* out);
    reduction in it. */
 int rx_is_per_run(rx_ctx* ctx, rx_node node, int* out);
 
+/* The lane axes over which the value of a node is one value per key: it reads at least one reduction over the samples and otherwise
+   only constants, uniforms, the sample count and parameter-cell reads, and every reduction it reads is a plain-sum reduction over some
+   lane axes keeping the same axes (or a whole-run reduction, which keeps none). The kept axes, a label and an extent each when it has
+   one, come by the two-call protocol of rx_field_pairs (*n is the count; none: a value per run, the case rx_is_per_run answers).
+   A value per lane (a per-lane leaf, a keyed reduction over other axes or one that is not a plain sum, a loop, a dispatch, a group, a
+   value with no reduction in it) answers RX_ABSENT. */
+int rx_is_per_key(rx_ctx* ctx, rx_node node, rx_pair* buf, size_t cap, size_t* n);
+
 /* Whether a node reads a parameter cell: an At of a role constant labelled so (*out is 0 or 1). */
 int rx_is_param_cell(rx_ctx* ctx, rx_node node, int* out);
 
@@ -176,8 +184,9 @@ int rx_walk_static_selector(rx_ctx* ctx, rx_walk walk, int64_t index, int* out);
    rx_field_pairs); refuses an index the walk lacks. */
 int rx_walk_selector_reads(rx_ctx* ctx, rx_walk walk, int64_t index, rx_pair* buf, size_t cap, size_t* n);
 
-/* The companion planes of the compensated keyed accumulates of the walk as pairs (companion plane <plane>_c, the plane it compensates), in the
-   walk's order, once per companion (the two-call protocol of rx_field_pairs). */
+/* The companion planes of the compensated keyed accumulates of the walk as pairs (the companion plane the declaration states with
+   companion_of, the plane it compensates), in the walk's order, once per companion (the two-call protocol of rx_field_pairs). A walk
+   holds no compensated accumulate whose plane has no stated companion: rx_canonical refuses it by name. */
 int rx_walk_accum_companions(rx_ctx* ctx, rx_walk walk, rx_pair* buf, size_t cap, size_t* n);
 /* The counting planes of the walk as pairs (count plane, the plane it counts), in the order the caller declared them: a Slot record's
    counts member states which plane a one-element count belongs to (the two-call protocol of rx_field_pairs). */

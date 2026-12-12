@@ -13,6 +13,7 @@ pub mod contraction;
 pub mod cost;
 pub mod declare;
 pub mod gemm;
+mod keystore;
 pub mod lanes;
 pub mod logs;
 pub mod loops;
@@ -377,22 +378,6 @@ pub unsafe extern "C" fn rw_walk_gather_mats(
     })
 }
 
-/// The accumulates of the walk that keep a companion plane, once per name.
-fn companions(c: &Ctx, w: u32) -> R<Vec<u32>> {
-    let mut out: Vec<u32> = vec![];
-    let mut names: Vec<String> = vec![];
-    for n in walk_order(c, w)? {
-        if c.compensates(n)? {
-            let name = c.str_field(n, "name")?;
-            if !names.contains(&name) {
-                names.push(name);
-                out.push(n)
-            }
-        }
-    }
-    Ok(out)
-}
-
 // ---- the door
 
 /// Writes a text to the caller's buffer by the two-call length protocol.
@@ -532,21 +517,6 @@ pub unsafe extern "C" fn rw_ir_param_plane(
         let n = name_of(name, "name")?;
         flag_out(out, param_cells(c, walk)?.iter().any(|p| p == n))
     })
-}
-
-/// The accumulates of the walk that keep a companion plane; see `raptor_wings.h`.
-///
-/// # Safety
-/// `ctx` is a live context from the IR door, or null (then the call refuses); every other pointer is valid for the reads and writes `raptor_wings.h` gives it, and a list or text buffer holds `cap` elements.
-#[no_mangle]
-pub unsafe extern "C" fn rw_ir_companions(
-    ctx: *mut Ctx,
-    walk: u32,
-    buf: *mut u32,
-    cap: usize,
-    n: *mut usize,
-) -> c_int {
-    guard(ctx, |c| list_out(buf, cap, n, &companions(c, walk)?))
 }
 
 /// Whether the node places a value in a plane; see `raptor_wings.h`.

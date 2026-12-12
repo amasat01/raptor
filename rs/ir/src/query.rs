@@ -1,13 +1,43 @@
 //! Small questions and rewrites the writers ask the core: whether two index
 //! expressions are one value, a node's feathers and kinds, a sink over a new value. Owns the C
 //! doors `rx_same_index`, `rx_is_param_cell`, `rx_has_feather`, `rx_is_per_run`,
-//! `rx_sample_sums`, `rx_is_a`, `rx_with_value` and `rx_dispatch_nodes`.
+//! `rx_is_per_key`, `rx_sample_sums`, `rx_is_a`, `rx_with_value` and `rx_dispatch_nodes`.
 use crate::door::{cstr, guard, Node};
 use crate::loops::give;
 use crate::record::{refuse, Ctx, Fault};
+use crate::typed::{pair_part, put_pairs, RxPair};
 use crate::value::Val;
 use std::collections::HashMap;
 use std::ffi::{c_char, c_int};
+
+/// A lane axis a keyed value keeps: its label and its extent, each when it has one.
+pub type KeptAxis = (Option<String>, Option<i64>);
+
+/// What a value that is the same in every lane spans.
+#[derive(Clone, PartialEq)]
+enum Span {
+    /// A constant or a run-wide leaf: it reads no reduction, so it spans whatever it is combined with.
+    Free,
+    /// It reads reductions over the samples that keep these lane axes (none: whole-run reductions).
+    Reads(Vec<KeptAxis>),
+}
+
+impl Span {
+    /// The span of an operation of two operands, or none when they keep different axes (a whole-run reduction keeps none and joins
+    /// with any).
+    fn join(self, other: Span) -> Option<Span> {
+        match (self, other) {
+            (Span::Free, any) | (any, Span::Free) => Some(any),
+            // a whole-run reduction is one value for every key, so it joins with any keys
+            (Span::Reads(run), Span::Reads(keys)) | (Span::Reads(keys), Span::Reads(run))
+                if run.is_empty() =>
+            {
+                Some(Span::Reads(keys))
+            }
+            (Span::Reads(a), Span::Reads(b)) => (a == b).then_some(Span::Reads(a)),
+        }
+    }
+}
 
 /// A result that refuses with a fault.
 type Fallible<T> = Result<T, Fault>;
@@ -61,51 +91,96 @@ impl Ctx {
         Ok(self.field(index, "label")? == Val::Str(label.trim_matches('"').to_string()))
     }
 
-    /// Whether the value of `node` is one value per run that a whole-run reduction gives: it reads at least one reduction over
-    /// all the samples (a `ReduceSamples` with no key, a `BlockSum` keeping no axis) and otherwise only constants, run-wide
-    /// leaves (a uniform, the sample count) and parameter-cell reads, through operations and selections. A per-sample leaf, a
-    /// keyed reduction, a loop, a dispatch or a group anywhere below makes it false; so does a value that reads no reduction,
-    /// which is the same in every sample without being the result of a run.
-    pub fn is_per_run(&self, node: Node) -> Fallible<bool> {
+    /// The lane axes over which the value of `node` is one value per key, when it is: `Some(kept)` when the value reads at
+    /// least one reduction over the samples and otherwise only constants, run-wide leaves (a uniform, the sample count),
+    /// parameter-cell reads and plain-sum keyed reductions keeping exactly the axes `kept`, through operations and selections.
+    /// No kept axis is the value of a whole-run reduction (one value per run). `None` is a value per lane: a per-lane leaf, a
+    /// keyed reduction that is not a plain sum, a keyed reduction over other axes, a loop, a dispatch or a group anywhere below,
+    /// and a value that reads no reduction (the same in every lane without being the result of a run).
+    pub fn is_per_key(&self, node: Node) -> Fallible<Option<Vec<KeptAxis>>> {
         self.node(node)?;
-        Ok(self.run_wide_memo(node, &mut HashMap::new())? == Some(true))
+        Ok(match self.span_memo(node, &mut HashMap::new())? {
+            Some(Span::Reads(kept)) => Some(kept),
+            _ => None,
+        })
     }
 
-    /// For `is_per_run`: none when the value of `node` varies with the sample, else whether it reads a whole-run reduction.
-    /// `seen` keeps a shared subexpression from being asked once per path.
-    fn run_wide_memo(
+    /// Whether the value of `node` is one value per run: the case of `is_per_key` that keeps no axis.
+    pub fn is_per_run(&self, node: Node) -> Fallible<bool> {
+        Ok(self.is_per_key(node)?.is_some_and(|kept| kept.is_empty()))
+    }
+
+    /// The lane axes the field `field` of `node` states as (label, extent) pairs (the `kept` of a reduction over samples, the
+    /// `axes` of a sink); none when it states none.
+    pub fn axes_in(&self, node: Node, field: &str) -> Fallible<Vec<KeptAxis>> {
+        let Val::Tuple(axes) = self.field(node, field)? else {
+            return Ok(vec![]);
+        };
+        let one = |axis: &Val| match axis {
+            Val::Tuple(pair) if pair.len() == 2 => (
+                match &pair[0] {
+                    Val::Str(label) => Some(label.clone()),
+                    _ => None,
+                },
+                match &pair[1] {
+                    Val::Int(extent) => i64::try_from(*extent).ok(),
+                    _ => None,
+                },
+            ),
+            _ => (None, None),
+        };
+        Ok(axes.iter().map(one).collect())
+    }
+
+    /// For `is_per_key`: none when the value of `node` varies with the lane, else what it spans. `seen` keeps a shared
+    /// subexpression from being asked once per path.
+    fn span_memo(
         &self,
         node: Node,
-        seen: &mut HashMap<Node, Option<bool>>,
-    ) -> Fallible<Option<bool>> {
-        if let Some(&known) = seen.get(&node) {
-            return Ok(known);
+        seen: &mut HashMap<Node, Option<Span>>,
+    ) -> Fallible<Option<Span>> {
+        if let Some(known) = seen.get(&node) {
+            return Ok(known.clone());
         }
-        let run_wide = |is: bool| is.then_some(false);
         let answer = if self.is_a(node, "Const") || self.is_param_cell(node)? {
-            Some(false)
+            Some(Span::Free)
         } else if self.is_a(node, "Leaf") {
-            run_wide(matches!(self.field(node, "role")?,
-                Val::Str(role) if role == "uniform" || role == "nsamples"))
+            matches!(self.field(node, "role")?,
+                Val::Str(role) if role == "uniform" || role == "nsamples")
+            .then_some(Span::Free)
         } else if self.is_a(node, "ReduceSamples") {
-            (!matches!(self.field(node, "key")?, Val::Node(_))).then_some(true)
+            self.reduction_span(node)?
         } else if self.is_a(node, "BlockSum") {
-            // a block sum keeps the lane axes its `kept` field names: none means all the samples
-            matches!(self.field(node, "kept")?, Val::Tuple(kept) if kept.is_empty()).then_some(true)
+            // a block sum keeps the lane axes its `kept` field names: none means all the samples; a keyed block is a team
+            // stage's product that is not read back as a value
+            matches!(self.field(node, "kept")?, Val::Tuple(kept) if kept.is_empty())
+                .then_some(Span::Reads(vec![]))
         } else if self.is_a(node, "At") || !(self.is_a(node, "Op") || self.is_a(node, "Select")) {
             None
         } else {
-            let mut reads = Some(false);
+            let mut joined = Some(Span::Free);
             for &operand in &self.node(node)?.ops {
-                reads = match (reads, self.run_wide_memo(operand, seen)?) {
-                    (Some(a), Some(b)) => Some(a || b),
+                joined = match (joined, self.span_memo(operand, seen)?) {
+                    (Some(a), Some(b)) => a.join(b),
                     _ => None,
                 };
             }
-            reads
+            joined
         };
-        seen.insert(node, answer);
+        seen.insert(node, answer.clone());
         Ok(answer)
+    }
+
+    /// What a reduction over samples spans: the run when it keeps no key, its kept axes when it is a plain unordered sum
+    /// over some lane axes, nothing else.
+    fn reduction_span(&self, node: Node) -> Fallible<Option<Span>> {
+        if !matches!(self.field(node, "key")?, Val::Node(_)) {
+            return Ok(Some(Span::Reads(vec![])));
+        }
+        let kept = self.axes_in(node, "kept")?;
+        let plain =
+            self.str_field(node, "op")? == "sum" && self.str_field(node, "contract")? != "ordered";
+        Ok((plain && !kept.is_empty()).then_some(Span::Reads(kept)))
     }
 
     /// Whether the kind of `node` states the feather `name`; an unknown feather is refused.
@@ -269,6 +344,34 @@ pub unsafe extern "C" fn rx_is_param_cell(ctx: *mut Ctx, node: Node, out: *mut c
 #[no_mangle]
 pub unsafe extern "C" fn rx_is_per_run(ctx: *mut Ctx, node: Node, out: *mut c_int) -> c_int {
     guard(ctx, |c| flag(out, c.is_per_run(node)?))
+}
+
+/// The kept axes of a node whose value is one value per key (`Ctx::is_per_key`) by the two-call protocol of pairs: `*n` is their
+/// count, none for a value per run. A value per lane is RX_ABSENT.
+///
+/// # Safety
+/// `buf` must be valid for `cap` pairs and `n` for one write, as the header states.
+#[no_mangle]
+pub unsafe extern "C" fn rx_is_per_key(
+    ctx: *mut Ctx,
+    node: Node,
+    buf: *mut RxPair,
+    cap: usize,
+    n: *mut usize,
+) -> c_int {
+    guard(ctx, |c| {
+        let Some(kept) = c.is_per_key(node)? else {
+            return Err(Fault::Absent);
+        };
+        let mut pairs = vec![];
+        for (label, extent) in kept {
+            pairs.push(RxPair {
+                first: pair_part(&label.map_or(Val::None, Val::Str))?,
+                second: pair_part(&extent.map_or(Val::None, |e| Val::Int(e.into())))?,
+            });
+        }
+        put_pairs(&pairs, buf, cap, n)
+    })
 }
 
 /// The sink `sink` committing `value` instead of the value it commits.

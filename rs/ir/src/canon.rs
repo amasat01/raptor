@@ -116,7 +116,10 @@ impl Tt {
             } else {
                 None
             },
-            axes: String::new(),
+            axes: match get("axes") {
+                Some(axes @ Val::Tuple(held)) if !held.is_empty() => text_val(axes),
+                _ => String::new(),
+            },
         })
     }
 }
@@ -193,7 +196,7 @@ pub struct Declared {
 /// by accumulating (a companion plane the runtime folds), `counts='<plane>'` for a one-element plane that counts the
 /// appends into `<plane>`, `winner_of='<plane>'` for a plane that records, per element of `<plane>`, the lane whose value a
 /// minimum or maximum kept, and `companion_of='<plane>'` for a plane that holds the compensation (or the lanes) of `<plane>`, a sum
-/// over samples.
+/// over samples or a compensated accumulate by key (every such accumulate needs one: the walk refuses it without).
 pub fn declared_slots(text: Option<&str>) -> Result<Declared, Fault> {
     let (Val::Tuple(v) | Val::List(v)) = parse(text.unwrap_or("()")).map_err(Fault::Refused)?
     else {
@@ -307,6 +310,16 @@ fn check_companions(companions: &[(String, String)], slots: &[(Key, Tt)]) -> Res
     }
     Ok(())
 }
+/// The companion plane the walk's declaration states for the plane a compensated accumulate adds into: the correction lands there.
+/// A compensated accumulate whose plane has no stated companion is refused by name.
+pub fn accum_companion<'a>(stated: &'a [(String, String)], plane: &str) -> Result<&'a str, Fault> {
+    match stated.iter().find(|(_, of)| of == plane) {
+        Some((companion, _)) => Ok(companion),
+        None => refuse(format!(
+            "a compensated accumulate into {plane:?} has no correction plane: declare one with companion_of={plane:?}"
+        )),
+    }
+}
 /// The text constant `k` of the core, or empty.
 pub(crate) fn str_const(k: &str) -> &'static str {
     STR_CONSTS.iter().find(|c| c.0 == k).map_or("", |c| c.1)
@@ -350,6 +363,11 @@ impl Ctx {
         check_counts(&declared.counts, &ordered)?;
         check_winners(&declared.winners, &ordered)?;
         check_companions(&declared.companions, &ordered)?;
+        for &h in &tr.objs {
+            if self.compensates(h)? {
+                accum_companion(&declared.companions, &self.str_field(h, "name")?)?;
+            }
+        }
         let (spans, quantities) = quantity_spans(&reached, &ordered, &layout.zeroed, sep)?;
         let watched = self.watched_nodes(&tr);
         let access = self.access_class(&watched, exempt, force)?;
@@ -826,7 +844,7 @@ fn merge_declared(bound: &mut Bindings, declared: &Declared) -> Result<Vec<(Key,
             }
             Some(&p) => {
                 if held[p].1 != tt {
-                    return refuse(format!("declared slot (role={}, name={}) is typed {} but the body binds it as {}; a slot is keyed on (role, name) ALONE", rcore::keytext::py_str(&role), rcore::keytext::py_str(&name), tt.text(), held[p].1.text()));
+                    return refuse(format!("declared slot (role={}, name={}) is typed {} but the body binds it as {}; a slot is keyed on (role, name) ALONE", rcore::keytext::py_str(&role), rcore::keytext::py_str(&name), tt.slot_text(), held[p].1.slot_text()));
                 }
             }
         }

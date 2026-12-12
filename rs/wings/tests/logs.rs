@@ -24,10 +24,12 @@ fn facts() -> StageFacts {
     };
     StageFacts {
         routed: false,
+        serial: false,
         team,
         in_place: true,
         scatter: (256, 32),
         winners: vec![],
+        companions: vec![],
     }
 }
 

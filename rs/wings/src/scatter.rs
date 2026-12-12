@@ -10,6 +10,7 @@ use crate::planes::type_parts;
 use crate::stages::is_ordered_sink;
 use crate::team::{sample_index, Grid, Plane, Step, TeamSpec, Unit, PLANE_PREFIX};
 use crate::{is_a, is_routable_add, is_update_of, R};
+use raptor_ir::canon::accum_companion;
 use raptor_ir::record::{refuse, Ctx};
 use raptor_ir::value::{ttype_val, Val};
 
@@ -186,11 +187,13 @@ fn split_value(ctx: &mut Ctx, sink: u32) -> R<Vec<u32>> {
 /// The sinks with each ordered accumulate replaced by the stores of its key and value into its log slots, and the slots each target
 /// holds per lane, in the order the targets are first added to, or none when a payload's block stages are not planned. When the
 /// build routes accumulates to the ordered stages the accumulator carries its own compensation, so no residual plane is kept, and
-/// a sum over the lanes of a key is a block sum.
+/// a sum over the lanes of a key is a block sum. `companions` are the companion planes the caller declares, each with the plane it
+/// compensates.
 pub fn logged(
     ctx: &mut Ctx,
     sinks: &[u32],
     (routed, max_dim): (bool, i64),
+    companions: &[(String, String)],
 ) -> R<Option<(Vec<u32>, Slots)>> {
     let mut kept = vec![];
     let mut residual = vec![];
@@ -206,7 +209,8 @@ pub fn logged(
     for &sink in sinks {
         let own = ctx.compensates(sink)?;
         if routed && own {
-            residual.push(format!("{}_c", ctx.str_field(sink, "name")?));
+            let plane = ctx.str_field(sink, "name")?;
+            residual.push(accum_companion(companions, &plane)?.to_string());
         }
     }
     for &sink in sinks {

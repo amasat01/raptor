@@ -77,7 +77,7 @@ fn graph() -> G {
         c,
         sinks.as_ptr(),
         2,
-        c"[]".as_ptr(),
+        c"(Slot(role='plane_out', name='acc_c', ttype=TensorType(shape=(), dtype='f64', tag=None), companion_of='acc'),)".as_ptr(),
         std::ptr::null(),
         c"[]".as_ptr(),
         &mut walk,

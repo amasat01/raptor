@@ -342,3 +342,17 @@ pub unsafe extern "C" fn rx_set_error(ctx: *mut Ctx, msg: *const c_char, n: usiz
         Ok(())
     })
 }
+
+/// A door function over raw pointers: sets the code of the last refusal, which `rx_set_error` (like every call) clears.
+///
+/// # Safety
+/// Every pointer must be valid for the length given beside it, as the header states.
+#[no_mangle]
+pub unsafe extern "C" fn rx_set_code(ctx: *mut Ctx, code: *const c_char, n: usize) -> c_int {
+    guard(ctx, |c| {
+        let m = std::str::from_utf8(slice(code as *const u8, n, "code")?)
+            .map_err(|_| Fault::BadArg("code is not UTF-8".into()))?;
+        c.set_code(m);
+        Ok(())
+    })
+}

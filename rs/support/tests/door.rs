@@ -736,6 +736,15 @@ fn parameter_form_and_typed_op() {
     rx_ctx_free(c);
 }
 
+/// Sets `code` as the code of the context's last refusal and reads it back.
+fn code_of(c: *mut Ctx, code: &str) -> String {
+    let set = unsafe { raptor_ir::door::rx_set_code(c, code.as_ptr().cast(), code.len()) };
+    assert_eq!(set, RX_OK);
+    unsafe { CStr::from_ptr(raptor_ir::door::rx_last_code(c)) }
+        .to_string_lossy()
+        .into_owned()
+}
+
 #[test]
 fn positions_bodies_field2_and_set_error() {
     let c = rx_ctx_new();
@@ -893,8 +902,15 @@ fn positions_bodies_field2_and_set_error() {
         RX_OK
     );
     assert_eq!(err(c), "writer: no such target");
+    // a code set for the refusal reads back, and the next refusal text clears it
+    assert_eq!(code_of(c, "bad_request"), "bad_request");
+    assert_eq!(rx_set_error(c, c"writer: other".as_ptr(), 13), RX_OK);
     assert_eq!(
-        rx_set_error(std::ptr::null_mut(), c"x".as_ptr(), 1),
+        unsafe { CStr::from_ptr(raptor_ir::door::rx_last_code(c)) },
+        c""
+    );
+    assert_eq!(
+        unsafe { raptor_ir::door::rx_set_code(std::ptr::null_mut(), c"x".as_ptr(), 1) },
         RX_BADARG
     );
     rx_ctx_free(c);

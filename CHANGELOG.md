@@ -74,7 +74,7 @@ This section covers what changes from 0.7.2. The schema and the certification ro
 
 **Eight new rows.** Gradients through an eagle kernel are certified: `JX-GRAD-TRANSFORMS`, `T-GRAD-AUTOGRAD`, `T-GRAD-FUNC` and `WP-GRAD-TAPE`, each against the same law in the framework alone. NumPy and CuPy hand-over get rows too: `NP-HOST-ALIAS`, `NP-IN-CPU-COPY`, `CP-IN-ALIAS` and `CP-OUT-ALIAS`. The catalogue is 51 rows.
 
-**Upstream watch.** `tools/upstream.json` records, for each framework the interop matrix certifies and each build tool (numpy, cupy, torch, jax, warp, cuda-bindings, nanobind, cibuildwheel, CPython), the tested floor and latest, the wheel tags we need, the mechanisms we rely on and the changelog. A weekly job reads PyPI, compares, and keeps one issue current; it never publishes and is not a required check.
+**Upstream watch.** `tools/upstream.json` in the hawk repository records, for each framework the interop matrix certifies and each build tool (numpy, cupy, torch, jax, warp, cuda-bindings, nanobind, cibuildwheel, CPython), the tested floor and latest, the wheel tags we need, the mechanisms we rely on and the changelog. A weekly job reads PyPI, compares, and keeps one issue current; it never publishes and is not a required check.
 
 ## 0.3.3 (2026-10-20)
 

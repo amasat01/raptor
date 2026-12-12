@@ -137,10 +137,27 @@ pub(crate) type Counts = [f64; 6];
 /// Roles of a leaf that is a scalar parameter or a count, not a plane read.
 const NOT_A_PLANE: [&str; 2] = ["uniform", "nsamples"];
 
-/// The iterations a loop is counted at: its trip count, and one when the bound is a run-time value with no maximum.
+/// Whether the loop's bound is a run-time value with no stated maximum: its trip count is not known to the model.
+fn is_open(c: &Ctx, h: u32) -> R<bool> {
+    Ok(matches!(c.field(h, "dynamic")?, Val::Str(word) if word == "open"))
+}
+
+/// Whether a loop among `nodes`, or nested in the body of one, has a run-time bound and no maximum.
+fn holds_open_loop(c: &Ctx, nodes: &[u32]) -> R<bool> {
+    for &h in nodes {
+        if is_a(c, h, "Loop") && (is_open(c, h)? || holds_open_loop(c, &c.body_nodes(h)?)?) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// The iterations a loop is counted at: its trip count, and none for a loop whose bound is not known (`is_open`): the
+/// loop adds nothing to the counts or the paths, which then state the work outside it, and the branch holding it is
+/// not priced (`BranchCost::priced`).
 fn trips(c: &Ctx, h: u32) -> R<f64> {
-    if matches!(c.field(h, "dynamic")?, Val::Str(word) if word == "open") {
-        return Ok(1.0);
+    if is_open(c, h)? {
+        return Ok(0.0);
     }
     match c.field(h, "trip")? {
         Val::Int(n) => u32::try_from(n).map(f64::from).or_else(|_| {
@@ -345,7 +362,9 @@ fn closure(c: &Ctx, root: u32, skip: &HashSet<u32>) -> Vec<u32> {
 
 /// What one branch of a dispatch group costs one sample that takes it, by class. The counts are operations; the chains are
 /// the longest dependent paths in operations (independent work adds to the counts, not to the path). Whatever the selector
-/// evaluates is left out, and a value two branches share is counted in each: a split unit runs only its own branch.
+/// evaluates is left out, and a value two branches share is counted in each: a split unit runs only its own branch. A loop
+/// with a stated maximum counts at that maximum; a loop whose bound is a run-time value with no maximum counts nothing, and
+/// the branch is not priced.
 #[derive(Debug, Clone, PartialEq)]
 pub struct BranchCost {
     /// Arithmetic operations on 32-bit values (integer work included).
@@ -370,6 +389,9 @@ pub struct BranchCost {
     pub chain_special64: f64,
     /// Plane elements the branch writes; None when no sink takes the group's value directly.
     pub stores: Option<f64>,
+    /// Whether the counts are the branch's price. False when the branch, nested loops included, holds a loop whose bound is
+    /// a run-time value with no maximum: its trips are unknown, so the counts leave that loop out and price nothing.
+    pub priced: bool,
 }
 
 /// One dispatch group: the cost of each branch and the planes its selector reads.
@@ -383,8 +405,8 @@ pub struct GroupCost {
 
 /// The cost of the branch `branch` of a group whose selector evaluates `zero`; `stores` as `BranchCost::stores`.
 fn branch_cost(c: &Ctx, branch: u32, zero: &HashSet<u32>, stores: Option<f64>) -> R<BranchCost> {
-    let [arith32, arith64, special32, special64, loads, gathers] =
-        work(c, &closure(c, branch, zero))?;
+    let nodes = closure(c, branch, zero);
+    let [arith32, arith64, special32, special64, loads, gathers] = work(c, &nodes)?;
     let [chain32, chain64, chain_special32, chain_special64] =
         critical_path(c, &[branch], zero, false)?;
     Ok(BranchCost {
@@ -399,6 +421,7 @@ fn branch_cost(c: &Ctx, branch: u32, zero: &HashSet<u32>, stores: Option<f64>) -
         chain_special32,
         chain_special64,
         stores,
+        priced: !holds_open_loop(c, &nodes)?,
     })
 }
 
@@ -481,6 +504,75 @@ mod tests {
 
         fn path(&self, root: u32) -> Path {
             critical_path(&self.c, &[root], &HashSet::new(), false).unwrap()
+        }
+
+        /// A loop of `depth` that adds `x` to a carry started at `init` once per trip, the trips ending at `stop` and, with
+        /// `bound`, counted from that plane: stated by `dynamic` (a maximum, or none) as hawk states it.
+        fn adding_loop(
+            &mut self,
+            (init, x): (u32, u32),
+            depth: i64,
+            bound: Option<u32>,
+            (dynamic, stop): (Option<&str>, i64),
+        ) -> u32 {
+            let index = self
+                .c
+                .make(
+                    "LoopIndex",
+                    "i32",
+                    &[],
+                    None,
+                    &[],
+                    &format!("(('depth', {depth}), ('name', '_'), ('bounds', (0, {stop})))"),
+                )
+                .unwrap();
+            let carry = self
+                .c
+                .make(
+                    "LoopCarry",
+                    "f64",
+                    &[],
+                    None,
+                    &[],
+                    &format!("(('depth', {depth}), ('slot', 0), ('name', 'c'))"),
+                )
+                .unwrap();
+            let next = self.c.make_op("add", &[carry, x], &Val::None).unwrap();
+            let parts = raptor_ir::build::LoopParts {
+                index,
+                carries: &[carry],
+                inits: &[init],
+                nexts: &[next],
+                range: (0, stop, 1),
+                body_sinks: &[],
+                exit_cond: None,
+                exit_values: &[],
+                count: bound,
+                count_tail: false,
+                dynamic,
+            };
+            self.c.build_loop(&parts).unwrap()
+        }
+
+        /// The cost of the two branches of one dispatch group over a plane selector: `first` and the plain `x * x + 1.0`.
+        fn two_branches(&mut self, first: u32, x: u32) -> Vec<BranchCost> {
+            let selector = self.plane("k", "i32");
+            let one = self.constant("1.0", "f64");
+            let square = self.op("mul", "f64", &[x, x]);
+            let plain = self.op("add", "f64", &[square, one]);
+            let group = self
+                .c
+                .make(
+                    "Dispatch",
+                    "f64",
+                    &[],
+                    None,
+                    &[selector, first, plain],
+                    "()",
+                )
+                .unwrap();
+            let order = [selector, x, one, square, plain, first, group];
+            dispatch_costs(&self.c, &order).unwrap().remove(0).branches
         }
     }
 
@@ -580,5 +672,107 @@ mod tests {
     #[test]
     fn a_group_no_sink_keeps_directly_states_no_store_count() {
         assert_eq!(shared_branch_stores(false), [None, None]);
+    }
+    /// The cost of a branch that is one loop adding a plane to a carry, its trips stated as `dynamic` and `stop` say; the plane
+    /// the bound is read from is `n`.
+    fn loop_branch(dynamic: Option<&str>, stop: i64) -> (BranchCost, f64) {
+        let mut g = Graph::new();
+        let (x, n) = (g.plane("x", "f64"), g.plane("n", "i32"));
+        let zero = g.constant("0.0", "f64");
+        let bound = (dynamic.is_some()).then_some(n);
+        let lp = g.adding_loop((zero, x), 0, bound, (dynamic, stop));
+        // the body of one trip, counted without the loop: the oracle of the loop's multiple
+        let body = g.counts(&g.c.body_nodes(lp).unwrap());
+        (g.two_branches(lp, x).remove(0), body[1])
+    }
+
+    #[test]
+    fn a_loop_with_a_run_time_bound_and_no_maximum_leaves_its_branch_unpriced() {
+        // the loop adds nothing to the counts: the branch states what lies outside it, the plane read and the bound's read
+        let (open, _) = loop_branch(Some("open"), i64::from(i32::MAX));
+        assert!(!open.priced);
+        assert_eq!((open.arith64, open.chain64, open.loads), (0.0, 0.0, 2.0));
+    }
+
+    #[test]
+    fn a_loop_with_a_stated_maximum_is_priced_at_that_many_trips_of_its_body() {
+        let (five, body) = loop_branch(Some("max"), 5);
+        let (nine, _) = loop_branch(Some("max"), 9);
+        assert!(five.priced && nine.priced);
+        assert_eq!(body, 1.0, "the body adds the plane once per trip");
+        assert_eq!((five.arith64, five.chain64), (5.0 * body, 5.0 * body));
+        assert_eq!((nine.arith64, nine.chain64), (9.0 * body, 9.0 * body));
+    }
+
+    #[test]
+    fn a_loop_with_a_constant_bound_is_priced_at_its_trips() {
+        let (four, body) = loop_branch(None, 4);
+        assert!(four.priced);
+        assert_eq!(four.arith64, 4.0 * body);
+    }
+
+    #[test]
+    fn a_branch_without_a_loop_is_priced() {
+        let mut g = Graph::new();
+        let x = g.plane("x", "f64");
+        let plain = g.op("neg", "f64", &[x]);
+        assert!(g.two_branches(plain, x).iter().all(|b| b.priced));
+    }
+
+    /// The first branch of a group whose branch is a loop of four trips holding an inner loop stated as `inner` says.
+    fn nested_branch(inner: (Option<&str>, i64)) -> BranchCost {
+        let mut g = Graph::new();
+        let (x, n) = (g.plane("x", "f64"), g.plane("n", "i32"));
+        let zero = g.constant("0.0", "f64");
+        // the inner loop starts from the outer loop's carry, so it sits in the outer loop's body
+        let outer_index =
+            g.c.make(
+                "LoopIndex",
+                "i32",
+                &[],
+                None,
+                &[],
+                "(('depth', 0), ('name', 'o'), ('bounds', (0, 4)))",
+            )
+            .unwrap();
+        let outer_carry =
+            g.c.make(
+                "LoopCarry",
+                "f64",
+                &[],
+                None,
+                &[],
+                "(('depth', 0), ('slot', 0), ('name', 'oc'))",
+            )
+            .unwrap();
+        let bound = inner.0.map(|_| n);
+        let inner_loop = g.adding_loop((outer_carry, x), 1, bound, inner);
+        let parts = raptor_ir::build::LoopParts {
+            index: outer_index,
+            carries: &[outer_carry],
+            inits: &[zero],
+            nexts: &[inner_loop],
+            range: (0, 4, 1),
+            body_sinks: &[],
+            exit_cond: None,
+            exit_values: &[],
+            count: None,
+            count_tail: false,
+            dynamic: None,
+        };
+        let outer = g.c.build_loop(&parts).unwrap();
+        g.two_branches(outer, x).remove(0)
+    }
+
+    #[test]
+    fn an_open_loop_nested_in_a_counted_loop_leaves_the_outer_branch_unpriced() {
+        assert!(!nested_branch((Some("open"), i64::from(i32::MAX))).priced);
+    }
+
+    #[test]
+    fn a_stated_maximum_in_a_nested_loop_multiplies_through_both_loops() {
+        let inner = nested_branch((Some("max"), 3));
+        assert!(inner.priced);
+        assert_eq!(inner.arith64, 4.0 * 3.0);
     }
 }

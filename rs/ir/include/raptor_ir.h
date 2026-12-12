@@ -57,6 +57,10 @@ int rx_digest(rx_ctx* ctx, rx_walk walk, char out65[65]);
 /* Sets the context's last error text (a backend reports its own refusals through the same channel). */
 int rx_set_error(rx_ctx* ctx, const char* msg, size_t n);
 
+/* Sets the code of the last refusal (see rx_last_code), for a backend that forwards a refusal of its own context. Every call clears
+   the code, so this one follows the rx_set_error it belongs to. */
+int rx_set_code(rx_ctx* ctx, const char* code, size_t n);
+
 /* Builds a Loop and computes its boundary: the free operands are not given but found, as the
    maximal loop-invariant subexpressions of the body (reads under a dispatch arm are gated first).
    carries, inits and nexts are ncarries long; exit_cond, count and dynamic are NULL for none. */

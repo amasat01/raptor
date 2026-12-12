@@ -1038,19 +1038,20 @@
   },
   {
    "dump": "raptor.ir.dump/1\nn|Leaf|int32|()|'index'|()|(('kind', 'vocab_read'), ('role', 'plane_in'), ('name', 'k'), ('quantity', None), ('wire_index', 0), ('sorted', False))\nn|Op|i32|()|None|(#0,)|(('kind', 'cast'), ('literal', 'i32'))\nn|Leaf|f64|()|None|()|(('kind', 'vocab_read'), ('role', 'plane_in'), ('name', 'x'), ('quantity', None), ('wire_index', 0), ('sorted', False))\nn|Const|f64|()|None|()|(('literal', 0.5),)\nn|Leaf|int32|()|'index'|()|(('kind', 'vocab_read'), ('role', 'plane_in'), ('name', 'n'), ('quantity', None), ('wire_index', 0), ('sorted', False))\nn|Op|i32|()|None|(#4,)|(('kind', 'cast'), ('literal', 'i32'))\nn|Const|i32|()|None|()|(('literal', 0),)\nn|Op|i32|()|None|(#5, #6)|(('kind', 'max'), ('literal', None))\nn|LoopIndex|i32|()|None|()|(('depth', 0), ('name', '_'), ('bounds', (0, 2147483646)))\nn|LoopCarry|f64|()|None|()|(('depth', 0), ('slot', 0), ('name', 'acc'))\nn|Op|f64|()|None|(#9, #2)|(('kind', 'mul'), ('literal', None))\nn|Op|f64|()|None|(#10, #3)|(('kind', 'add'), ('literal', None))\nn|Loop|f64|()|None|(#2, #3, #7)|(('index', #8), ('carries', (#9,)), ('nexts', (#11,)), ('start', 0), ('stop', 2147483647), ('step', 1), ('trip', 2147483647), ('carry_count', 1), ('body_sinks', ()), ('_body_key', None), ('exit_cond', None), ('exit_values', ()), ('count', #7), ('count_tail', False), ('dynamic', 'open'), ('_free_end', 2))\nn|LoopValue|f64|()|None|(#12,)|(('kind', 'loop_value'), ('literal', 0))\nn|Dispatch|f64|()|None|(#1, #13, #2)|()\nn|Assign|f64|()|None|(#14,)|(('kind', 'assign'), ('role', 'mutable'), ('name', 'y'))\nroot|#0\nroot|#1\nroot|#2\nroot|#3\nroot|#4\nroot|#5\nroot|#6\nroot|#7\nroot|#8\nroot|#9\nroot|#10\nroot|#11\nroot|#12\nroot|#13\nroot|#14\nroot|#15\n",
-   "fp64_ops": 3,
+   "fp64_ops": 1,
    "groups": [
     {
      "branches": [
       {
        "arith32": 1.0,
-       "arith64": 2.0,
+       "arith64": 0.0,
        "chain32": 1.0,
-       "chain64": 2.0,
+       "chain64": 0.0,
        "chainSpecial32": 0.0,
        "chainSpecial64": 0.0,
        "gathers": 0.0,
        "loads": 2.0,
+       "priced": false,
        "special32": 0.0,
        "special64": 0.0,
        "stores": 1.0

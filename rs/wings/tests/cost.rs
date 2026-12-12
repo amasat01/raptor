@@ -2,7 +2,9 @@
 //!
 //! Oracle: `tests/data/cost_oracle.json`, frozen: recorded once from the old Python cost model
 //! (`dispatch_costs`, now deleted) on each kernel; there is no recorder to rerun. Each case holds the kernel's IR dump, its walk order as positions in the dump, and the
-//! recorded cost of every branch of every dispatch group.
+//! recorded cost of every branch of every dispatch group. One row was moved by hand: the old model counted a loop with a
+//! run-time bound and no maximum as one trip; the case `loop_open_bound` now states what lies outside the loop and
+//! `"priced": false`. A row without `priced` is priced.
 use raptor_ir::record::Ctx;
 use raptor_support::safe::{rx_ctx_free, rx_ctx_new, rx_last_error, rx_load, RX_OK};
 use raptor_wings::cost::{dispatch_costs, fp64_ops, BranchCost, GroupCost};
@@ -35,6 +37,7 @@ fn expected_branch(row: &J) -> BranchCost {
         chain_special32: count("chainSpecial32"),
         chain_special64: count("chainSpecial64"),
         stores: recorded(row, "stores"),
+        priced: !matches!(row.get("priced"), Some(J::Bool(false))),
     }
 }
 

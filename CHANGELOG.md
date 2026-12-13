@@ -13,6 +13,29 @@ and is where this file tries to spend its words.
 
 Releases after 0.3.4 are on [GitHub](https://github.com/amasat01/raptor/releases): the notes are the pull request body.
 
+## 0.8.0 (unreleased)
+
+This section covers what changes from 0.7.5. raptor stops being a Python package: it is the IR of the family as a Rust library with C headers, and hawk reaches it only through a backend library.
+
+### Breaking
+
+- **`import raptor` is gone and nothing of raptor goes to PyPI.** There is no wheel; the tag is the release. The kinds, their construction checks and their rules are data (`rs/core/data/core.json`), read by Rust (`rcore`, `raptor_ir`, `raptor_wings`, `raptor_support`) and exposed to the libraries that consume it through C headers.
+- **One `Update` element replaces the two write classes** of a stored program, with a migration of stored documents and one written-plane role. A per-sample input of any value rank has one read role, `plane_in`. Stored documents are migrated to the new forms.
+- **The sidecar vocabularies and the manifest constants a front end read from the package are manifest data.** The schema vocabularies, dtypes, access ranks and the body key width are `consts` rows of `core.json`; a front end reads them from there.
+
+### Removed
+
+- The Python package: the binding, the Python tests, the packaging files, the `publish.yml` workflow and the wheel portability check. The gate is Rust and a freshness check of the generated files (`make gate-rs`, `make gate-fresh`).
+- The raw block (a node holding source text), the `Primitive` record with its template check, the unused protocol classes, and the dispatch strategy vocabulary of the core (no `Dispatch.policy`, `SWITCH_RENDERED` or `DISPATCH_POLICIES`): the core carries no strategy word.
+- The box and tile candidates of the lane facts, and the finished-count and fused-steps planes of the core: the door declares them.
+
+### Added
+
+- **The wings**, the declared vocabulary a backend states its support in: the lowering of ordered accumulates, the expansion of block-sum writes, the slice of a wide kernel across the lanes of a warp, the team stages of linear algebra, the composition of a chain of kernels with the place it is cut, and the least-squares lowering.
+- **Branch costs of a dispatch group:** counts, critical paths, stores and selector reads of each branch, answered by the library.
+- **Typed reads and constructors through the C door:** a node built over other operands, the parameter form and the typed op, each with replay proofs and refusal cases; a unit's corpus walk records the option set it was built under.
+- A value is one per run when every leaf below it is a constant, a run-wide leaf or a whole-run reduction, and the library answers it.
+
 ## 0.7.5 (2026-11-10)
 
 This section covers what changes from 0.7.3. The manifest schema and the certification rows are unchanged; one sidecar spelling changes.

@@ -295,3 +295,30 @@ fn every_kind_of_the_core_walks_to_its_pinned_digest_and_no_pin_is_stale() {
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
+
+/// Two equal effects of every kind of the sink family are never taken for one: the walk holds both, or refuses the pair by name
+/// (a kernel finishes through one mask and holds one group).
+#[test]
+fn equal_effects_of_every_sink_kind_are_never_walked_as_one() {
+    let declared = json::parse(CORE).unwrap();
+    let mut failures = Vec::new();
+    for k in declared.get("kinds").unwrap().arr() {
+        if k.get("family").and_then(json::J::str) != Some("sink") {
+            continue;
+        }
+        let class = k.get("class").unwrap().str().unwrap();
+        let mut c = Ctx::new().unwrap();
+        let (first, second) = (smallest_graph(&mut c, class), smallest_graph(&mut c, class));
+        let one = digest(&mut c, &first);
+        let both = c.canonical(&[first, second].concat(), &Default::default(), None, &[]);
+        if both.is_ok_and(|w| c.walks[w].digest == one) {
+            failures.push(format!("{class}: two equal effects walk as one"));
+        }
+        if !c.table.is_effect(c.table.find(class).unwrap()) {
+            failures.push(format!(
+                "{class}: the family says sink, the table says no effect"
+            ));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}

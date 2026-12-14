@@ -301,3 +301,36 @@ fn a_position_gives_the_minimum_and_itself_a_companion_for_the_winning_lanes() {
     let sinks = stored_pair(&mut c, "min", "min");
     assert!(companion_slots(&c, &sinks, &[]).unwrap().is_empty());
 }
+
+/// The cell sinks of a sum over every sample of a value of `shape` stated with `contract`, and the digest of their walk.
+fn stored_sum(shape: &[i64], contract: &str) -> (Vec<String>, String) {
+    let mut c = Ctx::new().unwrap();
+    let fields = "(('kind', 'vocab_read'), ('role', 'plane_in'), ('name', 'x'), ('quantity', None), ('wire_index', 0), ('sorted', False))";
+    let value = c.make("Leaf", "f64", shape, None, &[], fields).unwrap();
+    let params = format!("(('op', 'sum'), ('value', #0), ('contract', '{contract}'))");
+    let reduction = c.new_node("ReduceSamples", &params, &[value]).unwrap();
+    let sinks = stored(&mut c, reduction, "total").unwrap();
+    let contracts = sinks
+        .iter()
+        .map(|&s| c.str_field(s, "contract").unwrap())
+        .collect();
+    let walk = c.canonical(&sinks, &Default::default(), None, &[]).unwrap();
+    (contracts, c.walks[walk].digest.clone())
+}
+
+/// A sum over every sample stored to a cell carries the contract the caller stated, for a scalar and for each component of a
+/// vector, as the keyed and the expression forms do; a sum that states none is the one it was before the slot (its digest holds
+/// no contract) and a stated one is another sum.
+#[test]
+fn a_stored_sum_over_every_sample_carries_its_contract() {
+    for shape in [&[][..], &[3][..]] {
+        let (auto, auto_digest) = stored_sum(shape, "auto");
+        let (ordered, ordered_digest) = stored_sum(shape, "ordered");
+        assert!(auto.iter().all(|c| c == "auto"), "{auto:?}");
+        assert!(
+            !ordered.is_empty() && ordered.iter().all(|c| c == "ordered"),
+            "{ordered:?}"
+        );
+        assert_ne!(auto_digest, ordered_digest);
+    }
+}

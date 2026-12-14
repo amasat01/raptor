@@ -507,7 +507,7 @@ mod tests {
         }
 
         /// A loop of `depth` that adds `x` to a carry started at `init` once per trip, the trips ending at `stop` and, with
-        /// `bound`, counted from that plane: stated by `dynamic` (a maximum, or none) as hawk states it.
+        /// `bound`, counted from that plane: stated by `dynamic` (a maximum, or none) as the front end states it.
         fn adding_loop(
             &mut self,
             (init, x): (u32, u32),

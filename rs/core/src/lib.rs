@@ -122,8 +122,13 @@ pub struct Rec {
     /// The span of `ops` that is a set of captured values, not a list: a value the walk places once is listed once in the key
     /// text, wherever the producer repeated it. Empty for a node that has no such span.
     pub captured: std::ops::Range<usize>,
-    /// The key text of its extra identity, already written.
+    /// The key text of its extra identity, already written. For a leaf it is the state its key does not already name (empty
+    /// when every one of those fields holds its default), so that two leaves of one role and name that build different code
+    /// are two entries of the walk.
     pub extra: String,
+    /// Whether the node is an effect (a sink: a store, an accumulate, a finish, a barrier, a group). An effect happens once
+    /// for each node a program holds, so the walk never takes two equal ones for one.
+    pub effect: bool,
     /// For a leaf, its role.
     pub role: String,
     /// For a leaf, its name.
@@ -177,6 +182,10 @@ fn key_of(r: &Rec, pos: &[u32], out: &mut String) {
         if r.role == PLANE_IN {
             out.push_str(", ");
             repr_ints(&r.shape, out);
+        }
+        if !r.extra.is_empty() {
+            out.push_str(", ");
+            out.push_str(&r.extra);
         }
         out.push(')');
         return;
@@ -279,7 +288,9 @@ pub fn walk_full(recs: &[Rec], roots: &[u32]) -> Result<WalkOut, String> {
         live[n as usize] = false;
         key.clear();
         key_of(r, &pos, &mut key);
-        let p = match by_key.get(&key) {
+        // an effect is placed on its own: two equal accumulates are two writes, not one
+        let seen = if r.effect { None } else { by_key.get(&key) };
+        let p = match seen {
             Some(&p) => p,
             None => {
                 let p = order.len() as u32;
@@ -288,7 +299,9 @@ pub fn walk_full(recs: &[Rec], roots: &[u32]) -> Result<WalkOut, String> {
                 pre.push('|');
                 pre.push_str(&key);
                 pre.push('\n');
-                by_key.insert(key.clone(), p);
+                if !r.effect {
+                    by_key.insert(key.clone(), p);
+                }
                 p
             }
         };

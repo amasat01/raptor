@@ -205,6 +205,15 @@ impl Table {
             .iter()
             .any(|&c| self.classes[c].name == ancestor)
     }
+    /// Whether `class` is an effect: a kind of the sink family, which the program performs (a store, an accumulate, a sample
+    /// sum, a tape write, a finish) or orders (a barrier, a group's body). The core manifest names exactly these kinds
+    /// `family: sink`; `Group` and `Barrier` refine a plain node and are listed here, and a dialect kind of the family refines
+    /// `Sink`.
+    pub fn is_effect(&self, class: usize) -> bool {
+        ["Sink", "Group", "Barrier"]
+            .iter()
+            .any(|ancestor| self.is_a(class, ancestor))
+    }
     /// The class a declaration's `refines` names: a core kind or a dialect kind.
     pub fn kind(&self, name: &str) -> Option<usize> {
         self.kinds.get(name).copied()

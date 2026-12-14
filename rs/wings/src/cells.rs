@@ -96,6 +96,7 @@ pub fn stored_over(ctx: &mut Ctx, reduction: u32, name: &str, axes: Option<Val>)
             ("name", Val::Str(name.into())),
             ("value", Val::Node(value)),
             ("op", Val::Str(op)),
+            ("contract", Val::Str(contract)),
         ];
         return Ok(vec![build(ctx, "SampleSum", given)?]);
     }
@@ -116,6 +117,7 @@ pub fn stored_over(ctx: &mut Ctx, reduction: u32, name: &str, axes: Option<Val>)
             ("op", Val::Str(op.clone())),
             ("cell", Val::Str(name.into())),
             ("columns", Val::Int(columns)),
+            ("contract", Val::Str(contract.clone())),
         ];
         out.push(build(ctx, "SampleSum", given)?);
     }

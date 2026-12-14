@@ -36,6 +36,11 @@ This section covers what changes from 0.7.5. raptor stops being a Python package
 - **Typed reads and constructors through the C door:** a node built over other operands, the parameter form and the typed op, each with replay proofs and refusal cases; a unit's corpus walk records the option set it was built under.
 - A value is one per run when every leaf below it is a constant, a run-wide leaf or a whole-run reduction, and the library answers it.
 
+### Fixed
+
+- **The canonical walk keeps what builds different code apart.** An effect (a store, an accumulate, a sample sum, a tape write, a finish, a barrier, a group) is never merged with an equal one: two equal accumulates are two writes. An `Update` written with the `plain` summation and one with the automatic summation have two digests, and a leaf's `sorted`, `quantity`, `wire_index` and `axes` are part of its entry when they differ from the default. The digests of a graph that holds none of these do not move; the pinned digests of the kinds that hold a scratch plane, and of the plain accumulate, moved.
+- **A sum over every sample stored to a cell carries its contract.** `SampleSum` has a `contract` slot (default `auto`, left out of the identity when `auto`), set by the cell sinks of a reduction as the keyed form already did.
+
 ## 0.7.5 (2026-11-10)
 
 This section covers what changes from 0.7.3. The manifest schema and the certification rows are unchanged; one sidecar spelling changes.

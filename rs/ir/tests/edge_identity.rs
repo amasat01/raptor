@@ -95,7 +95,7 @@ fn an_unkeyed_reduction_and_an_update_without_a_reduction_keep_their_digest() {
     );
     assert_eq!(
         walk(&mut c, &[plain]).1,
-        "00330644ffa94e975c4dc9c3bcb8ec57eda4d1129d47b5e583597a396e948b02"
+        "89c1ed2e560d52b3f0056f8165f3f3f7d961f0dccd24e1f72bab626fd283ce66"
     );
 }
 

@@ -437,6 +437,7 @@ impl Ctx {
             shape: n.shape.clone(),
             tag: n.tag.clone(),
             ops: n.ops.clone(),
+            effect: self.table.is_effect(n.class),
             ..Default::default()
         };
         if self.table.is_a(n.class, "Loop") {
@@ -445,10 +446,36 @@ impl Ctx {
         if leaf {
             r.role = self.str_field(h, "role")?;
             r.name = self.str_field(h, "name")?;
+            r.extra = self.leaf_state_text(h)?;
         } else {
             r.extra = text_val(&self.digest_val(h)?);
         }
         Ok(r)
+    }
+
+    /// The text of the state a leaf holds beyond its role and name, which the walk's key already names: the fields that differ
+    /// from the constructor's default, each as a (name, value) pair, in a fixed order; empty when none does. These choose what
+    /// is built (a sorted plane takes the sorted accumulate, the axes and the quantity are read by the wings), so two leaves of
+    /// one role and name that differ in one are not one entry of the walk. A field left at its default is left out, so a leaf
+    /// that states none of them keeps its digest.
+    fn leaf_state_text(&self, h: u32) -> Result<String, Fault> {
+        let class = &self.table.classes[self.node(h)?.class];
+        let mut differing = vec![];
+        for field in ["axes", "quantity", "sorted", "wire_index"] {
+            let value = self.field(h, field)?;
+            let default = class
+                .chain
+                .iter()
+                .find_map(|&k| crate::ctor::slot_default(self, k, field));
+            if default.as_ref() != Some(&value) {
+                differing.push(Val::Tuple(vec![Val::Str(field.into()), value]));
+            }
+        }
+        Ok(if differing.is_empty() {
+            String::new()
+        } else {
+            text_val(&Val::Tuple(differing))
+        })
     }
 
     /// The value a node writes as its dedup identity, by the recipe of its class.

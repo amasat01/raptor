@@ -1559,7 +1559,7 @@
     "f:name",
     "f:op",
     "f:conflict",
-    "fx:summation:auto,plain",
+    "fx:summation:auto",
     "f:order",
     "f:returns_old",
     "f:edge",
@@ -1848,19 +1848,21 @@
    "slots": [
     "op",
     "cell",
-    "columns"
+    "columns",
+    "contract"
    ],
    "feathers": [
     "reduces_samples"
    ],
-   "params": "name: str, value: Node, ttype: TensorType | None = None, op: str = \"sum\", cell: str | None = None, columns: int = 1",
+   "params": "name: str, value: Node, ttype: TensorType | None = None, op: str = \"sum\", cell: str | None = None, columns: int = 1, contract: str = \"auto\"",
    "assigns": [
     "kind",
     "role",
     "name",
     "cell",
     "columns",
-    "op"
+    "op",
+    "contract"
    ],
    "dedup": [
     "tup",
@@ -1868,13 +1870,15 @@
     "f:name",
     "f:op",
     "f:cell",
-    "f:columns"
+    "f:columns",
+    "fx:contract:auto"
    ],
    "state": [
     "+Sink",
     "op",
     "cell",
-    "columns"
+    "columns",
+    "contract"
    ],
    "from": [
     "@name",
@@ -1882,7 +1886,8 @@
     "ttype",
     "@op",
     "@cell",
-    "@columns"
+    "@columns",
+    "contract=@contract"
    ],
    "ctor": {
     "steps": [
@@ -1910,6 +1915,11 @@
       "check",
       "_t.shape or _t.dtype not in ('f64', 'f32')",
       "sample_sum {name!r}: sums a rank-0 f64/f32 value, got {_t!r}"
+     ],
+     [
+      "check",
+      "contract not in CONTRACTS",
+      "sample_sum {name!r}: contract {contract!r} is not one of {CONTRACTS}"
      ]
     ],
     "out": [
@@ -1918,7 +1928,8 @@
      "name",
      "cell_",
      "columns",
-     "op"
+     "op",
+     "contract"
     ]
    }
   },

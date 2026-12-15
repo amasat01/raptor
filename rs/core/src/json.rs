@@ -111,7 +111,7 @@ pub fn each_in(s: &str, key: &str, visit: &mut dyn FnMut(J) -> bool) -> Result<(
     i += 1;
     loop {
         ws(s, &mut i);
-        if c[i] == b'}' {
+        if at(c, i)? == b'}' {
             return Ok(());
         }
         let k = match val(s, &mut i)? {
@@ -119,7 +119,7 @@ pub fn each_in(s: &str, key: &str, visit: &mut dyn FnMut(J) -> bool) -> Result<(
             _ => return Err("json: key".into()),
         };
         ws(s, &mut i);
-        if c[i] != b':' {
+        if at(c, i)? != b':' {
             return Err("json: ':'".into());
         }
         i += 1;
@@ -130,7 +130,7 @@ pub fn each_in(s: &str, key: &str, visit: &mut dyn FnMut(J) -> bool) -> Result<(
             i += 1;
             loop {
                 ws(s, &mut i);
-                if c[i] == b']' {
+                if at(c, i)? == b']' {
                     i += 1;
                     break;
                 }
@@ -138,13 +138,13 @@ pub fn each_in(s: &str, key: &str, visit: &mut dyn FnMut(J) -> bool) -> Result<(
                     return Ok(());
                 }
                 ws(s, &mut i);
-                if c[i] == b',' {
+                if at(c, i)? == b',' {
                     i += 1
                 }
             }
         }
         ws(s, &mut i);
-        if c[i] == b',' {
+        if at(c, i)? == b',' {
             i += 1
         }
     }
@@ -164,6 +164,12 @@ fn read(s: &str, top: &Top) -> Result<J, String> {
         return Err(format!("json: trailing text at {at}"));
     }
     Ok(v)
+}
+/// The byte at `i`; a text that ends where a value, a separator or a closing mark must stand is refused.
+fn at(c: &[u8], i: usize) -> Result<u8, String> {
+    c.get(i)
+        .copied()
+        .ok_or_else(|| "json: the text ends early".to_string())
 }
 /// Moves `i` past white space.
 fn ws(s: &str, i: &mut usize) {
@@ -256,7 +262,7 @@ fn object(s: &str, i: &mut usize, top: &Top) -> Result<J, String> {
     let mut o = vec![];
     loop {
         ws(s, i);
-        if c[*i] == b'}' {
+        if at(c, *i)? == b'}' {
             *i += 1;
             return Ok(J::Obj(o));
         }
@@ -265,7 +271,7 @@ fn object(s: &str, i: &mut usize, top: &Top) -> Result<J, String> {
             _ => return Err("json: key".into()),
         };
         ws(s, i);
-        if c[*i] != b':' {
+        if at(c, *i)? != b':' {
             return Err("json: ':'".into());
         }
         *i += 1;
@@ -279,7 +285,7 @@ fn object(s: &str, i: &mut usize, top: &Top) -> Result<J, String> {
             o.push((k, val(s, i)?));
         }
         ws(s, i);
-        if c[*i] == b',' {
+        if at(c, *i)? == b',' {
             *i += 1
         }
     }
@@ -291,7 +297,7 @@ fn array(s: &str, i: &mut usize, keep: Option<Keep>) -> Result<J, String> {
     let mut a = vec![];
     loop {
         ws(s, i);
-        if c[*i] == b']' {
+        if at(c, *i)? == b']' {
             *i += 1;
             return Ok(J::Arr(a));
         }
@@ -300,7 +306,7 @@ fn array(s: &str, i: &mut usize, keep: Option<Keep>) -> Result<J, String> {
             a.push(v)
         }
         ws(s, i);
-        if c[*i] == b',' {
+        if at(c, *i)? == b',' {
             *i += 1
         }
     }
@@ -310,10 +316,10 @@ fn string(s: &str, i: &mut usize) -> Result<J, String> {
     let c = s.as_bytes();
     *i += 1;
     let mut out = String::new();
-    while c[*i] != b'"' {
-        if c[*i] == b'\\' {
+    while at(c, *i)? != b'"' {
+        if at(c, *i)? == b'\\' {
             *i += 1;
-            match c[*i] {
+            match at(c, *i)? {
                 b'n' => out.push('\n'),
                 b't' => out.push('\t'),
                 b'r' => out.push('\r'),
@@ -413,6 +419,28 @@ mod tests {
     }
 
     /// The reader takes text in place: escapes, wide characters and the position of trailing text count characters.
+    #[test]
+    fn a_text_cut_short_is_refused_wherever_it_is_cut() {
+        let whole =
+            r#"{"k":"é\n\u00e9","a":[1,{"n":true},null,"x\"y"],"b":{"c":-2.5e3},"d":false}"#;
+        assert!(parse(whole).is_ok());
+        for end in (0..whole.len()).filter(|&end| whole.is_char_boundary(end)) {
+            let cut = &whole[..end];
+            assert!(parse(cut).is_err(), "parse took {cut:?}");
+            assert!(
+                parse_without(cut, &["a"]).is_err(),
+                "parse_without took {cut:?}"
+            );
+            assert!(
+                parse_keeping(cut, "a", &|_| true).is_err(),
+                "parse_keeping took {cut:?}"
+            );
+            assert!(
+                each_in(cut, "a", &mut |_| true).is_err(),
+                "each_in took {cut:?}"
+            );
+        }
+    }
     #[test]
     fn text_is_read_in_place() {
         let v = parse(r#"{"k":"é\n日"}"#).unwrap();

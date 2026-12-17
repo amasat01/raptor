@@ -1,7 +1,7 @@
 // Generates the class specs (class names, slots, dedup recipes, watch flags, constants) from rs/core/data/core.json, the manifest of
 // the core kinds. No dependency: the reader is src/json.rs, shared with the binding.
 #[path = "src/json.rs"]
-mod json;
+pub mod json;
 use std::{env, fs, path::Path};
 /// A string as a quoted Rust literal.
 fn q(s: &str) -> String {
@@ -22,8 +22,119 @@ type ClassRow = (
 /// One row of the rule table: (min, max or -1, result code, operand index, dtype, shape).
 type RuleRow = (i64, i64, u8, i64, String, Vec<i64>);
 
-/// Writes the constants of the manifest that are plain lists and strings (the ones without a group prefix).
-fn emit_constants(m: &json::J, out: &mut String) {
+/// One integer dtype of the table: its name, width, sign and whether it is a plane dtype (never mixes without a cast).
+#[derive(Debug)]
+pub struct IntegerRow {
+    /// The dtype name.
+    pub dtype: String,
+    /// The width in bits.
+    pub bits: u32,
+    /// Whether the dtype is signed.
+    pub signed: bool,
+    /// Whether the arithmetic is `plane` (otherwise `index`).
+    pub plane: bool,
+}
+
+/// The integer table of the manifest: the rows in order and the two widths of the address type.
+#[derive(Debug)]
+pub struct IntegerTable {
+    /// One row per integer dtype.
+    pub rows: Vec<IntegerRow>,
+    /// The default width of the address type.
+    pub address_bits: u32,
+    /// The only other width the address type may take.
+    pub wide_bits: u32,
+}
+
+/// A width of the table: 32 or 64 bits, anything else is refused by name.
+fn width(what: &str, v: Option<&json::J>) -> Result<u32, String> {
+    match v {
+        Some(json::J::Num(n)) if *n == 32.0 || *n == 64.0 => Ok(*n as u32),
+        Some(json::J::Num(n)) => Err(format!("integers: {what} is {n}, the widths are 32 and 64")),
+        _ => Err(format!("integers: {what} is missing or not a number")),
+    }
+}
+
+/// The names of the list constant `name` of the manifest.
+fn const_names(m: &json::J, name: &str) -> Result<Vec<String>, String> {
+    let list = m.get("consts").and_then(|c| c.get(name));
+    list.map(|l| l.strs())
+        .ok_or_else(|| format!("integers: the manifest has no list {name}"))
+}
+
+/// Reads the `integers` block and checks it against the vocabulary: every row names a dtype of `ir.DTYPES` once, every
+/// integer dtype (`UPDATE_BIT_DTYPES`) has a row, widths are 32 or 64.
+pub fn read_integers(m: &json::J) -> Result<IntegerTable, String> {
+    let block = m
+        .get("integers")
+        .ok_or("the manifest has no integers block")?;
+    let vocabulary = const_names(m, "ir.DTYPES")?;
+    let mut rows: Vec<IntegerRow> = vec![];
+    for r in block.get("dtypes").map(|d| d.arr()).unwrap_or_default() {
+        let dtype = r
+            .get("dtype")
+            .and_then(|d| d.str())
+            .ok_or("integers: a row has no dtype")?;
+        if !vocabulary.iter().any(|v| v == dtype) {
+            return Err(format!("integers: row {dtype} names no dtype of ir.DTYPES"));
+        }
+        if rows.iter().any(|x| x.dtype == dtype) {
+            return Err(format!("integers: dtype {dtype} has a row twice"));
+        }
+        let arithmetic = r.get("arithmetic").and_then(|a| a.str());
+        if !matches!(arithmetic, Some("index" | "plane")) {
+            return Err(format!(
+                "integers: row {dtype} has arithmetic {arithmetic:?}, not index or plane"
+            ));
+        }
+        let Some(json::J::Bool(signed)) = r.get("signed") else {
+            return Err(format!(
+                "integers: row {dtype} does not state signed as true or false"
+            ));
+        };
+        let signed = *signed;
+        let bits = width(&format!("row {dtype} bits"), r.get("bits"))?;
+        rows.push(IntegerRow {
+            dtype: dtype.into(),
+            bits,
+            signed,
+            plane: arithmetic == Some("plane"),
+        });
+    }
+    for dtype in const_names(m, "UPDATE_BIT_DTYPES")? {
+        if !rows.iter().any(|r| r.dtype == dtype) {
+            return Err(format!("integers: integer dtype {dtype} has no row"));
+        }
+    }
+    let address = block.get("address").ok_or("integers: no address row")?;
+    Ok(IntegerTable {
+        rows,
+        address_bits: width("address bits", address.get("bits"))?,
+        wide_bits: width("address wide_bits", address.get("wide_bits"))?,
+    })
+}
+
+/// Writes the table as the rows of `rcore::integers`.
+fn emit_integers(t: &IntegerTable, out: &mut String) {
+    out.push_str("/// The integer rows of the manifest, in its order.\npub static INTEGERS: &[Integer] = &[\n");
+    for r in &t.rows {
+        let kind = if r.plane { "Plane" } else { "Index" };
+        out.push_str(&format!(
+            "    Integer {{ dtype: {}, bits: {}, signed: {}, arithmetic: Arithmetic::{kind} }},\n",
+            q(&r.dtype),
+            r.bits,
+            r.signed
+        ));
+    }
+    out.push_str(&format!(
+        "];\n/// The default width of the address type.\npub const ADDRESS_BITS: u32 = {};\n/// The only other width of the address type.\npub const WIDE_ADDRESS_BITS: u32 = {};\n",
+        t.address_bits, t.wide_bits
+    ));
+}
+
+/// Writes the constants of the manifest that are plain lists and strings (the ones without a group prefix), then the lists
+/// derived from the integer table: `INTEGER_BITS` (name, width pairs) and `INTEGER_SIGNED` (the signed names).
+fn emit_constants(m: &json::J, t: &IntegerTable, out: &mut String) {
     for (k, v) in m.get("consts").unwrap().obj() {
         if k.contains('.') {
             continue;
@@ -33,6 +144,25 @@ fn emit_constants(m: &json::J, out: &mut String) {
             out.push_str(&format!("    ({}, &[{}]),\n", q(k), items.join(", ")));
         }
     }
+    let pairs: Vec<String> = t
+        .rows
+        .iter()
+        .flat_map(|r| [q(&r.dtype), q(&r.bits.to_string())])
+        .collect();
+    out.push_str(&format!(
+        "    (\"INTEGER_BITS\", &[{}]),\n",
+        pairs.join(", ")
+    ));
+    let signed: Vec<String> = t
+        .rows
+        .iter()
+        .filter(|r| r.signed)
+        .map(|r| q(&r.dtype))
+        .collect();
+    out.push_str(&format!(
+        "    (\"INTEGER_SIGNED\", &[{}]),\n",
+        signed.join(", ")
+    ));
     out.push_str("];\n/// The string constants of the manifest, by name.\npub static STR_CONSTS: &[(&str, &str)] = &[\n");
     for (k, v) in m.get("consts").unwrap().obj() {
         if let json::J::Str(x) = v {
@@ -254,15 +384,16 @@ fn main() {
     println!("cargo:rerun-if-changed=data/core.json");
     let m = json::parse(&fs::read_to_string("data/core.json").unwrap()).unwrap();
     let mut out = String::from("/// The list constants of the manifest, by name.\npub static CONSTS: &[(&str, &[&str])] = &[\n");
-    emit_constants(&m, &mut out);
+    let integers = read_integers(&m).unwrap_or_else(|e| panic!("{e}"));
+    emit_constants(&m, &integers, &mut out);
     emit_facts(&m, &mut out);
     let kinds = m.get("kinds").unwrap().arr();
     let cl = read_classes(kinds);
     emit_rules(kinds, &mut out);
     emit_classes(&cl, &mut out);
-    fs::write(
-        Path::new(&env::var("OUT_DIR").unwrap()).join("specs.rs"),
-        out,
-    )
-    .unwrap();
+    let dir = env::var("OUT_DIR").unwrap();
+    fs::write(Path::new(&dir).join("specs.rs"), out).unwrap();
+    let mut rows = String::new();
+    emit_integers(&integers, &mut rows);
+    fs::write(Path::new(&dir).join("integers.rs"), rows).unwrap();
 }

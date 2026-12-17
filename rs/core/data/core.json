@@ -3,6 +3,15 @@
  "version": "0",
  "contract": "1",
  "dialect": "core",
+ "integers": {
+  "dtypes": [
+   {"dtype": "i32", "bits": 32, "signed": true, "arithmetic": "index"},
+   {"dtype": "i64", "bits": 64, "signed": true, "arithmetic": "index"},
+   {"dtype": "int32", "bits": 32, "signed": true, "arithmetic": "plane"},
+   {"dtype": "uint32", "bits": 32, "signed": false, "arithmetic": "plane"}
+  ],
+  "address": {"bits": 32, "signed": false, "wide_bits": 64}
+ },
  "consts": {
   "LEAF_KINDS": [
    "vocab_read",

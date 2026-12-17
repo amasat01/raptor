@@ -2,6 +2,7 @@
 #![warn(clippy::missing_docs_in_private_items)]
 //! raptor's dependency-free core: the canonical form (key text), the digest, the manifest shape validation and the specs generated
 //! from rs/core/data/core.json by build.rs (the classes, their dedup recipes, the operand and result rules, the constants and `facts`).
+pub mod integers;
 pub mod keytext;
 pub mod nonprintable;
 pub mod sha256;

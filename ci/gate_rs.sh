@@ -5,7 +5,7 @@
 # the exit status is non-zero when any leg is red. Needs cargo, clang and nm on PATH; no network.
 cd "$(dirname "$0")/.." || exit 2
 JOBS=${JOBS:-2}
-HDRS="rs/ir/include/raptor_ir.h rs/ir/include/raptor_ir_front.h rs/ir/include/raptor_ir_query.h rs/wings/include/raptor_wings.h rs/wings/include/raptor_wings_front.h"
+HDRS="rs/ir/include/raptor_ir.h rs/ir/include/raptor_ir_front.h rs/ir/include/raptor_ir_query.h rs/wings/include/raptor_wings.h rs/wings/include/raptor_wings_front.h rs/core/include/raptor_integers.h"
 SRC_DIRS="rs/core rs/ir rs/wings"
 out=$(mktemp "${TMPDIR:-/tmp}/gate_rs.XXXXXX")
 trap 'rm -f "$out" "$out".*' EXIT
@@ -41,7 +41,7 @@ leg_test() {
 leg_headers() {
   n=0
   for h in $HDRS; do
-    clang -x c -fsyntax-only -Wall -Wextra -Werror -I rs/ir/include -I rs/wings/include "$h" || { echo "RED: $h"; return 1; }
+    clang -x c -fsyntax-only -Wall -Wextra -Werror -I rs/ir/include -I rs/wings/include -I rs/core/include "$h" || { echo "RED: $h"; return 1; }
     n=$((n + 1))
   done
   echo "examined: $n headers"; need headers "$n"

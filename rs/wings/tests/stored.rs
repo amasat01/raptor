@@ -2,7 +2,7 @@
 //! reductions (structural text, one line per distinct node in post-order).
 use raptor_ir::record::Ctx;
 use raptor_ir::value::{parse, text_val, ttype_val, Val};
-use raptor_wings::cells::{companion_slots, stored};
+use raptor_wings::cells::{companion_slots, stored, stored_over};
 use rcore::json::{self, J};
 use std::collections::HashMap;
 
@@ -333,4 +333,45 @@ fn a_stored_sum_over_every_sample_carries_its_contract() {
         );
         assert_ne!(auto_digest, ordered_digest);
     }
+}
+
+/// The dtypes of the indices a keyed sum of a scalar stores at, for lane axes of the stated extents (the first is the run).
+fn kept_index_dtypes(extents: &[i64]) -> Vec<String> {
+    let mut c = Ctx::new().unwrap();
+    let mut leaves = HashMap::new();
+    let spec = json::parse(r#"{"leaf":"x","shape":[],"dtype":"f64"}"#).unwrap();
+    let value = build(&mut c, &spec, &mut leaves);
+    let key = c.make("SampleIndex", "i32", &[], None, &[], "()").unwrap();
+    let count = c.make("Leaf", "i32", &[], None, &[], "(('kind', 'nsamples'), ('role', 'nsamples'), ('name', 'n'), ('quantity', None), ('wire_index', 0), ('sorted', False))").unwrap();
+    let axes: Vec<String> = extents
+        .iter()
+        .enumerate()
+        .map(|(at, e)| match at {
+            0 => "('run', None)".to_string(),
+            _ => format!("('a{at}', {e})"),
+        })
+        .collect();
+    let axes = format!("({},)", axes.join(", "));
+    let params = format!("(('op', 'sum'), ('value', #0), ('key', #1), ('count', #2), ('contract', 'auto'), ('kept', {axes}))");
+    let reduction = c
+        .new_node("ReduceSamples", &params, &[value, key, count])
+        .unwrap();
+    let done = stored_over(&mut c, reduction, "out", Some(parse(&axes).unwrap())).unwrap();
+    let update = c.node(done[0]).unwrap();
+    update.ops[1..]
+        .iter()
+        .map(|&i| c.node(i).unwrap().dtype.clone())
+        .collect()
+}
+
+/// A keyed payload whose stated extent product passes 2^31 builds its flat key as i64.
+#[test]
+fn a_keyed_payload_whose_extent_product_passes_2_pow_31_builds_its_flat_key_as_i64() {
+    assert_eq!(kept_index_dtypes(&[0, 70000, 70000]), ["i64", "i32", "i32"]);
+}
+
+/// A product that fits a 32-bit index keeps the key a 32-bit index.
+#[test]
+fn a_keyed_payload_whose_extent_product_fits_32_bits_keeps_its_flat_key_as_i32() {
+    assert_eq!(kept_index_dtypes(&[0, 46340, 46340]), ["i32", "i32", "i32"]);
 }

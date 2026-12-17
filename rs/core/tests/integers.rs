@@ -175,3 +175,20 @@ fn the_pair_lists_the_binding_serves_follow_the_rows() {
     );
     assert_eq!(names("INTEGER_SIGNED"), ["i32", "i64", "int32"]);
 }
+
+#[test]
+fn the_integer_plane_list_is_the_plane_rows_and_no_list_states_it_by_hand() {
+    let planes: Vec<&str> = integers::INTEGERS
+        .iter()
+        .filter(|r| r.arithmetic == integers::Arithmetic::Plane)
+        .map(|r| r.dtype)
+        .collect();
+    assert_eq!(names("INT_PLANE_DTYPES"), planes);
+    let manifest =
+        std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("data/core.json"))
+            .unwrap();
+    assert!(
+        !manifest.contains("INT_PLANE_DTYPES"),
+        "the list is derived from the rows"
+    );
+}

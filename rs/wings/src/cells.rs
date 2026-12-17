@@ -8,6 +8,7 @@ use raptor_ir::door::guard;
 use raptor_ir::record::{refuse, Ctx, Fault};
 use raptor_ir::typed::{put_pairs, text_pair, RxPair};
 use raptor_ir::value::{ttype_val, Val};
+use rcore::integers;
 use std::ffi::{c_char, c_int};
 
 /// The role constant label of the read of a one-cell parameter plane.
@@ -21,10 +22,18 @@ pub(crate) fn build(ctx: &mut Ctx, class: &str, given: Vec<(&str, Val)>) -> R<u3
     ctx.new_from(index, &given)
 }
 
-/// An integer constant of the type of `like`.
+/// An integer constant of the type of `like`, or of the narrowest index dtype holding `value` when `like` cannot hold it, so
+/// that the operation it joins promotes to the wider dtype instead of wrapping the constant.
 pub(crate) fn int_like(ctx: &mut Ctx, value: i64, like: u32) -> R<u32> {
     let kind = type_parts(ctx, like);
-    let tt = ttype_val(&kind.dtype, &[], None);
+    let value_fits = integers::range(&kind.dtype)
+        .is_none_or(|(lo, hi)| lo <= i128::from(value) && i128::from(value) <= hi);
+    let dtype = if value_fits {
+        kind.dtype.as_str()
+    } else {
+        integers::index_dtype_for(i128::from(value), i128::from(value))
+    };
+    let tt = ttype_val(dtype, &[], None);
     build(
         ctx,
         "Const",

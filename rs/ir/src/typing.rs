@@ -2,6 +2,7 @@
 //! vocabularies are the manifest's consts (core.json); every refusal text is the one the rules gave before.
 use crate::record::{refuse, Ctx, Fault};
 use crate::value::{text_val, Val};
+use rcore::integers::{self, Arithmetic};
 use rcore::keytext;
 
 /// A tensor type: extents, element type and tag.
@@ -35,9 +36,17 @@ fn c(name: &str) -> &'static [&'static str] {
 fn inn(name: &str, k: &str) -> bool {
     c(name).contains(&k)
 }
-/// Whether `dtype` is an integer dtype: an integer plane's (`int32`, `uint32`) or an index's (`i32`, `i64`).
+/// Whether `dtype` is an integer dtype: one with a row of the integer table.
 pub fn is_integer_dtype(dtype: &str) -> bool {
-    inn("INT_PLANE_DTYPES", dtype) || dtype == "i32" || dtype == "i64"
+    integers::of(dtype).is_some()
+}
+/// Whether `dtype` is an index dtype: one whose row promotes by rank and mixes with a real.
+pub fn is_index_dtype(dtype: &str) -> bool {
+    integers::of(dtype).is_some_and(|row| row.arithmetic == Arithmetic::Index)
+}
+/// Whether `dtype` is an integer plane dtype: one whose row never mixes with another dtype without a cast.
+fn is_plane_dtype(dtype: &str) -> bool {
+    integers::of(dtype).is_some_and(|row| row.arithmetic == Arithmetic::Plane)
 }
 /// Whether `dtype` is a floating dtype.
 pub fn is_real_dtype(dtype: &str) -> bool {
@@ -121,12 +130,8 @@ pub fn all_kinds() -> Vec<&'static str> {
 const RANKS: [&str; 5] = ["bool", "i32", "i64", "f32", "f64"];
 /// The refusal text for mixing an integer plane value with another dtype.
 fn mix_message(a: &str, b: &str) -> String {
-    let (plane, other) = if inn("INT_PLANE_DTYPES", a) {
-        (a, b)
-    } else {
-        (b, a)
-    };
-    let fix = if inn("INT_PLANE_DTYPES", other) {
+    let (plane, other) = if is_plane_dtype(a) { (a, b) } else { (b, a) };
+    let fix = if is_plane_dtype(other) {
         "convert one side to the other's type explicitly".to_string()
     } else if other == "f64" || other == "f32" {
         format!("convert explicitly: the float side to {plane} for the integer result, or the {plane} side to a float for the float one")
@@ -139,7 +144,7 @@ fn mix_message(a: &str, b: &str) -> String {
 }
 /// The dtype two operands promote to; refuses a mix that needs a cast.
 fn promote(a: &str, b: &str) -> Checked<String> {
-    if inn("INT_PLANE_DTYPES", a) || inn("INT_PLANE_DTYPES", b) {
+    if is_plane_dtype(a) || is_plane_dtype(b) {
         if a != b {
             return err(mix_message(a, b));
         }
@@ -300,7 +305,7 @@ fn quat(kind: &str, ts: &[TT]) -> Checked<TT> {
 }
 /// Whether `t` is a rank-0 integer index.
 fn int_index(t: &TT) -> bool {
-    t.shape.is_empty() && (t.dtype == "i32" || t.dtype == "i64")
+    t.shape.is_empty() && is_index_dtype(&t.dtype)
 }
 /// The type of a vector-shaped or matrix-shaped op (dot, cross, norm, sum, splat, component, vec, mv, mm, outer,
 /// transpose, and the quaternion kinds); refuses operands of the wrong rank or extent.
@@ -786,10 +791,10 @@ fn check_integer_use(kind: &str, ts: &[TT], int_op: bool) -> Checked<()> {
                 return err(format!("[integer operator operands] op {} is an integer operator and takes rank-0 integer operands, got {}; for floats use a floor or remainder op, or convert the operands to integers", keytext::py_str(kind), r(t)));
             }
         }
-    } else if ts.iter().any(|t| inn("INT_PLANE_DTYPES", &t.dtype)) {
+    } else if ts.iter().any(|t| is_plane_dtype(&t.dtype)) {
         let plane = ts
             .iter()
-            .find(|t| inn("INT_PLANE_DTYPES", &t.dtype))
+            .find(|t| is_plane_dtype(&t.dtype))
             .unwrap()
             .dtype
             .clone();
@@ -926,7 +931,7 @@ fn selection_type(kind: &str, ts: &[TT]) -> Checked<Option<TT>> {
 /// The type of a random draw: a seed and a counter that are rank-0 integers give an f64.
 fn random_type(kind: &str, ts: &[TT]) -> Checked<TT> {
     for (pname, t) in ["seed", "counter"].iter().zip(ts) {
-        if !t.shape.is_empty() || !(t.dtype == "i32" || t.dtype == "i64") {
+        if !t.shape.is_empty() || !is_index_dtype(&t.dtype) {
             return err(format!("{kind}: {pname} must be a rank-0 i32/i64 value (a literal, a by-value uniform wire, or a plane read), got {}", r(t)));
         }
     }

@@ -252,10 +252,6 @@
    "i32",
    "f64"
   ],
-  "INT_PLANE_DTYPES": [
-   "int32",
-   "uint32"
-  ],
   "LINALG_FACTORISATIONS": [
    "lu",
    "chol",

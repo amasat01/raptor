@@ -317,3 +317,21 @@ fn a_zero_states_the_literal_of_its_own_dtype_and_a_dtype_without_one_is_refused
     let splat = ctx.zero_of("f32", &[3]).unwrap();
     assert_eq!(ctx.node(splat).unwrap().dtype, "f32");
 }
+
+#[test]
+fn the_integer_dtypes_are_the_rows_of_the_integer_table_and_an_unknown_name_is_none() {
+    use raptor_ir::typing::{is_index_dtype, is_integer_dtype};
+    for (dtype, integer, index) in [
+        ("i32", true, true),
+        ("i64", true, true),
+        ("int32", true, false),
+        ("uint32", true, false),
+        ("f64", false, false),
+        ("bool", false, false),
+        ("", false, false),
+        ("c128", false, false),
+    ] {
+        assert_eq!(is_integer_dtype(dtype), integer, "{dtype:?}");
+        assert_eq!(is_index_dtype(dtype), index, "{dtype:?}");
+    }
+}

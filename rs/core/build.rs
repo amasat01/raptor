@@ -133,7 +133,7 @@ fn emit_integers(t: &IntegerTable, out: &mut String) {
 }
 
 /// Writes the constants of the manifest that are plain lists and strings (the ones without a group prefix), then the lists
-/// derived from the integer table: `INTEGER_BITS` (name, width pairs) and `INTEGER_SIGNED` (the signed names).
+/// derived from the integer table: `INTEGER_BITS` (name, width pairs) and `INTEGER_SIGNED` (the signed names) and `INT_PLANE_DTYPES` (the names that never mix without a cast).
 fn emit_constants(m: &json::J, t: &IntegerTable, out: &mut String) {
     for (k, v) in m.get("consts").unwrap().obj() {
         if k.contains('.') {
@@ -162,6 +162,16 @@ fn emit_constants(m: &json::J, t: &IntegerTable, out: &mut String) {
     out.push_str(&format!(
         "    (\"INTEGER_SIGNED\", &[{}]),\n",
         signed.join(", ")
+    ));
+    let planes: Vec<String> = t
+        .rows
+        .iter()
+        .filter(|r| r.plane)
+        .map(|r| q(&r.dtype))
+        .collect();
+    out.push_str(&format!(
+        "    (\"INT_PLANE_DTYPES\", &[{}]),\n",
+        planes.join(", ")
     ));
     out.push_str("];\n/// The string constants of the manifest, by name.\npub static STR_CONSTS: &[(&str, &str)] = &[\n");
     for (k, v) in m.get("consts").unwrap().obj() {

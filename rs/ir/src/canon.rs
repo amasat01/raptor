@@ -80,6 +80,26 @@ impl Tt {
         }
     }
 
+    /// Whether this type, stated without axes, is the type of the plane `bound` holds: the same element type and tag, and
+    /// the shape of `bound` (the payload) followed by the fixed extents of its leading axes, one or more, in order. A
+    /// plane's components are its leading axes; the axes after them (lanes, keys) are not part of its type.
+    fn is_type_of(&self, bound: &Tt) -> bool {
+        let Some(components) = self.shape.strip_prefix(bound.shape.as_slice()) else {
+            return false;
+        };
+        let Ok(Val::Tuple(axes)) = parse(&bound.axes) else {
+            return false;
+        };
+        self.axes.is_empty()
+            && self.dtype == bound.dtype
+            && self.tag == bound.tag
+            && !components.is_empty()
+            && components.len() <= axes.len()
+            && components.iter().zip(&axes).all(|(extent, axis)| {
+                matches!(axis, Val::Tuple(pair) if matches!(pair.as_slice(), [_, Val::Int(fixed)] if *fixed == i128::from(*extent)))
+            })
+    }
+
     /// The type as a TensorType value.
     fn val(&self) -> Val {
         ttype_val(&self.dtype, &self.shape, self.tag.as_deref())
@@ -825,7 +845,8 @@ fn parse_exempt(exempt: Option<&str>) -> Result<Vec<String>, Fault> {
 }
 
 /// Adds the declared slots to the bound ones: a read is minted when the body binds none, a sink slot is kept for the
-/// order and returned. Refuses a declared slot typed differently from the body's.
+/// order and returned. Refuses a declared slot typed differently from the body's, unless it states the type of a plane the
+/// body binds with axes (its payload, then its leading components); the body's type is kept.
 fn merge_declared(bound: &mut Bindings, declared: &Declared) -> Result<Vec<(Key, Tt)>, Fault> {
     let sink_roles = CONSTS
         .iter()
@@ -843,7 +864,7 @@ fn merge_declared(bound: &mut Bindings, declared: &Declared) -> Result<Vec<(Key,
                 held.push((key, tt, "Leaf".into()))
             }
             Some(&p) => {
-                if held[p].1 != tt {
+                if held[p].1 != tt && !tt.is_type_of(&held[p].1) {
                     return refuse(format!("declared slot (role={}, name={}) is typed {} but the body binds it as {}; a slot is keyed on (role, name) ALONE", rcore::keytext::py_str(&role), rcore::keytext::py_str(&name), tt.slot_text(), held[p].1.slot_text()));
                 }
             }

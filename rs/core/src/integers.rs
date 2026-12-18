@@ -1,7 +1,6 @@
 //! The integer dtypes of the IR: width, sign and arithmetic of each, the address type, the narrowest-type rules and the
 //! text of the C header every unit and every reader includes. The rows are generated from the `integers` block of
 //! rs/core/data/core.json by build.rs: that block is the only place a width is written.
-use std::ffi::{c_char, c_int, CStr};
 
 /// How an integer dtype computes with the others.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -74,31 +73,6 @@ pub fn address_bits_for(max_elements: u64) -> u32 {
     } else {
         WIDE_ADDRESS_BITS
     }
-}
-
-/// Fills `row` for an integer dtype and returns 0; returns 1 for any other dtype name, a null name or a null row, and
-/// leaves `row` untouched. `row` is the three 32-bit fields of `rx_integer_row` in raptor_integers.h, in its order: bits,
-/// is_signed, is_plane.
-///
-/// # Safety
-/// `dtype` is null or a NUL-terminated string, and `row` is null or valid for one write.
-#[no_mangle]
-pub unsafe extern "C" fn rx_integer(dtype: *const c_char, row: *mut [u32; 3]) -> c_int {
-    if dtype.is_null() || row.is_null() {
-        return 1;
-    }
-    let Ok(name) = CStr::from_ptr(dtype).to_str() else {
-        return 1;
-    };
-    let Some(found) = of(name) else {
-        return 1;
-    };
-    *row = [
-        found.bits,
-        u32::from(found.signed),
-        u32::from(found.arithmetic == Arithmetic::Plane),
-    ];
-    0
 }
 
 /// The C type name of a row: `raptor_` and the dtype.

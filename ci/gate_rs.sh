@@ -1,6 +1,6 @@
 #!/bin/sh
 # The Rust legs of the gate. Usage: sh ci/gate_rs.sh [leg ...]   (no argument: every leg, in this order)
-#   fmt clippy test headers exports globals nopython hardware words
+#   fmt clippy test headers exports corelink globals nopython hardware words
 # Each leg prints what it examined and is RED when it examined nothing. Legs run one after the other (cargo at -j 2) and
 # the exit status is non-zero when any leg is red. Needs cargo, clang and nm on PATH; no network.
 cd "$(dirname "$0")/.." || exit 2
@@ -70,6 +70,24 @@ leg_exports() {
   [ -z "$noexp$noproto" ] || { echo "RED: header and exports differ"; return 1; }
 }
 
+# The core crate is embedded in every static library of the workspace, and a consumer may link two of them into one program: no
+# object of the core crate may define a C symbol (a mangled Rust symbol is deduplicated by name and never clashes; an unmangled
+# one is defined once per library and clashes). The C door lives in the crate a library is made of, never in the core crate.
+leg_corelink() {
+  cargo build --release -j "$JOBS" -p raptor_ir -p raptor_wings >"$out" 2>&1 || { grep -E "^error" "$out" | head -3; echo "RED: build"; return 1; }
+  for nmtool in ${NM:-} llvm-nm "${HOMEBREW_PREFIX:-$HOME/homebrew}/opt/llvm/bin/llvm-nm" nm; do
+    command -v "$nmtool" >/dev/null 2>&1 || continue
+    for lib in "${CARGO_TARGET_DIR:-target}/release/libraptor_ir.a" "${CARGO_TARGET_DIR:-target}/release/libraptor_wings.a"; do
+      "$nmtool" -g -A "$lib" 2>/dev/null | awk -v lib="$lib" '/rcore-[^ ]*\.o:/ && $(NF-1) == "T" { print lib " " $NF }'
+    done >"$out.core"
+    [ -s "$out.core" ] && break
+  done
+  n=$(wc -l <"$out.core" | tr -d ' '); echo "examined: $n symbols defined by objects of the core crate in 2 libraries"
+  need corelink "$n" || return 1
+  hits=$(grep -vE ' _?_?(R|ZN)' "$out.core")
+  [ -z "$hits" ] || { echo "$hits" | head -5; echo "RED: the core crate defines a C symbol: $(echo "$hits" | wc -l | tr -d ' ')"; return 1; }
+}
+
 leg_globals() {
   files=$(rs_files); n=$(echo "$files" | grep -c .)
   echo "examined: $n rust files in $SRC_DIRS"; need globals "$n" || return 1
@@ -121,7 +139,7 @@ leg_words() {
   [ -z "$bad" ] || { echo "$bad" | head -15; echo "RED: words differ from ci/rs_words_allowed.txt"; return 1; }
 }
 
-legs=${*:-fmt clippy test headers exports globals nopython hardware words}
+legs=${*:-fmt clippy test headers exports corelink globals nopython hardware words}
 green=; red=
 for l in $legs; do
   echo "== $l"

@@ -1,8 +1,9 @@
 //! The constants raptor owns, by name, as JSON text: the vocabularies and policy names of the manifest the crate embeds.
 use crate::door::{cstr, guard, put};
 use crate::record::{refuse, Ctx, Fault};
+use rcore::integers::{self, Arithmetic};
 use rcore::{Fact, CONSTS, FACT_ROWS, STR_CONSTS};
-use std::ffi::{c_char, c_int};
+use std::ffi::{c_char, c_int, CStr};
 
 /// Writes `s` as a JSON string into `o`.
 fn json_str(s: &str, o: &mut String) {
@@ -185,4 +186,30 @@ pub fn names(name: &str) -> Option<Vec<&'static str>> {
         Some(Fact::S(s)) => Some(vec![*s]),
         _ => None,
     }
+}
+
+/// Fills `row` for an integer dtype and returns 0; returns 1 for any other dtype name, a null name or a null row, and
+/// leaves `row` untouched. `row` is the three 32-bit fields of `rx_integer_row` in raptor_integers.h, in its order: bits,
+/// is_signed, is_plane. The symbol lives here, not in the core crate: the core crate is embedded in every static library
+/// and an unmangled symbol of it would be defined once per library.
+///
+/// # Safety
+/// `dtype` is null or a NUL-terminated string, and `row` is null or valid for one write.
+#[no_mangle]
+pub unsafe extern "C" fn rx_integer(dtype: *const c_char, row: *mut [u32; 3]) -> c_int {
+    if dtype.is_null() || row.is_null() {
+        return 1;
+    }
+    let Ok(name) = CStr::from_ptr(dtype).to_str() else {
+        return 1;
+    };
+    let Some(found) = integers::of(name) else {
+        return 1;
+    };
+    *row = [
+        found.bits,
+        u32::from(found.signed),
+        u32::from(found.arithmetic == Arithmetic::Plane),
+    ];
+    0
 }

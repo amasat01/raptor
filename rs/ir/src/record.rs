@@ -58,10 +58,8 @@ pub struct Ctx {
     /// The structural digest of each loop's body, by loop handle. It is correct to keep: records are only appended, so
     /// a loop's body never changes under its handle; the one place that rewrites a loop record drops its entry (build.rs).
     pub body_cache: std::cell::RefCell<std::collections::HashMap<u32, String>>,
-    /// The compiled constructor programs of the manifest.
-    pub progs: crate::ctor::Progs,
-    /// The manifest's rule tables and refinable kinds, read when the context is made.
-    pub tables: std::sync::Arc<crate::rules::ManifestTables>,
+    /// The manifest's rule tables, shared by every context.
+    pub tables: &'static crate::rules::ManifestTables,
 }
 
 impl Ctx {
@@ -74,8 +72,7 @@ impl Ctx {
             code: CString::default(),
             walks: vec![],
             body_cache: Default::default(),
-            progs: crate::ctor::Progs::compile()?,
-            tables: std::sync::Arc::new(crate::rules::ManifestTables::load()?),
+            tables: &crate::rules::MANIFEST_TABLES,
         })
     }
     /// Stores `code` as the code of the refusal about to be returned; it holds until the next call through the door begins.

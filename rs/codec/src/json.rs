@@ -1,24 +1,26 @@
-//! A small JSON reader (no dependency): the manifest is read by the build script and by the binding with the same code.
-#[derive(Debug, Clone)]
-/// A parsed JSON value; an object keeps its keys in the order they were written.
+//! A small JSON reader with no dependency: a document is read in place, never copied.
+use std::borrow::Cow;
+
+/// A parsed JSON value; an object keeps its keys in the order they were written. A document read at run time owns its texts
+/// and lists; a document written into the program as source borrows them, so a whole document can be a `static`.
+#[derive(Debug, Clone, PartialEq)]
 pub enum J {
     /// The JSON `null`.
     Null,
-    // read by neither copy of this file that compiles in a build script; kept as part of the JSON value set
-    #[allow(dead_code)]
     /// A JSON `true` or `false`.
     Bool(bool),
     /// A JSON number.
     Num(f64),
     /// A JSON string.
-    Str(String),
+    Str(Cow<'static, str>),
     /// A JSON array.
-    Arr(Vec<J>),
+    Arr(Cow<'static, [J]>),
     /// A JSON object as key and value pairs in the order written.
-    Obj(Vec<(String, J)>),
+    Obj(Cow<'static, [(Cow<'static, str>, J)]>),
 }
 impl J {
     /// The value of key `k` when this is an object that holds it.
+    #[must_use]
     pub fn get(&self, k: &str) -> Option<&J> {
         if let J::Obj(v) = self {
             v.iter().find(|x| x.0 == k).map(|x| &x.1)
@@ -27,6 +29,7 @@ impl J {
         }
     }
     /// The text when this is a string.
+    #[must_use]
     pub fn str(&self) -> Option<&str> {
         if let J::Str(s) = self {
             Some(s)
@@ -35,6 +38,7 @@ impl J {
         }
     }
     /// The elements when this is an array, else an empty slice.
+    #[must_use]
     pub fn arr(&self) -> &[J] {
         if let J::Arr(a) = self {
             a
@@ -43,7 +47,8 @@ impl J {
         }
     }
     /// The key and value pairs when this is an object, else an empty slice.
-    pub fn obj(&self) -> &[(String, J)] {
+    #[must_use]
+    pub fn obj(&self) -> &[(Cow<'static, str>, J)] {
         if let J::Obj(a) = self {
             a
         } else {
@@ -51,6 +56,8 @@ impl J {
         }
     }
     /// The number with its fraction dropped when this is a number, else 0.
+    #[must_use]
+    #[allow(clippy::cast_possible_truncation)] // dropping the fraction is what this reader states
     pub fn int(&self) -> i64 {
         if let J::Num(n) = self {
             *n as i64
@@ -59,14 +66,18 @@ impl J {
         }
     }
     /// The string elements of an array as owned strings; other elements are skipped.
+    #[must_use]
     pub fn strs(&self) -> Vec<String> {
         self.arr()
             .iter()
-            .filter_map(|x| x.str().map(|s| s.to_string()))
+            .filter_map(|x| x.str().map(std::string::ToString::to_string))
             .collect()
     }
 }
 /// Reads one JSON document; text after the value is refused. The text is read in place, never copied.
+///
+/// # Errors
+/// The text that names the first place the document is not JSON.
 pub fn parse(s: &str) -> Result<J, String> {
     read(s, &Top::default())
 }
@@ -83,13 +94,17 @@ struct Top<'a> {
 /// Reads one JSON document like `parse`; in a top-level object the values under the keys in `skip` are scanned past, not
 /// built (the key is left out of the result), so a field the caller never reads costs no memory. A skipped value is
 /// checked for its quotes and brackets only.
-#[allow(dead_code)] // the build script that shares this file does not use it
+///
+/// # Errors
+/// As `parse`.
 pub fn parse_without(s: &str, skip: &[&str]) -> Result<J, String> {
     read(s, &Top { skip, keep: None })
 }
 /// Reads one JSON document like `parse`; the array under `key` in a top-level object is read one element at a time and an element
 /// stays in the result only when `keep` accepts it, so the elements the caller never reads cost no memory.
-#[allow(dead_code)] // the build script that shares this file does not use it
+///
+/// # Errors
+/// As `parse`.
 pub fn parse_keeping(s: &str, key: &str, keep: &dyn Fn(&J) -> bool) -> Result<J, String> {
     read(
         s,
@@ -101,7 +116,9 @@ pub fn parse_keeping(s: &str, key: &str, keep: &dyn Fn(&J) -> bool) -> Result<J,
 }
 /// Hands the elements of the array under `key` in a top-level object to `visit`, one at a time, each dropped before the next is read;
 /// `visit` returns false to stop. Other keys are scanned past; a line without the key hands over nothing.
-#[allow(dead_code)] // the build script that shares this file does not use it
+///
+/// # Errors
+/// As `parse`; the top level must be an object.
 pub fn each_in(s: &str, key: &str, visit: &mut dyn FnMut(J) -> bool) -> Result<(), String> {
     let (c, mut i) = (s.as_bytes(), 0);
     ws(s, &mut i);
@@ -114,9 +131,8 @@ pub fn each_in(s: &str, key: &str, visit: &mut dyn FnMut(J) -> bool) -> Result<(
         if at(c, i)? == b'}' {
             return Ok(());
         }
-        let k = match val(s, &mut i)? {
-            J::Str(k) => k,
-            _ => return Err("json: key".into()),
+        let J::Str(k) = val(s, &mut i)? else {
+            return Err("json: key".into());
         };
         ws(s, &mut i);
         if at(c, i)? != b':' {
@@ -125,7 +141,7 @@ pub fn each_in(s: &str, key: &str, visit: &mut dyn FnMut(J) -> bool) -> Result<(
         i += 1;
         ws(s, &mut i);
         if k != key || c.get(i) != Some(&b'[') {
-            skip_value(s, &mut i)?
+            skip_value(s, &mut i)?;
         } else {
             i += 1;
             loop {
@@ -139,13 +155,13 @@ pub fn each_in(s: &str, key: &str, visit: &mut dyn FnMut(J) -> bool) -> Result<(
                 }
                 ws(s, &mut i);
                 if at(c, i)? == b',' {
-                    i += 1
+                    i += 1;
                 }
             }
         }
         ws(s, &mut i);
         if at(c, i)? == b',' {
-            i += 1
+            i += 1;
         }
     }
 }
@@ -179,7 +195,7 @@ fn ws(s: &str, i: &mut usize) {
             if !matches!(c[*i], b' ' | 9..=13) {
                 return;
             }
-            *i += 1
+            *i += 1;
         } else {
             match s.get(*i..).and_then(|r| r.chars().next()) {
                 Some(ch) if ch.is_whitespace() => *i += ch.len_utf8(),
@@ -228,9 +244,9 @@ fn skip_value(s: &str, i: &mut usize) -> Result<(), String> {
 fn skip_chars(s: &str, i: &mut usize, n: usize) {
     let (mut bytes, mut seen) = (0, 0);
     for ch in s[*i..].chars().take(n) {
-        (bytes, seen) = (bytes + ch.len_utf8(), seen + 1)
+        (bytes, seen) = (bytes + ch.len_utf8(), seen + 1);
     }
-    *i += bytes + (n - seen)
+    *i += bytes + (n - seen);
 }
 /// Reads the JSON value that starts at `i` and moves `i` past it.
 fn val(s: &str, i: &mut usize) -> Result<J, String> {
@@ -256,6 +272,7 @@ fn val(s: &str, i: &mut usize) -> Result<J, String> {
     }
 }
 /// Reads an object whose `{` is at `i`; the values under the keys `top` skips are not built and its array is filtered.
+#[allow(clippy::many_single_char_names)] // s the text, i the cursor, c its bytes: the names every reader of this file shares
 fn object(s: &str, i: &mut usize, top: &Top) -> Result<J, String> {
     let c = s.as_bytes();
     *i += 1;
@@ -264,11 +281,10 @@ fn object(s: &str, i: &mut usize, top: &Top) -> Result<J, String> {
         ws(s, i);
         if at(c, *i)? == b'}' {
             *i += 1;
-            return Ok(J::Obj(o));
+            return Ok(J::Obj(o.into()));
         }
-        let k = match val(s, i)? {
-            J::Str(s) => s,
-            _ => return Err("json: key".into()),
+        let J::Str(k) = val(s, i)? else {
+            return Err("json: key".into());
         };
         ws(s, i);
         if at(c, *i)? != b':' {
@@ -276,8 +292,8 @@ fn object(s: &str, i: &mut usize, top: &Top) -> Result<J, String> {
         }
         *i += 1;
         ws(s, i);
-        if top.skip.contains(&k.as_str()) {
-            skip_value(s, i)?
+        if top.skip.contains(&&*k) {
+            skip_value(s, i)?;
         } else if let (Some((name, keep)), Some(b'[')) = (top.keep, c.get(*i)) {
             let kept = if name == k { Some(keep) } else { None };
             o.push((k, array(s, i, kept)?));
@@ -286,11 +302,12 @@ fn object(s: &str, i: &mut usize, top: &Top) -> Result<J, String> {
         }
         ws(s, i);
         if at(c, *i)? == b',' {
-            *i += 1
+            *i += 1;
         }
     }
 }
 /// Reads an array whose `[` is at `i`; with `keep`, an element that it refuses is dropped as soon as it is read.
+#[allow(clippy::many_single_char_names)] // s the text, i the cursor, c its bytes: the names every reader of this file shares
 fn array(s: &str, i: &mut usize, keep: Option<Keep>) -> Result<J, String> {
     let c = s.as_bytes();
     *i += 1;
@@ -299,19 +316,20 @@ fn array(s: &str, i: &mut usize, keep: Option<Keep>) -> Result<J, String> {
         ws(s, i);
         if at(c, *i)? == b']' {
             *i += 1;
-            return Ok(J::Arr(a));
+            return Ok(J::Arr(a.into()));
         }
         let v = val(s, i)?;
         if keep.is_none_or(|k| k(&v)) {
-            a.push(v)
+            a.push(v);
         }
         ws(s, i);
         if at(c, *i)? == b',' {
-            *i += 1
+            *i += 1;
         }
     }
 }
 /// Reads a string whose opening quote is at `i`, resolving its escapes.
+#[allow(clippy::many_single_char_names)] // s the text, i the cursor, c its bytes: the names every reader of this file shares
 fn string(s: &str, i: &mut usize) -> Result<J, String> {
     let c = s.as_bytes();
     *i += 1;
@@ -338,7 +356,7 @@ fn string(s: &str, i: &mut usize) -> Result<J, String> {
                         char::from_u32(u32::from_str_radix(h, 16).map_err(|e| e.to_string())?)
                             .unwrap_or('?'),
                     );
-                    *i += n
+                    *i += n;
                 }
                 _ => {
                     let x = s[*i..].chars().next().unwrap_or('?');
@@ -356,23 +374,61 @@ fn string(s: &str, i: &mut usize) -> Result<J, String> {
         }
     }
     *i += 1;
-    Ok(J::Str(out))
+    Ok(J::Str(out.into()))
 }
 /// Reads a number that starts at `i`.
 fn number(s: &str, i: &mut usize) -> Result<J, String> {
     let c = s.as_bytes();
     let st = *i;
     while *i < c.len() && (c[*i].is_ascii_digit() || b"+-.eE".contains(&c[*i])) {
-        *i += 1
+        *i += 1;
     }
     s[st..*i]
         .parse()
         .map(J::Num)
         .map_err(|_| "json: number".to_string())
 }
+/// The JSON string literal of a text, quotes included: the escapes `parse` reads back to the same text.
+#[must_use]
+pub fn quoted(text: &str) -> String {
+    use std::fmt::Write;
+    let mut out = String::with_capacity(text.len() + 2);
+    out.push('"');
+    for ch in text.chars() {
+        match ch {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\t' => out.push_str("\\t"),
+            '\r' => out.push_str("\\r"),
+            c if u32::from(c) < 0x20 => {
+                let _ = write!(out, "\\u{:04x}", u32::from(c));
+            }
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A quoted text reads back as the same text, control characters, quotes and wide characters included.
+    #[test]
+    fn a_quoted_text_reads_back_as_itself() {
+        for text in [
+            "",
+            "plain",
+            "a\"b\\c",
+            "line\nnext\ttab\rret",
+            "\u{1}\u{1f}",
+            "é€",
+        ] {
+            let back = parse(&quoted(text)).unwrap();
+            assert_eq!(back.str(), Some(text), "{text:?}");
+        }
+    }
 
     /// A skipped key is left out whatever it holds, and the other keys read as usual.
     #[test]

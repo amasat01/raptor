@@ -38,9 +38,6 @@ int rw_box_boxed_sinks(rx_ctx* ctx, const rx_node* sinks, size_t nsinks, size_t 
 int rw_lstsq_lowered(rx_ctx* ctx, const rx_node* sinks, size_t nsinks, const int64_t* max_dim, rx_node* buf, size_t cap,
                      size_t* count, int* changed);
 
-
-
-
 /* The sinks of a kernel in the warp form (one warp serves a sample; every wide value is held sliced across the warp's lanes: element j of
    lane l is element j * warp + l), made in ctx, whose dialect must declare warp_lane and warp_store. A value is sliced when it is a vector
    of a whole number of warps and at least slice_min long. *found is 0 when a node has no rule in the form, or the automatic choice (explicit
@@ -49,6 +46,53 @@ int rw_lstsq_lowered(rx_ctx* ctx, const rx_node* sinks, size_t nsinks, const int
    nothing made). The caller takes the walk again over the result. */
 int rw_lanes_slice_sinks(rx_ctx* ctx, const rx_node* sinks, size_t nsinks, int64_t warp, int64_t slice_min, int64_t team_min, int explicit,
                          rx_node* buf, size_t cap, size_t* count, int* found);
+
+/* The names the nodes under the sinks carry (a caller that names a new plane must not reuse one), in the order they are found, as the names
+   protocol of raptor_ir_front.h. */
+int rw_names_under(rx_ctx* ctx, const rx_node* sinks, size_t nsinks, char* buf, size_t cap, size_t* len, size_t* count);
+/* The scratch planes of the ordered scatter into the plane `target`, as the names protocol: its keys, its values, its partial
+   sums and its status, in that order. */
+int rw_scatter_plan(rx_ctx* ctx, const char* target, char* buf, size_t cap, size_t* len, size_t* count);
+/* The 64-bit floating-point operations of one trip of the walk's one top-level loop (a finishing kernel's step); RX_ABSENT when
+   the walk has no such loop or more than one. */
+int rw_step_fp64_ops(rx_ctx* ctx, rx_walk walk, int64_t* out);
+/* The bytes of per-lane storage the kernel of the walk declares for its library results: every linear-algebra node at its own
+   size, each product or reduction site rolled under fold_min and form (as rw_fold_rolled), and each built matrix with more
+   entries than fold_min. fold_min is NULL when the facts name no threshold (refused under form "auto"). */
+int rw_working_set_bytes(rx_ctx* ctx, rx_walk walk, const int64_t* fold_min /* NULL */, const char* form, int64_t* out);
+
+/* The JSON answers below are the records of the door's declarations crate, written by the text protocol; RX_ABSENT where the
+   answer is that there is none. */
+/* The cost of each branch of every dispatch group of the walk, in the walk's dispatch listing order: a JSON list of GroupCost
+   records ({"branches": [BranchCost ...], "selector_reads": [[role, name] ...]}). */
+int rw_dispatch_costs(rx_ctx* ctx, rx_walk walk, char* buf, size_t cap, size_t* len);
+/* The contraction the sinks commit, a Contraction record; RX_ABSENT for sinks outside the family (plain or wide writes of
+   folds over one loop reading one or two operands). staged names the planes the caller declared staged, one per line. */
+int rw_contraction(rx_ctx* ctx, const rx_node* sinks, size_t nsinks, const char* staged, char* buf, size_t cap, size_t* len);
+/* The matrix product of the contraction the sinks commit (as rw_contraction), a GemmPlan record; RX_ABSENT when the sinks are
+   no contraction or the strides do not state a product. */
+int rw_gemm_plan(rx_ctx* ctx, const rx_node* sinks, size_t nsinks, const char* staged, char* buf, size_t cap, size_t* len);
+/* The thread box of the kernel with the sinks, a ChosenBox record; RX_ABSENT when the kernel is not written boxed. card_lanes
+   is the target's lanes per thread for the scalar type and group the lanes the launch compacts by. */
+int rw_choose_box(rx_ctx* ctx, const rx_node* sinks, size_t nsinks, int64_t group, int64_t card_lanes, char* buf, size_t cap,
+                  size_t* len);
+/* The sinks with every block sum the form ("auto", "team" or "thread") does not keep made its plain sum, made in ctx, in buf;
+   *changed is 0 when every block stays and the sinks come back as given. rolled_fold_min is the element count above which a
+   block is big enough for a team under "auto", team_max_dim the largest extent a team works on. An answer of RX_TRUNC has
+   made the nodes already: a caller sizes buf from the sinks it gives and their block sums. */
+int rw_plain_blocks(rx_ctx* ctx, const rx_node* sinks, size_t nsinks, const char* form, int64_t rolled_fold_min,
+                    int64_t team_max_dim, rx_node* buf, size_t cap, size_t* count, int* changed);
+/* The boundaries the fusion cost rule cuts in a chain of kernels (boundary b is before member b), greedy from the left, in buf.
+   The members' sinks lie back to back in sinks, member i holding member_sinks[i] of them; names holds the members' names, one
+   per line. row is the target's FusionRow record (JSON); single is 1 for a single-precision real type; samples the lanes the
+   rule weighs a cut at. buf must hold nmembers - 1 entries (else RX_TRUNC with *count set and nothing made). */
+int rw_chain_cuts(rx_ctx* ctx, const rx_node* sinks, size_t nsinks, const size_t* member_sinks, size_t nmembers,
+                  const char* names, const char* row, int single, int64_t samples, size_t* buf, size_t cap, size_t* count);
+/* The cut of a kernel's sinks into stages (the team stages of linear algebra, block sums and ordered scatters included), a Stages
+   record: the whole kernel, its cut (stages, cells, keyed planes, correction planes), the refusal of an ordered accumulate the
+   log cannot hold, or a block payload whose stages are not planned. facts is a StageFacts record (JSON). The split makes nodes
+   in ctx on every call: on RX_TRUNC (*len set) a caller calls again with a larger buffer and reads the second call's answer. */
+int rw_stages(rx_ctx* ctx, const rx_node* sinks, size_t nsinks, const char* facts, char* buf, size_t cap, size_t* len);
 
 #ifdef __cplusplus
 }

@@ -11,6 +11,7 @@ fn rx_integer_fills_a_row_for_an_integer_dtype_and_leaves_any_other_alone() {
         (c"int32", [32, 1, 1]),
         (c"i64", [64, 1, 0]),
         (c"i32", [32, 1, 0]),
+        (c"uint64", [64, 0, 1]),
     ] {
         assert_eq!(unsafe { rx_integer(dtype.as_ptr(), &mut row) }, 0);
         assert_eq!(row, expected, "{dtype:?}");

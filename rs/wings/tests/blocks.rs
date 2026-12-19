@@ -1,9 +1,9 @@
 //! The block predicates of a keyed-sum payload: its factors, whether the ordered contract keeps it as one block, whether it can be
 //! one block by structure. Oracle: tests/data/blocks.json, recorded from the previous Python functions on the same payloads.
+use codec::json::{self, J};
 use raptor_ir::record::Ctx;
 use raptor_ir::value::Val;
 use raptor_wings::blocks::{block_shaped, factors, ordered_case};
-use rcore::json::{self, J};
 use std::collections::HashMap;
 
 /// The graph a spec describes; a leaf name is one node however often it appears.

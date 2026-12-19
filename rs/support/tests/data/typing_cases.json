@@ -90,7 +90,7 @@
 }
 ],
 "literal": "'i16'",
-"message": "cast: the target dtype must be one of ('int32', 'uint32', 'i32', 'f64'), got 'i16'"
+"message": "cast: the target dtype must be one of ('int32', 'uint32', 'uint64', 'i32', 'i64', 'f64'), got 'i16'"
 },
 {
 "kind": "cast",

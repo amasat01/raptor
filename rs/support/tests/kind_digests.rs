@@ -3,6 +3,7 @@
 //! stand alone (a leaf, a loop's index, a group's scratch, a parameter) are walked in their smallest host, so kinds that share a
 //! host share a digest. A kind without an entry fails, and so does an entry for a kind the core no longer declares, so a kind
 //! cannot arrive or leave unpinned.
+use codec::json;
 use raptor_ir::build::LoopParts;
 use raptor_ir::record::Ctx;
 use raptor_support::functions::{call, declare, param, Declaration};
@@ -10,7 +11,6 @@ use raptor_support::groups::{
     apply, barrier, commit, group, plane_in, plane_in_shaped, rank, read, reduce, scan, scratch,
     size, store, whole, Membership,
 };
-use rcore::json;
 
 /// The core's declaration of its kinds.
 const CORE: &str = include_str!("../../core/data/core.json");

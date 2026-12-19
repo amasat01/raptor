@@ -1,6 +1,8 @@
 //! The door's C functions only.
+use raptor_door::decl::*;
+use raptor_ir::consts::rx_const;
 use raptor_ir::record::Ctx;
-use raptor_support::safe::*;
+use raptor_support::texts::{rx_field, rx_field2, rx_ttype};
 use rcore::{walk, Rec};
 use std::ffi::{CStr, CString};
 
@@ -19,19 +21,21 @@ fn mk(
         tag.map(|t| CString::new(t).unwrap()),
     );
     let mut out = u32::MAX;
-    let st = rx_make(
-        c,
-        cls.as_ptr(),
-        dtype.as_ptr(),
-        shape.as_ptr(),
-        shape.len(),
-        tag.as_ref().map_or(std::ptr::null(), |t| t.as_ptr()),
-        ops.as_ptr(),
-        ops.len(),
-        fields.as_ptr() as *const _,
-        fields.len(),
-        &mut out,
-    );
+    let st = unsafe {
+        rx_make(
+            c.cast(),
+            cls.as_ptr(),
+            dtype.as_ptr(),
+            shape.as_ptr(),
+            shape.len(),
+            tag.as_ref().map_or(std::ptr::null(), |t| t.as_ptr()),
+            ops.as_ptr(),
+            ops.len(),
+            fields.as_ptr() as *const _,
+            fields.len(),
+            &mut out,
+        )
+    };
     (st, out)
 }
 fn ok(c: *mut Ctx, cls: &str, ops: &[u32], fields: &str) -> u32 {
@@ -40,7 +44,7 @@ fn ok(c: *mut Ctx, cls: &str, ops: &[u32], fields: &str) -> u32 {
     h
 }
 fn err(c: *mut Ctx) -> String {
-    unsafe { CStr::from_ptr(rx_last_error(c)) }
+    unsafe { CStr::from_ptr(rx_last_error(c.cast_const().cast())) }
         .to_str()
         .unwrap()
         .to_string()
@@ -72,12 +76,14 @@ fn expression(c: *mut Ctx) -> [u32; 6] {
 
 #[test]
 fn probe_expression_reads_back() {
-    let c = rx_ctx_new();
+    let c = unsafe { rx_ctx_new() }.cast::<Ctx>();
     let [a, b, s, k, e, y] = expression(c);
     let cls = ["Leaf", "Leaf", "Op", "Const", "Op", "Assign"];
     for (h, want) in [a, b, s, k, e, y].iter().zip(cls) {
         assert_eq!(
-            text(c, |c, buf, cap, len| rx_class(c, *h, buf, cap, len)),
+            text(c, |c, buf, cap, len| unsafe {
+                rx_class(c.cast(), *h, buf, cap, len)
+            }),
             want
         );
         assert_eq!(
@@ -88,7 +94,10 @@ fn probe_expression_reads_back() {
     let ops = |h: u32| {
         let mut v = [0u32; 4];
         let mut n = 0;
-        assert_eq!(rx_operands(c, h, v.as_mut_ptr(), 4, &mut n), RX_OK);
+        assert_eq!(
+            unsafe { rx_operands(c.cast(), h, v.as_mut_ptr(), 4, &mut n) },
+            RX_OK
+        );
         v[..n].to_vec()
     };
     assert_eq!(
@@ -97,7 +106,10 @@ fn probe_expression_reads_back() {
     );
     let mut n = 0;
     let mut small = [0u32; 1];
-    assert_eq!(rx_operands(c, s, small.as_mut_ptr(), 1, &mut n), RX_TRUNC);
+    assert_eq!(
+        unsafe { rx_operands(c.cast(), s, small.as_mut_ptr(), 1, &mut n) },
+        RX_TRUNC
+    );
     assert_eq!(n, 2);
     let field = |h: u32, f: &str| {
         let f = CString::new(f).unwrap();
@@ -131,20 +143,20 @@ fn probe_expression_reads_back() {
         ("'y'", "'mutable'", "'assign'")
     );
     assert_eq!(field(k, "kind"), "'constant'");
-    rx_ctx_free(c);
+    unsafe { rx_ctx_free(c.cast()) };
 }
 
 #[test]
 fn one_record_per_call() {
-    let c = rx_ctx_new();
+    let c = unsafe { rx_ctx_new() }.cast::<Ctx>();
     let f = "(('literal', 2.0),)";
     assert_ne!(ok(c, "Const", &[], f), ok(c, "Const", &[], f));
-    rx_ctx_free(c);
+    unsafe { rx_ctx_free(c.cast()) };
 }
 
 #[test]
 fn key_lines_equal_today() {
-    let c = rx_ctx_new();
+    let c = unsafe { rx_ctx_new() }.cast::<Ctx>();
     let hs = expression(c);
     let recs: Vec<Rec> = hs
         .iter()
@@ -158,12 +170,12 @@ fn key_lines_equal_today() {
     assert!(pre
         .replace("('mutable', 'y', ()))", "('mutable', 'y'))")
         .ends_with("5|('assign', 'f64', (), None, (4,), ('mutable', 'y'))\n"));
-    rx_ctx_free(c);
+    unsafe { rx_ctx_free(c.cast()) };
 }
 
 #[test]
 fn refusals_and_stubs() {
-    let c = rx_ctx_new();
+    let c = unsafe { rx_ctx_new() }.cast::<Ctx>();
     let x = ok(c, "Leaf", &[], &LEAF.replace("{}", "x"));
     let cases: [(&str, &str, &[u32], &str, i32); 8] = [
         ("Nope", "f64", &[], "()", RX_REFUSED),
@@ -188,38 +200,43 @@ fn refusals_and_stubs() {
         mk(c, "Const", "f64", &[-1], None, &[], "(('literal', 1),)").0,
         RX_BADARG
     );
-    assert_eq!(rx_class(c, 99, std::ptr::null_mut(), 0, &mut 0), RX_REFUSED);
     assert_eq!(
-        rx_declare_dialect(c, std::ptr::null(), 0, std::ptr::null()),
+        unsafe { rx_class(c.cast(), 99, std::ptr::null_mut(), 0, &mut 0) },
+        RX_REFUSED
+    );
+    assert_eq!(
+        unsafe { rx_declare_dialect(c.cast(), std::ptr::null(), 0, std::ptr::null()) },
         RX_BADARG
     );
     assert_eq!(rx_ctx_free_null(), ());
     assert_eq!(
-        rx_make(
-            std::ptr::null_mut(),
-            std::ptr::null(),
-            std::ptr::null(),
-            std::ptr::null(),
-            0,
-            std::ptr::null(),
-            std::ptr::null(),
-            0,
-            std::ptr::null(),
-            0,
-            std::ptr::null_mut()
-        ),
+        unsafe {
+            rx_make(
+                std::ptr::null_mut(),
+                std::ptr::null(),
+                std::ptr::null(),
+                std::ptr::null(),
+                0,
+                std::ptr::null(),
+                std::ptr::null(),
+                0,
+                std::ptr::null(),
+                0,
+                std::ptr::null_mut(),
+            )
+        },
         RX_BADARG
     );
-    rx_ctx_free(c);
+    unsafe { rx_ctx_free(c.cast()) };
 }
 fn rx_ctx_free_null() {
-    rx_ctx_free(std::ptr::null_mut())
+    unsafe { rx_ctx_free(std::ptr::null_mut()) }
 }
 
 /// (class, operand count, fields) of a minimal valid record of each core class.
 #[test]
 fn every_core_class() {
-    let c = rx_ctx_new();
+    let c = unsafe { rx_ctx_new() }.cast::<Ctx>();
     let (l, i) = (
         ok(c, "Leaf", &[], &LEAF.replace("{}", "p")),
         ok(c, "Const", &[], "(('literal', 0),)"),
@@ -342,23 +359,25 @@ fn every_core_class() {
     assert_eq!(made.len(), 25);
     for (cls, h) in &made {
         assert_eq!(
-            text(c, |c, buf, cap, len| rx_class(c, *h, buf, cap, len)),
+            text(c, |c, buf, cap, len| unsafe {
+                rx_class(c.cast(), *h, buf, cap, len)
+            }),
             *cls
         );
         assert!(unsafe { &*c }.rec_of(*h).is_ok(), "{cls}");
     }
-    rx_ctx_free(c);
+    unsafe { rx_ctx_free(c.cast()) };
 }
 
-const DEMO: &str = r#"{"name":"demo","dialect":"demo","kinds":[
+const DEMO: &str = r#"{"name":"demo","contract":2,"dialect":"demo","kinds":[
   {"name":"demo.twice","family":"expr","operands":{"min":1,"max":1},"result":["same_as",0],"fields":[{"name":"k","type":"int","default":2}]},
   {"name":"demo.loud","family":"sink","refines":"assign","operands":{"min":1,"max":1}}]}"#;
 
 #[test]
 fn dialect_declare_and_make() {
-    let c = rx_ctx_new();
-    let decl = |c: *mut Ctx, m: &str| {
-        rx_declare_dialect(c, m.as_ptr() as *const _, m.len(), c"()".as_ptr())
+    let c = unsafe { rx_ctx_new() }.cast::<Ctx>();
+    let decl = |c: *mut Ctx, m: &str| unsafe {
+        rx_declare_dialect(c.cast(), m.as_ptr() as *const _, m.len(), c"()".as_ptr())
     };
     assert_eq!(decl(c, DEMO), RX_OK, "{}", err(c));
     assert_eq!(
@@ -373,7 +392,9 @@ fn dialect_declare_and_make() {
     let x = ok(c, "Const", &[], "(('literal', 1.0),)");
     let t = ok(c, "DemoTwice", &[x], "()");
     assert_eq!(
-        text(c, |c, b, cap, l| rx_class(c, t, b, cap, l)),
+        text(c, |c, b, cap, l| unsafe {
+            rx_class(c.cast(), t, b, cap, l)
+        }),
         "DemoTwice"
     );
     let f = CString::new("k").unwrap();
@@ -405,25 +426,25 @@ fn dialect_declare_and_make() {
         RX_REFUSED
     );
     ok(c, "DemoLoud", &[x], "(('name', 'o'),)");
-    let c2 = rx_ctx_new();
+    let c2 = unsafe { rx_ctx_new() }.cast::<Ctx>();
     assert_eq!(
         mk(c2, "DemoTwice", "f64", &[], None, &[], "()").0,
         RX_REFUSED,
         "dialect classes are per context"
     );
-    rx_ctx_free(c2);
-    rx_ctx_free(c);
+    unsafe { rx_ctx_free(c2.cast()) };
+    unsafe { rx_ctx_free(c.cast()) };
 }
 
 #[test]
 fn dialect_feathers_and_spelling() {
-    let c = rx_ctx_new();
-    let decl = |c: *mut Ctx, m: &str| {
-        rx_declare_dialect(c, m.as_ptr() as *const _, m.len(), c"()".as_ptr())
+    let c = unsafe { rx_ctx_new() }.cast::<Ctx>();
+    let decl = |c: *mut Ctx, m: &str| unsafe {
+        rx_declare_dialect(c.cast(), m.as_ptr() as *const _, m.len(), c"()".as_ptr())
     };
     let row = |extra: &str| {
         format!(
-            r#"{{"name":"demo","kinds":[{{"name":"demo.k","family":"expr","operands":{{"min":1,"max":1}},"result":["same_as",0]{extra}}}]}}"#
+            r#"{{"name":"demo","contract":2,"kinds":[{{"name":"demo.k","family":"expr","operands":{{"min":1,"max":1}},"result":["same_as",0]{extra}}}]}}"#
         )
     };
     assert_eq!(decl(c, &row(r#","feathers":["nope"]"#)), RX_REFUSED);
@@ -448,7 +469,7 @@ fn dialect_feathers_and_spelling() {
         "{}",
         err(c)
     );
-    let c2 = rx_ctx_new();
+    let c2 = unsafe { rx_ctx_new() }.cast::<Ctx>();
     assert_eq!(
         decl(
             c2,
@@ -471,13 +492,13 @@ fn dialect_feathers_and_spelling() {
         )),
         "('reads_by_element',)"
     );
-    rx_ctx_free(c2);
-    rx_ctx_free(c);
+    unsafe { rx_ctx_free(c2.cast()) };
+    unsafe { rx_ctx_free(c.cast()) };
 }
 
 #[test]
 fn a_select_is_built_from_a_condition_and_two_arms_and_takes_their_type() {
-    let c = rx_ctx_new();
+    let c = unsafe { rx_ctx_new() }.cast::<Ctx>();
     let (_, cond) = mk(c, "Const", "bool", &[], None, &[], "(('literal', True),)");
     let a = ok(c, "Const", &[], "(('literal', 1.0),)");
     let b = ok(c, "Const", &[], "(('literal', 2.0),)");
@@ -494,12 +515,12 @@ fn a_select_is_built_from_a_condition_and_two_arms_and_takes_their_type() {
         err(c),
         "select: type f32 [] is not what its result rule derives, the type of operand 1"
     );
-    rx_ctx_free(c);
+    unsafe { rx_ctx_free(c.cast()) };
 }
 
 #[test]
 fn rule_before_constructor_and_evaluator_failures() {
-    let c = rx_ctx_new();
+    let c = unsafe { rx_ctx_new() }.cast::<Ctx>();
     let x = ok(c, "Const", &[], "(('literal', 1.0),)");
     // the operand-count and result-type rule of the kind come first, whatever the constructor would say
     assert_eq!(
@@ -522,7 +543,7 @@ fn rule_before_constructor_and_evaluator_failures() {
         2
     );
     // a constructor that cannot read the state is not a refusal text of its own
-    let c3 = rx_ctx_new();
+    let c3 = unsafe { rx_ctx_new() }.cast::<Ctx>();
     let l = ok(c3, "Leaf", &[], &LEAF.replace("{}", "p"));
     let i = ok(c3, "Const", &[], "(('literal', 0),)");
     ok(
@@ -560,11 +581,11 @@ fn rule_before_constructor_and_evaluator_failures() {
         "{}",
         err(c3)
     );
-    rx_ctx_free(c3);
+    unsafe { rx_ctx_free(c3.cast()) };
     // a dialect node meets the same base refusals: the typed door refuses a bad dtype or extent before any program runs
     let m = DEMO;
     assert_eq!(
-        rx_declare_dialect(c, m.as_ptr() as *const _, m.len(), c"()".as_ptr()),
+        unsafe { rx_declare_dialect(c.cast(), m.as_ptr() as *const _, m.len(), c"()".as_ptr()) },
         RX_OK
     );
     for cls in ["Const", "DemoTwice"] {
@@ -576,26 +597,28 @@ fn rule_before_constructor_and_evaluator_failures() {
         assert_eq!(mk(c, cls, "f77", &[], None, ops, f).0, RX_BADARG, "{cls}");
         assert_eq!(mk(c, cls, "f64", &[-2], None, ops, f).0, RX_BADARG, "{cls}");
     }
-    rx_ctx_free(c);
+    unsafe { rx_ctx_free(c.cast()) };
 }
 
 #[test]
 fn parameter_form_and_typed_op() {
-    let c = rx_ctx_new();
+    let c = unsafe { rx_ctx_new() }.cast::<Ctx>();
     let tt = "TensorType(shape=(), dtype='f64', tag=None)";
     let new = |c: *mut Ctx, cls: &str, p: &str, refs: &[u32]| {
         let cls = CString::new(cls).unwrap();
         let mut out = u32::MAX;
         (
-            rx_new(
-                c,
-                cls.as_ptr(),
-                p.as_ptr() as *const _,
-                p.len(),
-                refs.as_ptr(),
-                refs.len(),
-                &mut out,
-            ),
+            unsafe {
+                rx_new(
+                    c.cast(),
+                    cls.as_ptr(),
+                    p.as_ptr() as *const _,
+                    p.len(),
+                    refs.as_ptr(),
+                    refs.len(),
+                    &mut out,
+                )
+            },
             out,
         )
     };
@@ -659,30 +682,34 @@ fn parameter_form_and_typed_op() {
     let mut out = 0u32;
     let lit = "";
     assert_eq!(
-        rx_make_op(
-            c,
-            c"mul".as_ptr(),
-            [a, k].as_ptr(),
-            2,
-            lit.as_ptr() as *const _,
-            0,
-            &mut out
-        ),
+        unsafe {
+            rx_make_op(
+                c.cast(),
+                c"mul".as_ptr(),
+                [a, k].as_ptr(),
+                2,
+                lit.as_ptr() as *const _,
+                0,
+                &mut out,
+            )
+        },
         RX_OK,
         "{}",
         err(c)
     );
     assert_eq!(text(c, |c, b, cap, l| rx_ttype(c, out, b, cap, l)), tt);
     assert_eq!(
-        rx_make_op(
-            c,
-            c"bogus".as_ptr(),
-            [a].as_ptr(),
-            1,
-            lit.as_ptr() as *const _,
-            0,
-            &mut out
-        ),
+        unsafe {
+            rx_make_op(
+                c.cast(),
+                c"bogus".as_ptr(),
+                [a].as_ptr(),
+                1,
+                lit.as_ptr() as *const _,
+                0,
+                &mut out,
+            )
+        },
         RX_REFUSED
     );
     assert!(err(c).starts_with("unknown op kind 'bogus'"));
@@ -690,14 +717,16 @@ fn parameter_form_and_typed_op() {
     // the same op built without a literal, and one that carries the literal of another node
     let mut plain = 0u32;
     assert_eq!(
-        rx_make_op_like(
-            c,
-            c"mul".as_ptr(),
-            [a, k].as_ptr(),
-            2,
-            std::ptr::null(),
-            &mut plain
-        ),
+        unsafe {
+            rx_make_op_like(
+                c.cast(),
+                c"mul".as_ptr(),
+                [a, k].as_ptr(),
+                2,
+                std::ptr::null(),
+                &mut plain,
+            )
+        },
         RX_OK,
         "{}",
         err(c)
@@ -706,7 +735,16 @@ fn parameter_form_and_typed_op() {
     let like = ok(c, "Op", &[a, k], "(('kind', 'mul'), ('literal', (1, 2)))");
     let mut carried = 0u32;
     assert_eq!(
-        rx_make_op_like(c, c"mul".as_ptr(), [a, k].as_ptr(), 2, &like, &mut carried),
+        unsafe {
+            rx_make_op_like(
+                c.cast(),
+                c"mul".as_ptr(),
+                [a, k].as_ptr(),
+                2,
+                &like,
+                &mut carried,
+            )
+        },
         RX_OK,
         "{}",
         err(c)
@@ -723,17 +761,19 @@ fn parameter_form_and_typed_op() {
         "(1, 2)"
     );
     assert_eq!(
-        rx_make_op_like(
-            c,
-            c"bogus".as_ptr(),
-            [a].as_ptr(),
-            1,
-            std::ptr::null(),
-            &mut plain
-        ),
+        unsafe {
+            rx_make_op_like(
+                c.cast(),
+                c"bogus".as_ptr(),
+                [a].as_ptr(),
+                1,
+                std::ptr::null(),
+                &mut plain,
+            )
+        },
         RX_REFUSED
     );
-    rx_ctx_free(c);
+    unsafe { rx_ctx_free(c.cast()) };
 }
 
 /// Sets `code` as the code of the context's last refusal and reads it back.
@@ -747,7 +787,7 @@ fn code_of(c: *mut Ctx, code: &str) -> String {
 
 #[test]
 fn positions_bodies_field2_and_set_error() {
-    let c = rx_ctx_new();
+    let c = unsafe { rx_ctx_new() }.cast::<Ctx>();
     let leaf = |n: &str| LEAF.replace("{}", n);
     let a = ok(c, "Leaf", &[], &leaf("a"));
     // two equal but separate constants: one representative in the canonical order, both answer its position
@@ -759,22 +799,24 @@ fn positions_bodies_field2_and_set_error() {
     let stray = ok(c, "Const", &[], "(('literal', 9.0),)");
     let mut w = 0;
     assert_eq!(
-        rx_canonical(
-            c,
-            &y,
-            1,
-            std::ptr::null(),
-            std::ptr::null(),
-            std::ptr::null(),
-            &mut w
-        ),
+        unsafe {
+            rx_canonical(
+                c.cast(),
+                &y,
+                1,
+                std::ptr::null(),
+                std::ptr::null(),
+                std::ptr::null(),
+                &mut w,
+            )
+        },
         RX_OK,
         "{}",
         err(c)
     );
     let pos = |h: u32| {
         let mut p = 99u32;
-        (rx_walk_position(c, w, h, &mut p), p)
+        (unsafe { rx_walk_position(c.cast(), w, h, &mut p) }, p)
     };
     let (p1, p2) = (pos(k1), pos(k2));
     assert_eq!((p1.0, p2.0, p1.1), (RX_OK, RX_OK, p2.1));
@@ -786,7 +828,10 @@ fn positions_bodies_field2_and_set_error() {
         err(c)
     );
     assert_eq!(pos(999).0, RX_REFUSED);
-    assert_eq!(rx_walk_position(c, 7, a, &mut 0), RX_REFUSED);
+    assert_eq!(
+        unsafe { rx_walk_position(c.cast(), 7, a, &mut 0) },
+        RX_REFUSED
+    );
     // loop bodies
     let (i, ix) = (
         ok(c, "Const", &[], "(('literal', 0),)"),
@@ -808,16 +853,20 @@ fn positions_bodies_field2_and_set_error() {
     let lf = format!("(('index', #{ix}), ('carries', (#{cr},)), ('nexts', (#{inner},)), ('start', 0), ('stop', 2), ('step', 1), ('trip', 2), ('carry_count', 1), ('body_sinks', (#{bs},)), \
                       ('_body_key', None), ('exit_cond', None), ('exit_values', ()), ('count', None), ('count_tail', False), ('dynamic', None), ('_free_end', 1))");
     let lp = ok(c, "Loop", &[i], &lf);
-    let list = |f: fn(*mut Ctx, u32, *mut u32, usize, *mut usize) -> i32, h: u32| {
+    let list = |f: unsafe extern "C" fn(*mut rx_ctx, u32, *mut u32, usize, *mut usize) -> i32,
+                h: u32| {
         let (mut v, mut n) = ([0u32; 8], 0usize);
-        (f(c, h, v.as_mut_ptr(), 8, &mut n), v[..n].to_vec())
+        (
+            unsafe { f(c.cast(), h, v.as_mut_ptr(), 8, &mut n) },
+            v[..n].to_vec(),
+        )
     };
     assert_eq!(list(rx_body_nodes, lp), (RX_OK, vec![inner]));
     assert_eq!(list(rx_body_roots, lp), (RX_OK, vec![inner, inner]));
     let mut small = [0u32; 1];
     let mut n = 0usize;
     assert_eq!(
-        rx_body_roots(c, lp, small.as_mut_ptr(), 1, &mut n),
+        unsafe { rx_body_roots(c.cast(), lp, small.as_mut_ptr(), 1, &mut n) },
         RX_TRUNC
     );
     assert_eq!(n, 2);
@@ -898,13 +947,16 @@ fn positions_bodies_field2_and_set_error() {
     );
     // a backend reports its own refusal through the context
     assert_eq!(
-        rx_set_error(c, c"writer: no such target".as_ptr(), 22),
+        unsafe { rx_set_error(c.cast(), c"writer: no such target".as_ptr(), 22) },
         RX_OK
     );
     assert_eq!(err(c), "writer: no such target");
     // a code set for the refusal reads back, and the next refusal text clears it
     assert_eq!(code_of(c, "bad_request"), "bad_request");
-    assert_eq!(rx_set_error(c, c"writer: other".as_ptr(), 13), RX_OK);
+    assert_eq!(
+        unsafe { rx_set_error(c.cast(), c"writer: other".as_ptr(), 13) },
+        RX_OK
+    );
     assert_eq!(
         unsafe { CStr::from_ptr(raptor_ir::door::rx_last_code(c)) },
         c""
@@ -913,16 +965,16 @@ fn positions_bodies_field2_and_set_error() {
         unsafe { raptor_ir::door::rx_set_code(std::ptr::null_mut(), c"x".as_ptr(), 1) },
         RX_BADARG
     );
-    rx_ctx_free(c);
+    unsafe { rx_ctx_free(c.cast()) };
 }
 
 #[test]
 fn constants_by_name() {
-    let c = rx_ctx_new();
+    let c = unsafe { rx_ctx_new() }.cast::<Ctx>();
     let get = |n: &str| {
         let n = CString::new(n).unwrap();
         let (mut v, mut len) = ([0 as std::ffi::c_char; 4096], 0usize);
-        let st = rx_const(c, n.as_ptr(), v.as_mut_ptr(), 4096, &mut len);
+        let st = unsafe { rx_const(c, n.as_ptr(), v.as_mut_ptr(), 4096, &mut len) };
         (
             st,
             unsafe { CStr::from_ptr(v.as_ptr()) }
@@ -934,7 +986,7 @@ fn constants_by_name() {
     // every table the writers carry a copy of today
     assert_eq!(
         get("INT_PLANE_DTYPES"),
-        (RX_OK, r#"["int32","uint32"]"#.to_string())
+        (RX_OK, r#"["int32","uint32","uint64"]"#.to_string())
     );
     assert_eq!(get("PARAM_CELL"), (RX_OK, r#""param_cell""#.to_string()));
     assert_eq!(get("ir.BODY_KEY_HEX").0, RX_OK);
@@ -961,20 +1013,20 @@ fn constants_by_name() {
         "NAMESPACE_SEP",
     ] {
         let (st, t) = get(n);
-        assert!(st == RX_OK && rcore::json::parse(&t).is_ok(), "{n}");
+        assert!(st == RX_OK && codec::json::parse(&t).is_ok(), "{n}");
     }
     assert!(get("AT_ROLES").1.contains("lookup"));
     assert_eq!(get("NOPE").0, RX_REFUSED);
     assert_eq!(err(c), "raptor owns no constant named \"NOPE\"");
     let mut len = 0;
     assert_eq!(
-        rx_const(c, c"CONTRACTS".as_ptr(), std::ptr::null_mut(), 0, &mut len),
+        unsafe { rx_const(c, c"CONTRACTS".as_ptr(), std::ptr::null_mut(), 0, &mut len) },
         RX_TRUNC
     );
     assert_eq!(len, get("CONTRACTS").1.len());
     println!("names answered: {}", raptor_ir::consts::count());
     constant_names(c);
-    rx_ctx_free(c);
+    unsafe { rx_ctx_free(c.cast()) };
 }
 
 /// A list constant answers its texts one by one, a string constant its one text; an unknown name is
@@ -983,19 +1035,30 @@ fn constant_names(c: *mut Ctx) {
     let names = |n: &str| {
         let n = CString::new(n).unwrap();
         let (mut len, mut count) = (0usize, 0usize);
-        let st = rx_const_names(c, n.as_ptr(), std::ptr::null_mut(), 0, &mut len, &mut count);
+        let st = unsafe {
+            rx_const_names(
+                c.cast(),
+                n.as_ptr(),
+                std::ptr::null_mut(),
+                0,
+                &mut len,
+                &mut count,
+            )
+        };
         if st != RX_TRUNC && st != RX_OK {
             return (st, vec![]);
         }
         let mut buf = vec![0 as std::ffi::c_char; len + 1];
-        let st = rx_const_names(
-            c,
-            n.as_ptr(),
-            buf.as_mut_ptr(),
-            len + 1,
-            &mut len,
-            &mut count,
-        );
+        let st = unsafe {
+            rx_const_names(
+                c.cast(),
+                n.as_ptr(),
+                buf.as_mut_ptr(),
+                len + 1,
+                &mut len,
+                &mut count,
+            )
+        };
         let bytes: Vec<u8> = buf[..len].iter().map(|&b| b as u8).collect();
         let joined = String::from_utf8(bytes).unwrap();
         let items: Vec<String> = joined.split_terminator('\0').map(String::from).collect();
@@ -1004,7 +1067,14 @@ fn constant_names(c: *mut Ctx) {
     };
     assert_eq!(
         names("INT_PLANE_DTYPES"),
-        (RX_OK, vec!["int32".to_string(), "uint32".to_string()])
+        (
+            RX_OK,
+            vec![
+                "int32".to_string(),
+                "uint32".to_string(),
+                "uint64".to_string()
+            ]
+        )
     );
     assert_eq!(names("PARAM_CELL"), (RX_OK, vec!["param_cell".to_string()]));
     assert_eq!(names("NOPE").0, RX_REFUSED);
@@ -1015,7 +1085,7 @@ fn constant_names(c: *mut Ctx) {
 /// after the initial values.
 #[test]
 fn the_loop_constructor_computes_its_boundary() {
-    let c = rx_ctx_new();
+    let c = unsafe { rx_ctx_new() }.cast::<Ctx>();
     let index_fields = "(('depth', 0), ('name', 'k'), ('bounds', None))";
     let index = mk(c, "LoopIndex", "i32", &[], None, &[], index_fields).1;
     let carry = ok(
@@ -1034,61 +1104,65 @@ fn the_loop_constructor_computes_its_boundary() {
     );
     let mut lp = 0u32;
     let none = std::ptr::null();
-    let st = rx_new_loop(
-        c,
-        index,
-        &carry,
-        1,
-        &init,
-        &next,
-        0,
-        3,
-        1,
-        none,
-        0,
-        none,
-        none,
-        0,
-        none,
-        0,
-        none as *const _,
-        &mut lp,
-    );
+    let st = unsafe {
+        rx_new_loop(
+            c.cast(),
+            index,
+            &carry,
+            1,
+            &init,
+            &next,
+            0,
+            3,
+            1,
+            none,
+            0,
+            none,
+            none,
+            0,
+            none,
+            0,
+            none as *const _,
+            &mut lp,
+        )
+    };
     assert_eq!(st, RX_OK, "{}", err(c));
     let mut ops = [0u32; 4];
     let mut n = 0usize;
     assert_eq!(
-        rx_operands(c, lp, ops.as_mut_ptr(), ops.len(), &mut n),
+        unsafe { rx_operands(c.cast(), lp, ops.as_mut_ptr(), ops.len(), &mut n) },
         RX_OK
     );
     assert_eq!(&ops[..n], &[init, read]);
-    rx_ctx_free(c);
+    unsafe { rx_ctx_free(c.cast()) };
 }
 
 /// A declared sink states its own role: each role the manifest lists is accepted, the role of the
 /// core kind it refines is only the default, and any other role is refused.
 #[test]
 fn a_declared_sink_takes_any_listed_role() {
-    let c = rx_ctx_new();
-    let manifest = r#"{"name":"demo","kinds":[{"name":"demo.ordered","family":"sink",
+    let c = unsafe { rx_ctx_new() }.cast::<Ctx>();
+    let manifest = r#"{"name":"demo","contract":2,"kinds":[{"name":"demo.ordered","family":"sink",
         "refines":"update","operands":{"min":3,"max":3},"result":["same_as",0],
         "fields":[{"name":"kept","type":"tuple"}],"identity":["role","name","kept"]}]}"#;
-    let declared = rx_declare_dialect(
-        c,
-        manifest.as_ptr() as *const _,
-        manifest.len(),
-        c"()".as_ptr(),
-    );
+    let declared = unsafe {
+        rx_declare_dialect(
+            c.cast(),
+            manifest.as_ptr() as *const _,
+            manifest.len(),
+            c"()".as_ptr(),
+        )
+    };
     assert_eq!(declared, RX_OK);
     let x = ok(c, "Const", &[], "(('literal', 1.0),)");
     let roles = |c: *mut Ctx| -> Vec<String> {
         let mut len = 0usize;
         let null = std::ptr::null_mut();
         assert_eq!(
-            rx_const(c, c"SINK_ROLES".as_ptr(), null, 0, &mut len),
+            unsafe { rx_const(c, c"SINK_ROLES".as_ptr(), null, 0, &mut len) },
             RX_TRUNC
         );
-        let listed = text(c, |c, b, cap, l| {
+        let listed = text(c, |c, b, cap, l| unsafe {
             rx_const(c, c"SINK_ROLES".as_ptr(), b, cap, l)
         });
         let items = listed.trim_matches(['[', ']']).split(',');
@@ -1138,26 +1212,50 @@ fn a_declared_sink_takes_any_listed_role() {
     )
     .1;
     let dump = |c: *mut Ctx, roots: &[u32]| {
-        text(c, |c, b, cap, l| {
-            raptor_support::safe::rx_dump(c, roots.as_ptr(), roots.len(), b, cap, l)
+        text(c, |c, b, cap, l| unsafe {
+            raptor_door::decl::rx_dump(c.cast(), roots.as_ptr(), roots.len(), b, cap, l)
         })
     };
     let written = dump(c, &[kept]);
-    let d = rx_ctx_new();
-    let declared = rx_declare_dialect(
-        d,
-        manifest.as_ptr() as *const _,
-        manifest.len(),
-        c"()".as_ptr(),
-    );
+    let d = unsafe { rx_ctx_new() }.cast::<Ctx>();
+    let declared = unsafe {
+        rx_declare_dialect(
+            d.cast(),
+            manifest.as_ptr() as *const _,
+            manifest.len(),
+            c"()".as_ptr(),
+        )
+    };
     assert_eq!(declared, RX_OK);
     let (mut roots, mut n) = ([0u32; 4], 0usize);
     let (text_ptr, len) = (written.as_ptr() as *const _, written.len());
     assert_eq!(
-        raptor_support::safe::rx_load(d, text_ptr, len, roots.as_mut_ptr(), 4, &mut n),
+        unsafe {
+            raptor_door::decl::rx_load(d.cast(), text_ptr, len, roots.as_mut_ptr(), 4, &mut n)
+        },
         RX_OK
     );
     assert_eq!(dump(d, &roots[..n]), written);
-    rx_ctx_free(d);
-    rx_ctx_free(c);
+    unsafe { rx_ctx_free(d.cast()) };
+    unsafe { rx_ctx_free(c.cast()) };
+}
+
+/// Oracle: the header's own words: "The dtype codes are the positions in the core's dtype list".
+#[test]
+fn every_dtype_code_of_the_header_is_its_position_in_the_dtype_list() {
+    let codes = [
+        ("f64", RX_F64),
+        ("f32", RX_F32),
+        ("i32", RX_I32),
+        ("i64", RX_I64),
+        ("bool", RX_BOOL),
+        ("int32", RX_INT32),
+        ("uint32", RX_UINT32),
+        ("uint64", RX_UINT64),
+    ];
+    let listed: Vec<&str> = codes.iter().map(|(name, _)| *name).collect();
+    assert_eq!(listed, rcore::facts::DTYPES);
+    for (position, (name, code)) in codes.iter().enumerate() {
+        assert_eq!(*code as usize, position, "{name}");
+    }
 }

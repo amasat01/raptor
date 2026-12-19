@@ -15,7 +15,7 @@ int rx_class(rx_ctx* ctx, rx_node node, char* buf, size_t cap, size_t* len);
     over RX_MAX_RANK or a tag of
    RX_TAG_CAP bytes or more. The dtype codes are the positions in the core's dtype list. */
 enum { RX_MAX_RANK = 8, RX_TAG_CAP = 64 };
-enum { RX_F64 = 0, RX_F32 = 1, RX_I32 = 2, RX_I64 = 3, RX_BOOL = 4, RX_INT32 = 5, RX_UINT32 = 6 };
+enum { RX_F64 = 0, RX_F32 = 1, RX_I32 = 2, RX_I64 = 3, RX_BOOL = 4, RX_INT32 = 5, RX_UINT32 = 6, RX_UINT64 = 7 };
 typedef struct {
   uint32_t rank;
   int64_t dims[RX_MAX_RANK];

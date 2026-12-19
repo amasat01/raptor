@@ -1,10 +1,10 @@
 //! Refusal parity with the declared checks, through the door's C functions. The cases come from tests/data/refusals.json: for each, the
 //! pool of valid nodes, the bad node, and the message today's constructor gives.
 mod common;
+use codec::json::{self, J};
 use common::*;
+use raptor_door::decl::*;
 use raptor_ir::record::Ctx;
-use raptor_support::safe::*;
-use rcore::json::{self, J};
 use rcore::keytext::py_str;
 use std::ffi::CString;
 
@@ -51,19 +51,21 @@ fn make(c: *mut Ctx, s: &J, names: &[String]) -> (i32, u32) {
         .collect();
     let fields = subst(g("fields").str().unwrap(), names);
     let mut out = u32::MAX;
-    let st = rx_make(
-        c,
-        cls.as_ptr(),
-        dtype.as_ref().map_or(std::ptr::null(), |d| d.as_ptr()),
-        shape.as_ptr(),
-        shape.len(),
-        tag.as_ref().map_or(std::ptr::null(), |t| t.as_ptr()),
-        ops.as_ptr(),
-        ops.len(),
-        fields.as_ptr() as *const _,
-        fields.len(),
-        &mut out,
-    );
+    let st = unsafe {
+        rx_make(
+            c.cast(),
+            cls.as_ptr(),
+            dtype.as_ref().map_or(std::ptr::null(), |d| d.as_ptr()),
+            shape.as_ptr(),
+            shape.len(),
+            tag.as_ref().map_or(std::ptr::null(), |t| t.as_ptr()),
+            ops.as_ptr(),
+            ops.len(),
+            fields.as_ptr() as *const _,
+            fields.len(),
+            &mut out,
+        )
+    };
     (st, out)
 }
 
@@ -114,7 +116,7 @@ fn declared_checks_have_parity() {
             case.get("expect").unwrap().str().unwrap(),
             case.get("raw").unwrap().str().unwrap(),
         );
-        let c = rx_ctx_new();
+        let c = unsafe { rx_ctx_new() }.cast::<Ctx>();
         for (i, p) in pool.iter().enumerate() {
             assert_eq!(
                 make(c, p, &names),
@@ -167,7 +169,7 @@ fn declared_checks_have_parity() {
             ("ttype", _) => t += 1,
             _ => panic!("{tag}"),
         }
-        rx_ctx_free(c);
+        unsafe { rx_ctx_free(c.cast()) };
     }
     println!("text-equal {a} / 57\ndifferent by design {b}\nunreachable behind the door {cc}\nquantity {q}, type {t}");
     assert_eq!(a + b + cc, 57);
@@ -243,7 +245,7 @@ fn corpus_positive() {
         let Some(nodes) = w.get("inputs").and_then(|i| i.get("nodes")) else {
             continue;
         };
-        let c = rx_ctx_new();
+        let c = unsafe { rx_ctx_new() }.cast::<Ctx>();
         let mut h: Vec<u32> = vec![];
         for n in nodes.arr() {
             let (cls, v) = (n.get("c").unwrap().str().unwrap(), n.get("v").unwrap());
@@ -296,19 +298,21 @@ fn corpus_positive() {
                 .and_then(J::str)
                 .map(|t| CString::new(t).unwrap());
             let mut out = 0;
-            let st = rx_make(
-                c,
-                cl.as_ptr(),
-                dt.as_ptr(),
-                shape.as_ptr(),
-                shape.len(),
-                tag.as_ref().map_or(std::ptr::null(), |t| t.as_ptr()),
-                ops.as_ptr(),
-                ops.len(),
-                fields.as_ptr() as *const _,
-                fields.len(),
-                &mut out,
-            );
+            let st = unsafe {
+                rx_make(
+                    c.cast(),
+                    cl.as_ptr(),
+                    dt.as_ptr(),
+                    shape.as_ptr(),
+                    shape.len(),
+                    tag.as_ref().map_or(std::ptr::null(), |t| t.as_ptr()),
+                    ops.as_ptr(),
+                    ops.len(),
+                    fields.as_ptr() as *const _,
+                    fields.len(),
+                    &mut out,
+                )
+            };
             checked += 1;
             *classes.entry(cls.to_string()).or_default() += 1;
             if st != RX_OK {
@@ -317,7 +321,7 @@ fn corpus_positive() {
             }
             h.push(out);
         }
-        rx_ctx_free(c);
+        unsafe { rx_ctx_free(c.cast()) };
     }
     println!("nodes checked {checked}, refused {refused}, skipped (dialect) {skipped}");
     println!("by class: {classes:?}");
@@ -328,7 +332,7 @@ fn corpus_positive() {
 /// The state a program produces must equal the record's: a derived slot that is wrong is refused.
 #[test]
 fn derived_slot_must_match() {
-    let c = rx_ctx_new();
+    let c = unsafe { rx_ctx_new() }.cast::<Ctx>();
     let x = leaf(c, "x");
     let f = |kind: &str| {
         format!("(('kind', '{kind}'), ('role', 'mutable'), ('name', 'a'), ('axes', ()))")
@@ -342,23 +346,25 @@ fn derived_slot_must_match() {
     );
     let mut out = 0;
     assert_eq!(
-        rx_make(
-            c,
-            cls.as_ptr(),
-            dt.as_ptr(),
-            std::ptr::null(),
-            0,
-            std::ptr::null(),
-            op.as_ptr(),
-            1,
-            fl.as_ptr() as *const _,
-            fl.len(),
-            &mut out
-        ),
+        unsafe {
+            rx_make(
+                c.cast(),
+                cls.as_ptr(),
+                dt.as_ptr(),
+                std::ptr::null(),
+                0,
+                std::ptr::null(),
+                op.as_ptr(),
+                1,
+                fl.as_ptr() as *const _,
+                fl.len(),
+                &mut out,
+            )
+        },
         RX_REFUSED
     );
     assert_eq!(err(c), "Assign: field \"kind\" is fixed to 'assign'");
-    rx_ctx_free(c);
+    unsafe { rx_ctx_free(c.cast()) };
 }
 
 /// Every refusal of the op typing rules: the message of the typed constructor equals what the frozen constructor gave (tests/data/typing_cases.json).
@@ -378,7 +384,7 @@ fn typing_refusals_have_parity() {
             continue;
         };
         n += 1;
-        let c = rx_ctx_new();
+        let c = unsafe { rx_ctx_new() }.cast::<Ctx>();
         let mut ops: Vec<u32> = vec![];
         for o in case.get("operands").unwrap().arr() {
             let dt = CString::new(o.get("dtype").unwrap().str().unwrap()).unwrap();
@@ -399,19 +405,21 @@ fn typing_refusals_have_parity() {
                 _ => "(('literal', 0),)",
             };
             let (cls, mut out) = (CString::new("Const").unwrap(), 0u32);
-            let st = rx_make(
-                c,
-                cls.as_ptr(),
-                dt.as_ptr(),
-                shape.as_ptr(),
-                shape.len(),
-                tag.as_ref().map_or(std::ptr::null(), |t| t.as_ptr()),
-                std::ptr::null(),
-                0,
-                lit.as_ptr() as *const _,
-                lit.len(),
-                &mut out,
-            );
+            let st = unsafe {
+                rx_make(
+                    c.cast(),
+                    cls.as_ptr(),
+                    dt.as_ptr(),
+                    shape.as_ptr(),
+                    shape.len(),
+                    tag.as_ref().map_or(std::ptr::null(), |t| t.as_ptr()),
+                    std::ptr::null(),
+                    0,
+                    lit.as_ptr() as *const _,
+                    lit.len(),
+                    &mut out,
+                )
+            };
             assert_eq!(st, RX_OK, "{}", err(c));
             ops.push(out);
         }
@@ -421,15 +429,17 @@ fn typing_refusals_have_parity() {
         );
         let lit = if lit == "None" { "" } else { lit };
         let mut out = 0u32;
-        let st = rx_make_op(
-            c,
-            kind.as_ptr(),
-            ops.as_ptr(),
-            ops.len(),
-            lit.as_ptr() as *const _,
-            lit.len(),
-            &mut out,
-        );
+        let st = unsafe {
+            rx_make_op(
+                c.cast(),
+                kind.as_ptr(),
+                ops.as_ptr(),
+                ops.len(),
+                lit.as_ptr() as *const _,
+                lit.len(),
+                &mut out,
+            )
+        };
         assert_eq!(
             st,
             RX_REFUSED,
@@ -440,7 +450,7 @@ fn typing_refusals_have_parity() {
         assert_eq!(err(c), want, "{}", kind.to_str().unwrap());
         assert_eq!(count(c), ops.len(), "a refusal appends nothing");
         equal += 1;
-        rx_ctx_free(c);
+        unsafe { rx_ctx_free(c.cast()) };
     }
     println!("typing refusals text-equal {equal} / {n}");
     assert!(n >= 80 && equal == n);

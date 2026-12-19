@@ -1,695 +1,13 @@
-//! The declared constructor checks over records. The programs of the manifest are compiled once per context; a node's state is mapped
-//! back to constructor parameters, the program runs forward over them, and the state it produces must equal the record's state.
+//! The declared constructor checks over records. The programs of the manifest are compiled into the library (rcore::checks); a
+//! node's state is mapped back to constructor parameters, the program runs forward over them, and the state it produces must equal
+//! the record's state.
 use crate::record::{Ctx, Node};
 use crate::value::{text_val, ttype_val, Val};
-use rcore::json::{self, J};
+use rcore::checks::{ctor_of, Cmp, Expr, Piece, Prog, Step, CHECKS, NODE_BASE};
 use rcore::keytext::py_str;
-use std::collections::HashMap;
 
-/// A comparison operator of the check language.
-#[derive(Clone, Copy, PartialEq)]
-enum Cmp {
-    /// Equal.
-    Eq,
-    /// Not equal.
-    Ne,
-    /// Less than.
-    Lt,
-    /// Greater than.
-    Gt,
-    /// Membership.
-    In,
-    /// Non-membership.
-    NotIn,
-    /// Identity (both None, or equal and not None).
-    Is,
-    /// Negated identity.
-    IsNot,
-}
-/// An expression of the check language.
-enum E {
-    /// A program variable, by slot.
-    Var(usize),
-    /// A manifest constant, by position.
-    Const(usize),
-    /// A class, by name.
-    Class(String),
-    /// An integer literal.
-    Int(i128),
-    /// A text literal.
-    Str(String),
-    /// The value None.
-    Nil,
-    /// The flag true.
-    True,
-    /// The flag false.
-    False,
-    /// A tuple of expressions.
-    Tuple(Vec<E>),
-    /// An attribute of a value.
-    Attr(Box<E>, String),
-    /// An element of a sequence.
-    Index(Box<E>, Box<E>),
-    /// Negation.
-    Not(Box<E>),
-    /// Conjunction.
-    And(Box<E>, Box<E>),
-    /// Disjunction.
-    Or(Box<E>, Box<E>),
-    /// A comparison.
-    Cmp(Box<E>, Cmp, Box<E>),
-    /// A call of a built-in function.
-    Call(String, Vec<E>),
-}
-/// A piece of a check's message: literal text or a value to print.
-enum Piece {
-    /// Literal text.
-    Lit(String),
-    /// A value to print, and whether it prints as text.
-    Val(E, bool),
-}
-/// One statement of a program.
-enum Step {
-    /// Binds a variable to the value of an expression.
-    Let(usize, E),
-    /// Refuses with the message pieces when the condition holds.
-    Check(E, Vec<Piece>),
-    /// Asserts that the first node equals the second.
-    Node(E, E),
-    /// Calls a named check with arguments.
-    Call(usize, Vec<E>),
-}
-/// A compiled program: parameters, statements, outputs and the slots it assigns.
-struct Prog {
-    /// The parameter names.
-    pnames: Vec<String>,
-    /// The default of each parameter, if any.
-    pdef: Vec<Option<Val>>,
-    /// The number of parameters.
-    params: usize,
-    /// The number of variables, parameters included.
-    nvars: usize,
-    /// The statements, in order.
-    steps: Vec<Step>,
-    /// The output expressions.
-    out: Vec<E>,
-    /// The slot each output is assigned to.
-    slots: Vec<String>,
-    /// The slot each parameter is read from: an output position, or None, with a name.
-    from: Vec<(Option<usize>, String)>,
-}
-/// The compiled programs of one context.
-pub struct Progs {
-    /// The named checks.
-    named: Vec<Prog>,
-    /// The position of each named check, by name.
-    named_idx: HashMap<String, usize>,
-    /// The position of each class's constructor program, by class name.
-    by_class: HashMap<String, usize>,
-    /// The constructor programs.
-    progs: Vec<Prog>,
-    /// The manifest constants.
-    consts: Vec<(String, Val)>,
-}
-
-/// The built-in functions of the check language.
-const BUILTINS: &[&str] = &[
-    "len",
-    "isinstance",
-    "tt",
-    "width_of",
-    "rem",
-    "int",
-    "tuple",
-    "cat",
-    "opt",
-    "head",
-    "first_ne_ttype",
-    "first_not_node",
-    "coalesce",
-    "orelse",
-    "name_of",
-    "bool",
-    "trip",
-    "first_mismatch",
-    "first_not_instance",
-    "carry_fault",
-    "index_fault",
-    "sample_fault",
-    "group_fault",
-    "reduce_fault",
-    "data_read_fault",
-    "loop_group_fault",
-    "function_fault",
-    "call_fault",
-    "call_result",
-    "axis_fault",
-    "axes_fault",
-    "store_index_fault",
-    "address_of",
-    "expected_of",
-    "ttype_fault",
-    "literal_fault",
-];
-/// Variable names the language reserves.
-const RESERVED: &[&str] = &["_cls", "_t", "_o"];
-
-/// The parser of the check language: a cursor over the characters of one expression.
-struct P<'a> {
-    /// The characters of the text.
-    c: Vec<char>,
-    /// The cursor position.
-    i: usize,
-    /// The variable names in scope.
-    vars: &'a [String],
-    /// The manifest constants in scope.
-    consts: &'a [(String, Val)],
-    /// The class names in scope.
-    classes: &'a [String],
-}
 /// A result that fails with a message.
 type R<T> = Result<T, String>;
-impl P<'_> {
-    /// Skips white space.
-    fn ws(&mut self) {
-        while self.c.get(self.i) == Some(&' ') {
-            self.i += 1
-        }
-    }
-    /// Whether the next token is the word `w`.
-    fn at(&self, w: &str) -> bool {
-        w.chars()
-            .enumerate()
-            .all(|(k, ch)| self.c.get(self.i + k) == Some(&ch))
-    }
-    /// Takes the symbol `w` if it comes next.
-    fn sym(&mut self, w: &str) -> bool {
-        self.ws();
-        if self.at(w) {
-            self.i += w.chars().count();
-            true
-        } else {
-            false
-        }
-    }
-    /// Takes the keyword `w` if it comes next.
-    fn kw(&mut self, w: &str) -> bool {
-        self.ws();
-        let n = w.chars().count();
-        if self.at(w)
-            && !self
-                .c
-                .get(self.i + n)
-                .is_some_and(|x| x.is_alphanumeric() || *x == '_')
-        {
-            self.i += n;
-            true
-        } else {
-            false
-        }
-    }
-    /// Parses a disjunction.
-    fn or(&mut self) -> R<E> {
-        let mut l = self.and()?;
-        while self.kw("or") {
-            l = E::Or(l.into(), self.and()?.into())
-        }
-        Ok(l)
-    }
-    /// Parses a conjunction.
-    fn and(&mut self) -> R<E> {
-        let mut l = self.not()?;
-        while self.kw("and") {
-            l = E::And(l.into(), self.not()?.into())
-        }
-        Ok(l)
-    }
-    /// Parses a negation.
-    fn not(&mut self) -> R<E> {
-        if self.kw("not") {
-            Ok(E::Not(self.not()?.into()))
-        } else {
-            self.cmp()
-        }
-    }
-    /// Parses a comparison.
-    fn cmp(&mut self) -> R<E> {
-        let l = self.post()?;
-        let op = if self.sym("==") {
-            Cmp::Eq
-        } else if self.sym("!=") {
-            Cmp::Ne
-        } else if self.sym("<") {
-            Cmp::Lt
-        } else if self.sym(">") {
-            Cmp::Gt
-        } else if self.kw("not") {
-            if self.kw("in") {
-                Cmp::NotIn
-            } else {
-                return Err("expected `in` after `not`".into());
-            }
-        } else if self.kw("in") {
-            Cmp::In
-        } else if self.kw("is") {
-            if self.kw("not") {
-                Cmp::IsNot
-            } else {
-                Cmp::Is
-            }
-        } else {
-            return Ok(l);
-        };
-        Ok(E::Cmp(l.into(), op, self.post()?.into()))
-    }
-    /// Parses a postfix chain: attributes, indexes and calls.
-    fn post(&mut self) -> R<E> {
-        let mut e = self.atom()?;
-        loop {
-            if self.sym(".") {
-                e = E::Attr(e.into(), self.name()?)
-            } else if self.sym("[") {
-                let i = self.or()?;
-                if !self.sym("]") {
-                    return Err("expected ]".into());
-                }
-                e = E::Index(e.into(), i.into())
-            } else {
-                return Ok(e);
-            }
-        }
-    }
-    /// Parses a name.
-    fn name(&mut self) -> R<String> {
-        self.ws();
-        let st = self.i;
-        while self
-            .c
-            .get(self.i)
-            .is_some_and(|x| x.is_alphanumeric() || *x == '_')
-        {
-            self.i += 1
-        }
-        if st == self.i {
-            return Err(format!("name expected at {}", self.i));
-        }
-        Ok(self.c[st..self.i].iter().collect())
-    }
-    /// Parses call arguments up to `close`; also reports whether a trailing comma was seen.
-    fn args(&mut self, close: &str) -> R<(Vec<E>, bool)> {
-        let (mut v, mut comma) = (vec![], false);
-        loop {
-            if self.sym(close) {
-                return Ok((v, comma));
-            }
-            v.push(self.or()?);
-            if self.sym(",") {
-                comma = true
-            } else if self.sym(close) {
-                return Ok((v, comma));
-            } else {
-                return Err(format!("expected , or {close}"));
-            }
-        }
-    }
-    /// Parses an atom: a literal, a name, a tuple or a parenthesised expression.
-    fn atom(&mut self) -> R<E> {
-        self.ws();
-        match self.c.get(self.i).copied() {
-            Some('(') => {
-                self.i += 1;
-                let (mut v, comma) = self.args(")")?;
-                if v.len() == 1 && !comma {
-                    Ok(v.pop().unwrap())
-                } else {
-                    Ok(E::Tuple(v))
-                }
-            }
-            Some('\'') => {
-                self.i += 1;
-                let st = self.i;
-                while self.c.get(self.i).is_some_and(|x| *x != '\'') {
-                    self.i += 1
-                }
-                self.i += 1;
-                Ok(E::Str(self.c[st..self.i - 1].iter().collect()))
-            }
-            Some(c) if c.is_ascii_digit() => {
-                let st = self.i;
-                while self.c.get(self.i).is_some_and(|x| x.is_ascii_digit()) {
-                    self.i += 1
-                }
-                self.c[st..self.i]
-                    .iter()
-                    .collect::<String>()
-                    .parse()
-                    .map(E::Int)
-                    .map_err(|_| "bad integer".to_string())
-            }
-            _ => {
-                let n = self.name()?;
-                match n.as_str() {
-                    "None" => return Ok(E::Nil),
-                    "True" => return Ok(E::True),
-                    "False" => return Ok(E::False),
-                    _ => {}
-                }
-                if self.sym("(") {
-                    if !BUILTINS.contains(&n.as_str()) {
-                        return Err(format!("unknown function {n}"));
-                    }
-                    return Ok(E::Call(n, self.args(")")?.0));
-                }
-                if let Some(i) = self.vars.iter().position(|v| *v == n) {
-                    Ok(E::Var(i))
-                } else if let Some(i) = self.consts.iter().position(|c| c.0 == n) {
-                    Ok(E::Const(i))
-                } else if n == "TensorType" || n == "Node" || self.classes.contains(&n) {
-                    Ok(E::Class(n))
-                } else {
-                    Err(format!("unknown name {n}"))
-                }
-            }
-        }
-    }
-}
-
-/// The names a template or expression may use.
-struct Scope<'a> {
-    /// The variables in scope.
-    vars: Vec<String>,
-    /// The manifest constants.
-    consts: &'a [(String, Val)],
-    /// The class names.
-    classes: &'a [String],
-}
-impl Scope<'_> {
-    /// Compiles the expression text `t`.
-    fn expr(&self, t: &str) -> R<E> {
-        let mut p = P {
-            c: t.chars().collect(),
-            i: 0,
-            vars: &self.vars,
-            consts: self.consts,
-            classes: self.classes,
-        };
-        let e = p.or()?;
-        p.ws();
-        if p.i != p.c.len() {
-            return Err(format!("trailing text in `{t}`"));
-        }
-        Ok(e)
-    }
-    /// Compiles a message template into pieces.
-    fn tmpl(&self, t: &str) -> R<Vec<Piece>> {
-        let (mut out, mut lit, c, mut i) =
-            (vec![], String::new(), t.chars().collect::<Vec<_>>(), 0);
-        while i < c.len() {
-            if c[i] != '{' {
-                lit.push(c[i]);
-                i += 1;
-                continue;
-            }
-            let (mut j, mut d) = (i + 1, 1);
-            while j < c.len() {
-                if c[j] == '{' {
-                    d += 1
-                }
-                if c[j] == '}' {
-                    d -= 1;
-                    if d == 0 {
-                        break;
-                    }
-                }
-                j += 1
-            }
-            let mut inner: String = c[i + 1..j.min(c.len())].iter().collect();
-            let r = inner.ends_with("!r");
-            if r {
-                inner.truncate(inner.len() - 2)
-            }
-            if !lit.is_empty() {
-                out.push(Piece::Lit(std::mem::take(&mut lit)))
-            }
-            out.push(Piece::Val(self.expr(&inner)?, r));
-            i = j + 1;
-        }
-        if !lit.is_empty() {
-            out.push(Piece::Lit(lit))
-        }
-        Ok(out)
-    }
-}
-
-/// The parameter names of a parameter text.
-fn names(p: &str) -> Vec<String> {
-    p.split(',')
-        .map(str::trim)
-        .filter(|x| !x.is_empty() && *x != "*")
-        .map(|x| {
-            x.split('=')
-                .next()
-                .unwrap()
-                .split(':')
-                .next()
-                .unwrap()
-                .trim()
-                .to_string()
-        })
-        .collect()
-}
-
-/// The default of each constructor parameter, in order (None: the parameter is required).
-fn defaults(p: &str) -> Vec<Option<Val>> {
-    let (mut parts, mut cur, mut depth, mut quote) = (vec![], String::new(), 0i32, None::<char>);
-    for ch in p.chars() {
-        match quote {
-            Some(q) => {
-                cur.push(ch);
-                if ch == q {
-                    quote = None
-                }
-            }
-            None => match ch {
-                '\'' | '"' => {
-                    quote = Some(ch);
-                    cur.push(ch)
-                }
-                '(' | '[' | '{' => {
-                    depth += 1;
-                    cur.push(ch)
-                }
-                ')' | ']' | '}' => {
-                    depth -= 1;
-                    cur.push(ch)
-                }
-                ',' if depth == 0 => parts.push(std::mem::take(&mut cur)),
-                _ => cur.push(ch),
-            },
-        }
-    }
-    parts.push(cur);
-    parts
-        .iter()
-        .map(|x| x.trim())
-        .filter(|x| !x.is_empty() && *x != "*")
-        .map(|x| {
-            let mut depth = 0i32;
-            let eq = x.char_indices().find(|&(_, ch)| {
-                match ch {
-                    '[' | '(' => depth += 1,
-                    ']' | ')' => depth -= 1,
-                    _ => {}
-                }
-                ch == '=' && depth == 0
-            });
-            eq.and_then(|(i, _)| crate::value::parse(x[i + 1..].trim()).ok())
-        })
-        .collect()
-}
-
-/// What a program's steps may refer to besides its own variables: the named checks, the constants and the class names.
-struct Known<'a> {
-    /// Each named check's position and parameter count, by name.
-    named: &'a HashMap<String, (usize, usize)>,
-    /// The manifest's constants, by name.
-    consts: &'a [(String, Val)],
-    /// The class names of the manifest.
-    classes: &'a [String],
-}
-
-/// The parameters of a program and their defaults (None for a parameter without one).
-struct Params {
-    /// The parameter names, in order.
-    names: Vec<String>,
-    /// The default of each parameter, in the same order.
-    defaults: Vec<Option<Val>>,
-}
-
-/// Compiles one program from its manifest rows.
-fn prog(
-    who: &str,
-    given: Params,
-    steps: &[J],
-    out: &[String],
-    slots: Vec<String>,
-    from: &[String],
-    known: &Known,
-) -> R<Prog> {
-    let Params {
-        names: params,
-        defaults: pdef,
-    } = given;
-    let (named, consts, classes) = (known.named, known.consts, known.classes);
-    let mut sc = Scope {
-        vars: params.clone(),
-        consts,
-        classes,
-    };
-    sc.vars.extend(RESERVED.iter().map(|s| s.to_string()));
-    let mut cs = vec![];
-    for st in steps {
-        let a = st.arr();
-        let t = |i: usize| a.get(i).and_then(J::str).unwrap_or("");
-        let w = |e: String| format!("{who}: {e}");
-        cs.push(match t(0) {
-            "let" => {
-                let e = sc.expr(t(2)).map_err(w)?;
-                sc.vars.push(t(1).to_string());
-                Step::Let(sc.vars.len() - 1, e)
-            }
-            "check" => Step::Check(sc.expr(t(1)).map_err(w)?, sc.tmpl(t(2)).map_err(w)?),
-            "node" => Step::Node(sc.expr(t(1)).map_err(w)?, sc.expr(t(2)).map_err(w)?),
-            "call" => {
-                let args = (2..a.len())
-                    .map(|i| sc.expr(t(i)))
-                    .collect::<R<Vec<_>>>()
-                    .map_err(w)?;
-                match named.get(t(1)) {
-                    Some((ix, np)) if *np == args.len() => Step::Call(*ix, args),
-                    _ => return Err(format!("{who}: bad call of check {}", t(1))),
-                }
-            }
-            x => return Err(format!("{who}: unknown step {x}")),
-        });
-    }
-    let outs = out
-        .iter()
-        .map(|e| sc.expr(e))
-        .collect::<R<Vec<_>>>()
-        .map_err(|e| format!("{who}: {e}"))?;
-    let from = from
-        .iter()
-        .map(|t| match t.split_once('=') {
-            Some((k, v))
-                if !(t.starts_with('@') || t.starts_with("edge") || t.starts_with("op")) =>
-            {
-                (params.iter().position(|p| p == k), v.to_string())
-            }
-            _ => (None, t.to_string()),
-        })
-        .collect();
-    Ok(Prog {
-        pnames: params.clone(),
-        pdef,
-        params: params.len(),
-        nvars: sc.vars.len(),
-        steps: cs,
-        out: outs,
-        slots,
-        from,
-    })
-}
-
-impl Progs {
-    /// Compiles every program of the manifest.
-    pub fn compile() -> Result<Progs, String> {
-        let m = json::parse(rcore::MANIFEST)?;
-        let consts: Vec<(String, Val)> = m
-            .get("consts")
-            .map_or(&[][..], J::obj)
-            .iter()
-            .filter(|(k, v)| matches!(v, J::Arr(_)) && !k.contains('.'))
-            .map(|(k, v)| {
-                (
-                    k.clone(),
-                    Val::Tuple(v.strs().into_iter().map(Val::Str).collect()),
-                )
-            })
-            .collect();
-        let kinds = m.get("kinds").ok_or("no kinds")?.arr();
-        let classes: Vec<String> = kinds
-            .iter()
-            .filter_map(|k| k.get("class").and_then(J::str).map(String::from))
-            .collect();
-        let chk = m.get("checks").map_or(&[][..], J::obj);
-        let named_map: HashMap<String, (usize, usize)> = chk
-            .iter()
-            .enumerate()
-            .map(|(i, (k, v))| (k.clone(), (i, v.get("params").map_or(0, |p| p.arr().len()))))
-            .collect();
-        let known = Known {
-            named: &named_map,
-            consts: &consts,
-            classes: &classes,
-        };
-        let mut named = vec![];
-        for (k, v) in chk {
-            named.push(prog(
-                k,
-                Params {
-                    names: v.get("params").map_or(vec![], J::strs),
-                    defaults: vec![None; v.get("params").map_or(0, |p| p.arr().len())],
-                },
-                v.get("steps").map_or(&[][..], J::arr),
-                &[],
-                vec![],
-                &[],
-                &known,
-            )?)
-        }
-        let (mut progs, mut by_class) = (vec![], HashMap::new());
-        for k in kinds {
-            let Some(c) = k.get("ctor") else { continue };
-            let cls = k
-                .get("class")
-                .and_then(J::str)
-                .ok_or("a kind without a class")?
-                .to_string();
-            let mut slots = vec!["ttype".to_string(), "operands".to_string()];
-            slots.extend(k.get("assigns").map_or(vec![], J::strs));
-            let from = k.get("from").map_or(vec![], J::strs);
-            by_class.insert(cls.clone(), progs.len());
-            progs.push(prog(
-                &cls,
-                Params {
-                    names: names(k.get("params").and_then(J::str).unwrap_or("")),
-                    defaults: defaults(k.get("params").and_then(J::str).unwrap_or("")),
-                },
-                c.get("steps").map_or(&[][..], J::arr),
-                &c.get("out").map_or(vec![], J::strs),
-                slots,
-                &from,
-                &known,
-            )?);
-        }
-        let named_idx = chk
-            .iter()
-            .enumerate()
-            .map(|(i, (k, _))| (k.clone(), i))
-            .collect::<HashMap<_, _>>();
-        if !named_idx.contains_key("node_base") {
-            return Err("the manifest declares no `node_base` check".into());
-        }
-        Ok(Progs {
-            named,
-            named_idx,
-            by_class,
-            progs,
-            consts,
-        })
-    }
-}
 
 /// The number a value holds, if it is numeric.
 fn num(v: &Val) -> Option<f64> {
@@ -855,12 +173,10 @@ fn cls(n: &str) -> Val {
     Val::Rec("$class".into(), vec![("name".into(), Val::Str(n.into()))])
 }
 
-/// The evaluator: a context and its compiled programs.
+/// The evaluator of the compiled programs over the nodes of a context.
 struct Ev<'a> {
     /// The context whose nodes the programs read.
     c: &'a Ctx,
-    /// The compiled programs.
-    ps: &'a Progs,
 }
 /// The texts among a sequence of values.
 fn texts(v: &[Val]) -> Vec<String> {
@@ -941,38 +257,46 @@ impl Ev<'_> {
         })
     }
     /// Evaluates an expression over the variable values.
-    fn eval(&self, e: &E, env: &[Option<Val>]) -> R<Val> {
+    fn eval(&self, e: &Expr, env: &[Option<Val>]) -> R<Val> {
         Ok(match e {
-            E::Var(i) => env[*i].clone().ok_or("a name is used before it is set")?,
-            E::Const(i) => self.ps.consts[*i].1.clone(),
-            E::Class(n) => cls(n),
-            E::Int(i) => Val::Int(*i),
-            E::Str(s) => Val::Str(s.clone()),
-            E::Nil => Val::None,
-            E::True => Val::Bool(true),
-            E::False => Val::Bool(false),
-            E::Tuple(v) => Val::Tuple(v.iter().map(|x| self.eval(x, env)).collect::<R<_>>()?),
-            E::Attr(a, n) => match self.eval(a, env)? {
+            Expr::Var(i) => env[*i].clone().ok_or("a name is used before it is set")?,
+            Expr::Const(i) => Val::Tuple(
+                rcore::CONSTS[*i]
+                    .1
+                    .iter()
+                    .map(|x| Val::Str((*x).to_string()))
+                    .collect(),
+            ),
+            Expr::Class(n) => cls(n),
+            Expr::Int(i) => Val::Int(*i),
+            Expr::Str(s) => Val::Str((*s).to_string()),
+            Expr::Nil => Val::None,
+            Expr::True => Val::Bool(true),
+            Expr::False => Val::Bool(false),
+            Expr::Tuple(v) => Val::Tuple(v.iter().map(|x| self.eval(x, env)).collect::<R<_>>()?),
+            Expr::Attr(a, n) => match self.eval(a, env)? {
                 Val::Rec(_, fs) => fs
                     .into_iter()
                     .find(|f| f.0 == *n)
                     .map(|f| f.1)
                     .ok_or(format!("no attribute {n}"))?,
-                v @ Val::Node(_) if n == "ttype" => self.ttype(&v)?,
+                v @ Val::Node(_) if *n == "ttype" => self.ttype(&v)?,
                 Val::Node(h) => self.c.field(h, n).map_err(|e| format!("{e:?}"))?,
                 v => return Err(format!("{} has no attribute {n}", text_val(&v))),
             },
-            E::Index(a, i) => {
+            Expr::Index(a, i) => {
                 let (v, i) = (self.eval(a, env)?, int(&self.eval(i, env)?)?);
                 seq(&v)?
                     .get(i as usize)
                     .cloned()
                     .ok_or("index out of range")?
             }
-            E::Not(a) => Val::Bool(!truthy(&self.eval(a, env)?)),
-            E::And(a, b) => Val::Bool(truthy(&self.eval(a, env)?) && truthy(&self.eval(b, env)?)),
-            E::Or(a, b) => Val::Bool(truthy(&self.eval(a, env)?) || truthy(&self.eval(b, env)?)),
-            E::Cmp(a, op, b) => {
+            Expr::Not(a) => Val::Bool(!truthy(&self.eval(a, env)?)),
+            Expr::And(a, b) => {
+                Val::Bool(truthy(&self.eval(a, env)?) && truthy(&self.eval(b, env)?))
+            }
+            Expr::Or(a, b) => Val::Bool(truthy(&self.eval(a, env)?) || truthy(&self.eval(b, env)?)),
+            Expr::Cmp(a, op, b) => {
                 let (l, r) = (self.eval(a, env)?, self.eval(b, env)?);
                 Val::Bool(match op {
                     Cmp::Eq => veq(&l, &r),
@@ -1001,11 +325,11 @@ impl Ev<'_> {
                     }
                 })
             }
-            E::Call(n, a) => self.call(n, a, env)?,
+            Expr::Call(n, a) => self.call(n, a, env)?,
         })
     }
     /// Calls a built-in function; `coalesce` and `orelse` evaluate their arguments lazily.
-    fn call(&self, n: &str, a: &[E], env: &[Option<Val>]) -> R<Val> {
+    fn call(&self, n: &str, a: &[Expr], env: &[Option<Val>]) -> R<Val> {
         if n == "coalesce" || n == "orelse" {
             let x = self.eval(&a[0], env)?;
             return if (n == "coalesce" && !matches!(x, Val::None)) || (n == "orelse" && truthy(&x))
@@ -1465,13 +789,13 @@ impl Ev<'_> {
 
     /// Runs the statements of a program over its variables.
     fn run(&self, p: &Prog, env: &mut [Option<Val>]) -> R<()> {
-        for st in &p.steps {
+        for st in p.steps {
             match st {
                 Step::Let(i, e) => env[*i] = Some(self.eval(e, env)?),
                 Step::Check(c, t) => {
                     if truthy(&self.eval(c, env)?) {
                         let mut m = String::new();
-                        for pc in t {
+                        for pc in t.iter() {
                             match pc {
                                 Piece::Lit(x) => m += x,
                                 Piece::Val(e, r) => {
@@ -1489,7 +813,7 @@ impl Ev<'_> {
                 Step::Node(tt, ops) => {
                     let (ttype, o) = (self.eval(tt, env)?, self.eval(ops, env)?);
                     let ops = Val::Tuple(seq(&o)?.to_vec());
-                    let base = &self.ps.named[self.ps.named_idx["node_base"]];
+                    let base = &CHECKS[NODE_BASE].1;
                     let mut e2 = vec![None; base.nvars];
                     (e2[0], e2[1], e2[2]) = (
                         env[p.params].clone(),
@@ -1500,7 +824,7 @@ impl Ev<'_> {
                     (env[p.params + 1], env[p.params + 2]) = (Some(ttype), Some(ops));
                 }
                 Step::Call(ix, args) => {
-                    let c = &self.ps.named[*ix];
+                    let c = &CHECKS[*ix].1;
                     let mut e2 = vec![None; c.nvars];
                     for (k, a) in args.iter().enumerate() {
                         e2[k] = Some(self.eval(a, env)?)
@@ -1537,8 +861,8 @@ impl Ev<'_> {
         let ops = |n: usize| Val::Tuple(node.ops.iter().skip(n).map(|h| Val::Node(*h)).collect());
         let ncar = |s: &dyn Fn(&str) -> R<Val>| -> R<usize> { Ok(seq(&s("carries")?)?.len()) };
         let (mut out, mut pos) = (vec![Val::None; p.params], 0);
-        for (named, t) in &p.from {
-            let vals = match t.as_str() {
+        for (named, t) in p.from {
+            let vals = match *t {
                 "ttype" => vec![ttype_val(&node.dtype, &node.shape, node.tag.as_deref())],
                 "operands" => vec![ops(0)],
                 "*operands" => node.ops.iter().map(|h| Val::Node(*h)).collect(),
@@ -1600,25 +924,15 @@ impl Ev<'_> {
 }
 
 /// Checks the quantity records among a node's fields.
-fn quantity_check(ps: &Progs, f: &[(String, Val)]) -> R<()> {
+fn quantity_check(f: &[(String, Val)]) -> R<()> {
     let get = |k: &str| {
         f.iter()
             .find(|x| x.0 == k)
             .map_or(Val::None, |x| x.1.clone())
     };
     let konst = |k: &str| {
-        ps.consts.iter().find(|c| c.0 == k).map_or(vec![], |c| {
-            seq(&c.1)
-                .unwrap()
-                .iter()
-                .filter_map(|v| {
-                    if let Val::Str(s) = v {
-                        Some(s.clone())
-                    } else {
-                        None
-                    }
-                })
-                .collect::<Vec<_>>()
+        rcore::CONSTS.iter().find(|c| c.0 == k).map_or(vec![], |c| {
+            c.1.iter().map(|s| (*s).to_string()).collect::<Vec<_>>()
         })
     };
     let (slug, wires, pack) = (get("slug"), get("wires"), get("pack"));
@@ -1675,11 +989,11 @@ fn quantity_check(ps: &Progs, f: &[(String, Val)]) -> R<()> {
 }
 
 /// Checks one quantity value.
-fn quantities(ps: &Progs, v: &Val) -> R<()> {
+fn quantities(v: &Val) -> R<()> {
     match v {
-        Val::Rec(n, f) if n == "Quantity" => quantity_check(ps, f),
-        Val::Rec(_, f) => f.iter().try_for_each(|x| quantities(ps, &x.1)),
-        Val::Tuple(t) | Val::List(t) => t.iter().try_for_each(|x| quantities(ps, x)),
+        Val::Rec(n, f) if n == "Quantity" => quantity_check(f),
+        Val::Rec(_, f) => f.iter().try_for_each(|x| quantities(&x.1)),
+        Val::Tuple(t) | Val::List(t) => t.iter().try_for_each(quantities),
         _ => Ok(()),
     }
 }
@@ -1724,21 +1038,19 @@ fn check_raw(ctx: &Ctx, node: &Node) -> Result<(), String> {
     if class.spec.is_none() {
         return Ok(());
     }
-    let ps = &ctx.progs;
     node.fields
         .iter()
-        .try_for_each(|f| quantities(ps, f))
+        .try_for_each(quantities)
         .map_err(|e| format!("\u{1}{e}"))?;
-    let ev = Ev { c: ctx, ps };
+    let ev = Ev { c: ctx };
     let ttype = ttype_val(&node.dtype, &node.shape, node.tag.as_deref());
     let ops = Val::Tuple(node.ops.iter().map(|h| Val::Node(*h)).collect());
-    let Some(&pi) = ps.by_class.get(&class.name) else {
-        let base = &ps.named[ps.named_idx["node_base"]];
+    let Some(p) = ctor_of(&class.name) else {
+        let base = &CHECKS[NODE_BASE].1;
         let mut env = vec![None; base.nvars];
         (env[0], env[1], env[2]) = (Some(cls(&class.name)), Some(ttype), Some(ops));
         return ev.run(base, &mut env);
     };
-    let p = &ps.progs[pi];
     let mut env = vec![None; p.nvars];
     for (i, v) in ev.params(node, p, class)?.into_iter().enumerate() {
         env[i] = Some(v)
@@ -1795,19 +1107,18 @@ pub struct New {
 }
 
 /// The constructor program of a class, if it has one.
-fn program_of(ctx: &Ctx, class: usize) -> Option<&Prog> {
+fn program_of(ctx: &Ctx, class: usize) -> Option<&'static Prog> {
     ctx.table.classes[class]
         .chain
         .iter()
-        .find_map(|&k| ctx.progs.by_class.get(&ctx.table.classes[k].name))
-        .map(|&i| &ctx.progs.progs[i])
+        .find_map(|&k| ctor_of(&ctx.table.classes[k].name))
 }
 
 /// The default the constructor of a core class states for the parameter named like `slot`, if it states one.
 pub fn slot_default(ctx: &Ctx, class: usize, slot: &str) -> Option<Val> {
     let p = program_of(ctx, class)?;
-    let at = p.pnames.iter().position(|n| n == slot)?;
-    p.pdef[at].clone()
+    let at = p.pnames.iter().position(|n| *n == slot)?;
+    p.pdef[at].as_ref().map(rcore::checks::Lit::value)
 }
 
 /// Runs the declared program of a core class forward over constructor parameters (name, value); a node reference in a value is a handle.
@@ -1816,7 +1127,7 @@ pub fn forward(ctx: &Ctx, class: usize, given: &[(String, Val)]) -> Result<New, 
     let Some(p) = program_of(ctx, class) else {
         return Err(format!("{}: has no constructor program", c.name));
     };
-    if let Some((k, _)) = given.iter().find(|g| !p.pnames.contains(&g.0)) {
+    if let Some((k, _)) = given.iter().find(|g| !p.pnames.contains(&g.0.as_str())) {
         return Err(format!("{}: has no parameter {k:?}", c.name));
     }
     let mut env: Vec<Option<Val>> = vec![None; p.nvars];
@@ -1825,17 +1136,14 @@ pub fn forward(ctx: &Ctx, class: usize, given: &[(String, Val)]) -> Result<New, 
             .iter()
             .find(|g| g.0 == *name)
             .map(|g| g.1.clone())
-            .or_else(|| p.pdef[i].clone())
+            .or_else(|| p.pdef[i].as_ref().map(rcore::checks::Lit::value))
         {
             Some(v) => env[i] = Some(v),
             None => return Err(format!("{}: parameter {name:?} is required", c.name)),
         }
     }
     env[p.params] = Some(cls(&c.name));
-    let ev = Ev {
-        c: ctx,
-        ps: &ctx.progs,
-    };
+    let ev = Ev { c: ctx };
     let run = |env: &mut Vec<Option<Val>>| -> R<New> {
         ev.run(p, env)?;
         let Some(Val::Rec(_, tf)) = env[p.params + 1].clone() else {
@@ -1876,9 +1184,9 @@ pub fn forward(ctx: &Ctx, class: usize, given: &[(String, Val)]) -> Result<New, 
             })
             .collect::<R<Vec<_>>>()?;
         let mut fields = vec![];
-        for (slot, e) in p.slots.iter().skip(2).zip(&p.out) {
+        for (slot, e) in p.slots.iter().skip(2).zip(p.out) {
             if c.slots.iter().any(|s| s == slot) {
-                fields.push((slot.clone(), ev.eval(e, env)?))
+                fields.push((slot.to_string(), ev.eval(e, env)?))
             }
         }
         Ok(New {
@@ -1902,10 +1210,7 @@ pub fn forward(ctx: &Ctx, class: usize, given: &[(String, Val)]) -> Result<New, 
 pub fn params_kt(ctx: &Ctx, h: u32, refs: &mut Vec<u32>) -> Result<String, String> {
     let node = ctx.nodes.get(h as usize).ok_or("no such node")?;
     let class = &ctx.table.classes[node.class];
-    let ev = Ev {
-        c: ctx,
-        ps: &ctx.progs,
-    };
+    let ev = Ev { c: ctx };
     let vals: Vec<(String, Val)> = if class.decl.is_some() {
         // a declared kind's constructor takes the type, the operands and every field its class does not fix
         let mut v = vec![
@@ -1933,7 +1238,7 @@ pub fn params_kt(ctx: &Ctx, h: u32, refs: &mut Vec<u32>) -> Result<String, Strin
                 .params(node, p, class)?
                 .into_iter()
                 .enumerate()
-                .map(|(i, v)| (p.pnames[i].clone(), v))
+                .map(|(i, v)| (p.pnames[i].to_string(), v))
                 .collect(),
             None => return Err(format!("{}: has no constructor program", class.name)),
         }

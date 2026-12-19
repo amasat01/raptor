@@ -5,10 +5,10 @@
 //! recorded cost of every branch of every dispatch group. One row was moved by hand: the old model counted a loop with a
 //! run-time bound and no maximum as one trip; the case `loop_open_bound` now states what lies outside the loop and
 //! `"priced": false`. A row without `priced` is priced.
+use codec::json::{parse, J};
+use raptor_door::decl::{rx_ctx_free, rx_ctx_new, rx_last_error, rx_load, RX_OK};
 use raptor_ir::record::Ctx;
-use raptor_support::safe::{rx_ctx_free, rx_ctx_new, rx_last_error, rx_load, RX_OK};
 use raptor_wings::cost::{dispatch_costs, fp64_ops, BranchCost, GroupCost};
-use rcore::json::{parse, J};
 use std::ffi::CStr;
 
 /// The recorded cases of the oracle file.
@@ -66,19 +66,21 @@ fn expected_group(group: &J) -> GroupCost {
 
 /// Loads a case's dump into a fresh context: the context and the handle of each dump position.
 fn load_case(case: &J) -> (*mut Ctx, Vec<u32>) {
-    let c = rx_ctx_new();
+    let c = unsafe { rx_ctx_new() }.cast::<Ctx>();
     let text = case.get("dump").and_then(J::str).expect("dump text");
     let mut roots = vec![0u32; case.get("order").expect("order").arr().len() + 4096];
     let mut n = 0;
-    let status = rx_load(
-        c,
-        text.as_ptr().cast(),
-        text.len(),
-        roots.as_mut_ptr(),
-        roots.len(),
-        &mut n,
-    );
-    let why = unsafe { CStr::from_ptr(rx_last_error(c)) }.to_string_lossy();
+    let status = unsafe {
+        rx_load(
+            c.cast(),
+            text.as_ptr().cast(),
+            text.len(),
+            roots.as_mut_ptr(),
+            roots.len(),
+            &mut n,
+        )
+    };
+    let why = unsafe { CStr::from_ptr(rx_last_error(c.cast_const().cast())) }.to_string_lossy();
     assert_eq!(status, RX_OK, "{why}");
     roots.truncate(n);
     (c, roots)
@@ -124,7 +126,7 @@ fn every_branch_of_every_recorded_group_costs_what_the_python_model_says() {
         assert_eq!(got, want, "{name}");
         kernels += 1;
         branches += want.iter().map(|g| g.branches.len()).sum::<usize>();
-        rx_ctx_free(c);
+        unsafe { rx_ctx_free(c.cast()) };
     }
     assert_eq!(
         (kernels, branches),
@@ -143,6 +145,6 @@ fn the_64_bit_total_of_a_walk_is_what_the_python_model_counts() {
         let ctx = unsafe { &*c };
         let want = case.get("fp64_ops").unwrap().int();
         assert_eq!(fp64_ops(ctx, &order).unwrap(), want, "{name}");
-        rx_ctx_free(c);
+        unsafe { rx_ctx_free(c.cast()) };
     }
 }

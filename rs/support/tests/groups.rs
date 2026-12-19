@@ -3,11 +3,12 @@
 //! group-wide reduce or scan ends the phase its operand is read in, and phases never go backwards.
 mod common;
 use common::*;
+use raptor_door::decl::*;
 use raptor_ir::record::Ctx;
 use raptor_ir::typed::rx_field_ints;
 use raptor_ir::value::{text_val, Val};
 use raptor_support::groups::{self as g, Fixture, Membership};
-use raptor_support::safe::*;
+use raptor_support::texts::{rx_field, rx_ttype};
 use std::ffi::{c_char, CString};
 
 /// A constructor of one reference kernel.
@@ -47,22 +48,22 @@ fn tile_with(
 #[test]
 fn the_three_fixtures_equal_their_stored_documents() {
     for (name, make, stored) in FIXTURES {
-        let c = rx_ctx_new();
+        let c = unsafe { rx_ctx_new() }.cast::<Ctx>();
         let fixture = make(unsafe { &mut *c }).unwrap();
         assert_eq!(dump(c, &[fixture.group]), stored, "{name}");
-        rx_ctx_free(c);
+        unsafe { rx_ctx_free(c.cast()) };
     }
 }
 
 #[test]
 fn a_stored_document_loads_and_dumps_again_unchanged() {
     for (name, _, stored) in FIXTURES {
-        let c = rx_ctx_new();
+        let c = unsafe { rx_ctx_new() }.cast::<Ctx>();
         let (status, roots) = load(c, stored);
         assert_eq!(status, RX_OK, "{name}: {}", err(c));
         assert_eq!(roots.len(), 1, "{name}");
         assert_eq!(dump(c, &roots), stored, "{name}");
-        rx_ctx_free(c);
+        unsafe { rx_ctx_free(c.cast()) };
     }
 }
 
@@ -95,7 +96,7 @@ fn the_door_states_the_membership_the_scratch_and_the_phase_of_each_sink() {
         FIXTURES.into_iter().zip(want)
     {
         assert_eq!(name, want_name);
-        let c = rx_ctx_new();
+        let c = unsafe { rx_ctx_new() }.cast::<Ctx>();
         let root = load(c, stored).1[0];
         let field = |f: &str| {
             let f = CString::new(f).unwrap();
@@ -109,13 +110,13 @@ fn the_door_states_the_membership_the_scratch_and_the_phase_of_each_sink() {
             (phases, phase_count.to_string()),
             "{name}"
         );
-        rx_ctx_free(c);
+        unsafe { rx_ctx_free(c.cast()) };
     }
 }
 
 #[test]
 fn a_membership_by_axes_states_the_lane_axes_and_the_ones_that_span_a_group() {
-    let c = rx_ctx_new();
+    let c = unsafe { rx_ctx_new() }.cast::<Ctx>();
     let root = load(c, FIXTURES[1].2).1[0];
     let field = |f: &str| {
         let f = CString::new(f).unwrap();
@@ -123,12 +124,12 @@ fn a_membership_by_axes_states_the_lane_axes_and_the_ones_that_span_a_group() {
     };
     assert_eq!(field("grid"), "(('row', None), ('col', 4))");
     assert_eq!(field("axes"), "('col',)");
-    rx_ctx_free(c);
+    unsafe { rx_ctx_free(c.cast()) };
 }
 
 #[test]
 fn a_scratch_declares_its_name_its_element_type_and_its_one_axis() {
-    let c = rx_ctx_new();
+    let c = unsafe { rx_ctx_new() }.cast::<Ctx>();
     let tile = load(c, FIXTURES[0].2).1[0];
     let mut one = [0u32; 4];
     let mut n = 0usize;
@@ -152,7 +153,7 @@ fn a_scratch_declares_its_name_its_element_type_and_its_one_axis() {
     assert_eq!(field("axes"), "(('rank', 8),)");
     let ttype = text(c, |c, b, cap, l| rx_ttype(c, one[0], b, cap, l));
     assert!(ttype.contains("f64"), "{ttype}");
-    rx_ctx_free(c);
+    unsafe { rx_ctx_free(c.cast()) };
 }
 
 // phases
@@ -370,11 +371,11 @@ fn a_read_at_the_lanes_own_rank_in_the_writing_phase_is_legal() {
 fn a_stored_document_without_its_barrier_is_refused_on_load() {
     let broken = FIXTURES[2].2.replace("(#3, #10, #9)", "(#3, #9)");
     assert_ne!(broken, FIXTURES[2].2);
-    let c = rx_ctx_new();
+    let c = unsafe { rx_ctx_new() }.cast::<Ctx>();
     let (status, _) = load(c, &broken);
     assert_eq!(status, RX_REFUSED);
     assert!(err(c).contains("in the phase that writes it"), "{}", err(c));
-    rx_ctx_free(c);
+    unsafe { rx_ctx_free(c.cast()) };
 }
 
 // rule (b): group elements and scratch outside a group
@@ -383,7 +384,17 @@ fn a_stored_document_without_its_barrier_is_refused_on_load() {
 fn walk(c: &mut Ctx, sinks: &[u32]) -> (i32, String) {
     let (p, mut w) = (c as *mut Ctx, 0u32);
     let none: *const c_char = std::ptr::null();
-    let status = rx_canonical(p, sinks.as_ptr(), sinks.len(), none, none, none, &mut w);
+    let status = unsafe {
+        rx_canonical(
+            p.cast(),
+            sinks.as_ptr(),
+            sinks.len(),
+            none,
+            none,
+            none,
+            &mut w,
+        )
+    };
     (status, err(p))
 }
 
@@ -1011,7 +1022,17 @@ fn canon(c: &mut Ctx, sinks: &[u32]) -> (i32, u32) {
     let (p, mut w) = (c as *mut Ctx, 0u32);
     let none: *const c_char = std::ptr::null();
     (
-        rx_canonical(p, sinks.as_ptr(), sinks.len(), none, none, none, &mut w),
+        unsafe {
+            rx_canonical(
+                p.cast(),
+                sinks.as_ptr(),
+                sinks.len(),
+                none,
+                none,
+                none,
+                &mut w,
+            )
+        },
         w,
     )
 }
@@ -1021,12 +1042,12 @@ fn slots(c: &mut Ctx, w: u32) -> Vec<(String, String)> {
     let p = c as *mut Ctx;
     let (mut len, mut count) = (0usize, 0usize);
     assert_eq!(
-        rx_walk_args(p, w, std::ptr::null_mut(), 0, &mut len, &mut count),
+        unsafe { rx_walk_args(p.cast(), w, std::ptr::null_mut(), 0, &mut len, &mut count) },
         RX_TRUNC
     );
     let mut buf = vec![0 as c_char; len + 1];
     assert_eq!(
-        rx_walk_args(p, w, buf.as_mut_ptr(), len + 1, &mut len, &mut count),
+        unsafe { rx_walk_args(p.cast(), w, buf.as_mut_ptr(), len + 1, &mut len, &mut count) },
         RX_OK
     );
     let bytes: Vec<u8> = buf[..len].iter().map(|&b| b as u8).collect();
@@ -1044,7 +1065,10 @@ fn slots(c: &mut Ctx, w: u32) -> Vec<(String, String)> {
 /// The digest of walk `w`.
 fn digest_of(c: &mut Ctx, w: u32) -> String {
     let mut d = [0 as c_char; 65];
-    assert_eq!(rx_digest(c as *mut Ctx, w, d.as_mut_ptr()), RX_OK);
+    assert_eq!(
+        unsafe { rx_digest((c as *mut Ctx).cast(), w, d.as_mut_ptr()) },
+        RX_OK
+    );
     unsafe { std::ffi::CStr::from_ptr(d.as_ptr()) }
         .to_str()
         .unwrap()
@@ -1220,10 +1244,10 @@ const LANE_FIXTURES: [(&str, Make, &str); 2] = [
 #[test]
 fn the_per_lane_output_kernels_equal_their_stored_documents_and_load_again() {
     for (name, make, stored) in LANE_FIXTURES {
-        let c = rx_ctx_new();
+        let c = unsafe { rx_ctx_new() }.cast::<Ctx>();
         let fixture = make(unsafe { &mut *c }).unwrap();
         assert_eq!(dump(c, &[fixture.group]), stored, "{name}");
-        let d = rx_ctx_new();
+        let d = unsafe { rx_ctx_new() }.cast::<Ctx>();
         let (status, roots) = load(d, stored);
         assert_eq!(status, RX_OK, "{name}: {}", err(d));
         assert_eq!(dump(d, &roots), stored, "{name}");
@@ -1232,8 +1256,8 @@ fn the_per_lane_output_kernels_equal_their_stored_documents_and_load_again() {
             (vec![1], "2".to_string()),
             "{name}"
         );
-        rx_ctx_free(c);
-        rx_ctx_free(d);
+        unsafe { rx_ctx_free(c.cast()) };
+        unsafe { rx_ctx_free(d.cast()) };
     }
 }
 
@@ -1377,7 +1401,10 @@ fn a_walk_lists_the_body_of_a_group_before_it_and_the_sinks_beside_it_in_root_or
         let (status, w) = canon(c, roots);
         assert_eq!(status, RX_OK);
         let mut at = u32::MAX;
-        assert_eq!(rx_walk_position(c as *mut Ctx, w, node, &mut at), RX_OK);
+        assert_eq!(
+            unsafe { rx_walk_position((c as *mut Ctx).cast(), w, node, &mut at) },
+            RX_OK
+        );
         at
     };
     let body = {

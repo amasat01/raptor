@@ -15,8 +15,6 @@ typedef uint32_t rx_walk;
 enum { RX_OK = 0, RX_REFUSED = 1, RX_BADARG = 2, RX_TRUNC = 3, RX_PANIC = 4,
        RX_ABSENT = 5 /* a valid question whose answer is that there is none */ };
 
-uint32_t rx_abi_version(void);
-
 rx_ctx* rx_ctx_new(void);
 
 void rx_ctx_free(rx_ctx* ctx);

@@ -1,9 +1,9 @@
 //! A fresh context with only the wings' own declaration runs the rewrites that make wing kinds, and
 //! what they make survives a dump and a load in another such context.
-use raptor_ir::record::Ctx;
-use raptor_support::safe::{
+use raptor_door::decl::{
     rx_ctx_free, rx_ctx_new, rx_dump, rx_last_error, rx_load, rx_make, rx_make_op,
 };
+use raptor_ir::record::Ctx;
 use raptor_wings::boxing::{choose_box, rw_box_boxed_sinks};
 use raptor_wings::declare::{rw_declare_kinds, MANIFESTS};
 use raptor_wings::lstsq::rw_lstsq_lowered;
@@ -12,13 +12,13 @@ use std::ffi::{c_char, CStr, CString};
 
 /// A context with the wings' kinds declared and nothing else.
 fn fresh() -> *mut Ctx {
-    let c = rx_ctx_new();
+    let c = unsafe { rx_ctx_new() }.cast::<Ctx>();
     assert_eq!(unsafe { rw_declare_kinds(c) }, 0, "{}", message(c));
     c
 }
 
 fn message(c: *mut Ctx) -> String {
-    unsafe { CStr::from_ptr(rx_last_error(c)) }
+    unsafe { CStr::from_ptr(rx_last_error(c.cast_const().cast())) }
         .to_string_lossy()
         .into_owned()
 }
@@ -30,19 +30,21 @@ fn make(c: *mut Ctx, class: &str, dtype: &str, shape: &[i64], ops: &[u32], field
         CString::new(fields).unwrap(),
     );
     let mut out = 0;
-    let st = rx_make(
-        c,
-        class.as_ptr(),
-        dtype.as_ptr(),
-        shape.as_ptr(),
-        shape.len(),
-        std::ptr::null(),
-        ops.as_ptr(),
-        ops.len(),
-        f.as_ptr(),
-        f.as_bytes().len(),
-        &mut out,
-    );
+    let st = unsafe {
+        rx_make(
+            c.cast(),
+            class.as_ptr(),
+            dtype.as_ptr(),
+            shape.as_ptr(),
+            shape.len(),
+            std::ptr::null(),
+            ops.as_ptr(),
+            ops.len(),
+            f.as_ptr(),
+            f.as_bytes().len(),
+            &mut out,
+        )
+    };
     assert_eq!(st, 0, "{}", message(c));
     out
 }
@@ -62,14 +64,16 @@ fn round_trip(c: *mut Ctx, roots: &[u32]) {
     let dump = |c: *mut Ctx, roots: &[u32]| {
         let (mut buf, mut len) = (vec![0 as c_char; 1 << 16], 0usize);
         assert_eq!(
-            rx_dump(
-                c,
-                roots.as_ptr(),
-                roots.len(),
-                buf.as_mut_ptr(),
-                buf.len(),
-                &mut len
-            ),
+            unsafe {
+                rx_dump(
+                    c.cast(),
+                    roots.as_ptr(),
+                    roots.len(),
+                    buf.as_mut_ptr(),
+                    buf.len(),
+                    &mut len,
+                )
+            },
             0,
             "{}",
             message(c)
@@ -81,17 +85,19 @@ fn round_trip(c: *mut Ctx, roots: &[u32]) {
     let text = dump(c, roots);
     let other = fresh();
     let (mut loaded, mut n) = (vec![0u32; roots.len()], 0usize);
-    let st = rx_load(
-        other,
-        text.as_ptr() as *const c_char,
-        text.len(),
-        loaded.as_mut_ptr(),
-        loaded.len(),
-        &mut n,
-    );
+    let st = unsafe {
+        rx_load(
+            other.cast(),
+            text.as_ptr() as *const c_char,
+            text.len(),
+            loaded.as_mut_ptr(),
+            loaded.len(),
+            &mut n,
+        )
+    };
     assert_eq!(st, 0, "{}", message(other));
     assert_eq!(dump(other, &loaded[..n]), text);
-    rx_ctx_free(other);
+    unsafe { rx_ctx_free(other.cast()) };
 }
 
 #[test]
@@ -102,15 +108,17 @@ fn boxed_sinks_in_a_context_with_only_the_wings_kinds() {
         let mut out = 0;
         let kind = CString::new(kind).unwrap();
         assert_eq!(
-            rx_make_op(
-                c,
-                kind.as_ptr(),
-                ops.as_ptr(),
-                ops.len(),
-                c"".as_ptr(),
-                0,
-                &mut out
-            ),
+            unsafe {
+                rx_make_op(
+                    c.cast(),
+                    kind.as_ptr(),
+                    ops.as_ptr(),
+                    ops.len(),
+                    c"".as_ptr(),
+                    0,
+                    &mut out,
+                )
+            },
             0,
             "{}",
             message(c)
@@ -120,14 +128,14 @@ fn boxed_sinks_in_a_context_with_only_the_wings_kinds() {
     let sink = assign(c, "o", op("exp", &[x]), &[]);
     let (mut made, mut count) = ([0u32; 2], 0usize);
     assert_eq!(
-        unsafe { rw_box_boxed_sinks(c, &sink, 1, 0, 2, 1, made.as_mut_ptr(), 2, &mut count) },
+        unsafe { rw_box_boxed_sinks(c, &sink, 1, 0, 2, 1, made.as_mut_ptr(), 2, &mut count,) },
         0,
         "{}",
         message(c)
     );
     assert_eq!(count, 2);
     round_trip(c, &made);
-    rx_ctx_free(c);
+    unsafe { rx_ctx_free(c.cast()) };
 }
 
 #[test]
@@ -138,7 +146,7 @@ fn no_box_is_chosen_for_a_kernel_with_one_axis_or_a_per_lane_input() {
     assert!(choose_box(context, &[plain], 1, 16).unwrap().is_none());
     let per_lane = assign(c, "p", leaf(c, "mutable", "m", &[]), &[]);
     assert!(choose_box(context, &[per_lane], 1, 16).unwrap().is_none());
-    rx_ctx_free(c);
+    unsafe { rx_ctx_free(c.cast()) };
 }
 
 #[test]
@@ -150,15 +158,17 @@ fn lowered_sinks_in_a_context_with_only_the_wings_kinds() {
     );
     let mut solve = 0;
     assert_eq!(
-        rx_make_op(
-            c,
-            c"lstsq".as_ptr(),
-            [a, b].as_ptr(),
-            2,
-            c"".as_ptr(),
-            0,
-            &mut solve
-        ),
+        unsafe {
+            rx_make_op(
+                c.cast(),
+                c"lstsq".as_ptr(),
+                [a, b].as_ptr(),
+                2,
+                c"".as_ptr(),
+                0,
+                &mut solve,
+            )
+        },
         0,
         "{}",
         message(c)
@@ -184,7 +194,7 @@ fn lowered_sinks_in_a_context_with_only_the_wings_kinds() {
     );
     assert_eq!(changed, 1);
     round_trip(c, &made);
-    rx_ctx_free(c);
+    unsafe { rx_ctx_free(c.cast()) };
 }
 
 #[test]
@@ -225,14 +235,14 @@ fn placed_sinks_in_a_context_with_only_the_wings_kinds() {
     };
     assert_eq!((st, changed), (0, 1), "{}", message(c));
     round_trip(c, &made);
-    rx_ctx_free(c);
+    unsafe { rx_ctx_free(c.cast()) };
 }
 
 #[test]
 fn declaring_twice_is_accepted() {
     let c = fresh();
     assert_eq!(unsafe { rw_declare_kinds(c) }, 0, "{}", message(c));
-    rx_ctx_free(c);
+    unsafe { rx_ctx_free(c.cast()) };
 }
 
 /// The embedded manifests are the files the build's files: when `WING_MANIFEST_SOURCE` names the
@@ -270,5 +280,5 @@ fn a_panic_inside_an_analysis_is_the_panic_status_with_its_message() {
     };
     assert_eq!(status, 4, "a sink that is no node of the context");
     assert!(message(c).starts_with("panic: "), "{}", message(c));
-    rx_ctx_free(c);
+    unsafe { rx_ctx_free(c.cast()) };
 }

@@ -1,6 +1,6 @@
 //! The class table of one context: the core classes from rcore's generated specs, plus the edges, the fixed slots and the kind
 //! string that core.json states per class. Dialect classes are appended by a declaration (dialect.rs).
-use rcore::json::{self, J};
+use codec::json::{self, J};
 use rcore::keytext::Val;
 use rcore::{ClassSpec, Rule, CLASSES};
 use std::collections::HashMap;

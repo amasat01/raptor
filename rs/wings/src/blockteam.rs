@@ -28,6 +28,8 @@ pub struct Block {
     pub read_back: bool,
     /// The input planes the stage reads in place (role and leaf), when it may.
     pub in_place: Vec<(&'static str, u32)>,
+    /// Whether the launch runs over an active set, so that its factor scratch starts at zero every run.
+    pub active_set: bool,
 }
 
 /// The factors of a block's payload; an ordered sum of a plain scalar or vector is the payload alone.
@@ -78,8 +80,15 @@ fn plane_reads(
     Ok(found)
 }
 
-/// The blocks among the reductions of a kernel, each with the plane it is stored to and whether the body reads it back.
-pub fn blocks(ctx: &Ctx, sinks: &[u32], order: &[u32], in_place: bool) -> R<Vec<Block>> {
+/// The blocks among the reductions of a kernel, each with the plane it is stored to, whether the body reads it back and whether
+/// the launch runs over an active set.
+pub fn blocks(
+    ctx: &Ctx,
+    sinks: &[u32],
+    order: &[u32],
+    in_place: bool,
+    active_set: bool,
+) -> R<Vec<Block>> {
     let mut stored: HashMap<u32, String> = HashMap::new();
     for &sink in sinks.iter().filter(|&&s| is_a(ctx, s, "BlockSumWrite")) {
         let (block, name) = (
@@ -110,6 +119,7 @@ pub fn blocks(ctx: &Ctx, sinks: &[u32], order: &[u32], in_place: bool) -> R<Vec<
             out,
             read_back,
             in_place: reads,
+            active_set,
         });
     }
     Ok(found)
@@ -132,17 +142,22 @@ pub fn keyed(ctx: &Ctx, block: &Block) -> R<Keyed> {
     })
 }
 
-/// The scratch of a block: the factors (`rows * p` and `rows * q` per lane) and, when the body reads the sum back, the block `g`.
+/// The scratch of a block: the factors (`rows * p` and `rows * q` per lane, starting at zero over an active set) and, when the body reads the sum back, the block `g`.
 fn planes(ctx: &Ctx, block: &Block, with_g: bool) -> Vec<Plane> {
     let (p, q, rows) = widths(ctx, block.node);
     let (u, v, _) = factors_of(ctx, block.node);
     let held = |role: &str| block.in_place.iter().any(|(r, _)| *r == role);
+    // over an active set only the listed samples store their rows, and the rest must read zero
+    let factor = |role: &str, per_lane: i64| Plane {
+        fill: block.active_set.then_some(0),
+        ..Plane::per_lane(plane_name(block, role), "real", per_lane)
+    };
     let mut out = vec![];
     if !held("u") {
-        out.push(Plane::per_lane(plane_name(block, "u"), "real", rows * p));
+        out.push(factor("u", rows * p));
     }
     if v.is_some_and(|v| v != u) && !held("v") {
-        out.push(Plane::per_lane(plane_name(block, "v"), "real", rows * q));
+        out.push(factor("v", rows * q));
     }
     if with_g {
         out.push(Plane {

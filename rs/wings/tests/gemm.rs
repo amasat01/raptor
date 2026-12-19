@@ -3,11 +3,11 @@
 //! Oracle: `tests/data/gemm_oracle.json`, frozen: recorded once from `eagle.gemm._route._Route` (the
 //! old route's own planning, now deleted) on each kernel for two lane counts; there is no recorder to rerun. Each case holds the kernel's IR dump, its sinks, its staged planes and
 //! the plans (null: the old route did not take the kernel).
+use codec::json::{parse, J};
+use raptor_door::decl::{rx_ctx_free, rx_ctx_new, rx_last_error, rx_load, RX_OK};
 use raptor_ir::record::Ctx;
-use raptor_support::safe::{rx_ctx_free, rx_ctx_new, rx_last_error, rx_load, RX_OK};
 use raptor_wings::contraction::recognize;
 use raptor_wings::gemm::{gemm_plan, Extent};
-use rcore::json::{parse, J};
 use std::ffi::CStr;
 
 /// The recorded cases of the oracle file.
@@ -19,19 +19,21 @@ const FREE_EXTENT_NOT_STATED: [&str; 2] = ["both_minor", "f_minor"];
 
 /// Loads a case's dump into a fresh context: the context and the handle of each dump position.
 fn load_case(case: &J) -> (*mut Ctx, Vec<u32>) {
-    let c = rx_ctx_new();
+    let c = unsafe { rx_ctx_new() }.cast::<Ctx>();
     let dump = case.get("dump").and_then(J::str).expect("dump text");
     let mut roots = vec![0u32; 4096];
     let mut n = 0;
-    let status = rx_load(
-        c,
-        dump.as_ptr().cast(),
-        dump.len(),
-        roots.as_mut_ptr(),
-        roots.len(),
-        &mut n,
-    );
-    let why = unsafe { CStr::from_ptr(rx_last_error(c)) }.to_string_lossy();
+    let status = unsafe {
+        rx_load(
+            c.cast(),
+            dump.as_ptr().cast(),
+            dump.len(),
+            roots.as_mut_ptr(),
+            roots.len(),
+            &mut n,
+        )
+    };
+    let why = unsafe { CStr::from_ptr(rx_last_error(c.cast_const().cast())) }.to_string_lossy();
     assert_eq!(status, RX_OK, "{why}");
     roots.truncate(n);
     (c, roots)
@@ -69,7 +71,7 @@ fn the_forward_product_of_every_recorded_kernel_is_the_one_the_old_route_planned
         panic!("cases is an object")
     };
     let mut stated = 0;
-    for (name, case) in cases {
+    for (name, case) in cases.iter() {
         let (c, roots) = load_case(case);
         let sinks: Vec<u32> = case
             .get("sinks")
@@ -94,9 +96,9 @@ fn the_forward_product_of_every_recorded_kernel_is_the_one_the_old_route_planned
         // SAFETY: `c` is the live context made above; nothing else holds it.
         let found = recognize(unsafe { &mut *c }, &sinks, &staged).expect("an answer");
         let plan = found.as_ref().and_then(gemm_plan);
-        rx_ctx_free(c);
+        unsafe { rx_ctx_free(c.cast()) };
         let J::Null = case.get("plans").expect("plans") else {
-            if FREE_EXTENT_NOT_STATED.contains(&name.as_str()) {
+            if FREE_EXTENT_NOT_STATED.contains(&&**name) {
                 assert!(
                     plan.is_none(),
                     "{name}: stated a shape the strides do not state"

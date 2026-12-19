@@ -5,6 +5,10 @@ edition = "2021"
 license = "Apache-2.0"
 
 [dependencies]
+raptor_door = { path = "../door" }
 raptor_ir = { path = "../ir" }
 rcore = { path = "../core" }
 raptor_wings = { path = "../wings" }
+
+[dev-dependencies]
+codec = { path = "../codec" }

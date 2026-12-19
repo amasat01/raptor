@@ -3,10 +3,10 @@
 //! Oracle: `tests/data/contraction_oracle.json`, frozen: recorded once from the old recogniser
 //! (`hawk.passes.contraction.recognize`, now deleted) on each kernel; there is no recorder to rerun. Each case holds the kernel's IR dump, its sinks as positions in the dump,
 //! the names of its staged planes and the record the old recogniser answered (null: not a contraction).
+use codec::json::{parse, J};
+use raptor_door::decl::{rx_ctx_free, rx_ctx_new, rx_last_error, rx_load, RX_OK};
 use raptor_ir::record::Ctx;
-use raptor_support::safe::{rx_ctx_free, rx_ctx_new, rx_last_error, rx_load, RX_OK};
 use raptor_wings::contraction::{recognize, Contraction, OperandRole, Stride, TermForm};
-use rcore::json::{parse, J};
 use std::ffi::CStr;
 
 /// The recorded cases of the oracle file.
@@ -121,7 +121,7 @@ fn check(name: &str, got: Option<Contraction>, want: &J) {
         assert_eq!(op.name, text(row, "name"), "{who}");
         let stride = match row.get("reduce_stride") {
             Some(J::Num(n)) => Some(Stride::Int(*n as i64)),
-            Some(J::Str(s)) => Some(Stride::Symbol(s.clone())),
+            Some(J::Str(s)) => Some(Stride::Symbol(s.to_string())),
             _ => None,
         };
         assert_eq!(op.reduce_stride, stride, "{who}");
@@ -143,19 +143,21 @@ fn check(name: &str, got: Option<Contraction>, want: &J) {
 
 /// Loads a case's dump into a fresh context: the context and the handle of each dump position.
 fn load_case(case: &J) -> (*mut Ctx, Vec<u32>) {
-    let c = rx_ctx_new();
+    let c = unsafe { rx_ctx_new() }.cast::<Ctx>();
     let dump = case.get("dump").and_then(J::str).expect("dump text");
     let mut roots = vec![0u32; 4096];
     let mut n = 0;
-    let status = rx_load(
-        c,
-        dump.as_ptr().cast(),
-        dump.len(),
-        roots.as_mut_ptr(),
-        roots.len(),
-        &mut n,
-    );
-    let why = unsafe { CStr::from_ptr(rx_last_error(c)) }.to_string_lossy();
+    let status = unsafe {
+        rx_load(
+            c.cast(),
+            dump.as_ptr().cast(),
+            dump.len(),
+            roots.as_mut_ptr(),
+            roots.len(),
+            &mut n,
+        )
+    };
+    let why = unsafe { CStr::from_ptr(rx_last_error(c.cast_const().cast())) }.to_string_lossy();
     assert_eq!(status, RX_OK, "{why}");
     roots.truncate(n);
     (c, roots)
@@ -169,7 +171,7 @@ fn every_recorded_kernel_is_recognised_as_the_old_recogniser_did() {
         panic!("cases is an object")
     };
     assert!(cases.len() >= 20, "{} cases", cases.len());
-    for (name, case) in cases {
+    for (name, case) in cases.iter() {
         let (c, roots) = load_case(case);
         let sinks: Vec<u32> = case
             .get("sinks")
@@ -191,6 +193,6 @@ fn every_recorded_kernel_is_recognised_as_the_old_recogniser_did() {
         // SAFETY: `c` is the live context made above; nothing else holds it.
         let got = recognize(unsafe { &mut *c }, &sinks, &staged).expect("an answer");
         check(name, got, case.get("record").expect("record"));
-        rx_ctx_free(c);
+        unsafe { rx_ctx_free(c.cast()) };
     }
 }

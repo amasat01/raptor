@@ -1,7 +1,7 @@
-// Generates the class specs (class names, slots, dedup recipes, watch flags, constants) from rs/core/data/core.json, the manifest of
-// the core kinds. No dependency: the reader is src/json.rs, shared with the binding.
-#[path = "src/json.rs"]
-pub mod json;
+// Generates the class specs (class names, slots, dedup recipes, watch flags, constants) and the derivative rule tables from
+// rs/core/data/core.json, the manifest of the core kinds, as static data a context reads without building. The reader is the codec crate's.
+use codec::json;
+mod compile_checks;
 use std::{env, fs, path::Path};
 /// A string as a quoted Rust literal.
 fn q(s: &str) -> String {
@@ -389,6 +389,50 @@ fn emit_classes(cl: &[ClassRow], out: &mut String) {
     out.push_str("];\n");
 }
 
+/// Writes `CONTRACT`, the manifest's `contract`: the number of the IR's meaning (kinds, dtypes, fields, rules) and of the dump
+/// that carries it. Refuses a value that is not a whole number from 1 to `u32::MAX`.
+fn emit_contract(m: &json::J, out: &mut String) {
+    let contract = match m.get("contract") {
+        Some(json::J::Num(n)) if n.fract() == 0.0 && *n >= 1.0 && *n <= f64::from(u32::MAX) => {
+            *n as u32
+        }
+        other => panic!("core.json: `contract` must be a whole number from 1, got {other:?}"),
+    };
+    out.push_str(&format!(
+        "/// The IR contract: the number of the meaning of the kinds, dtypes, fields and rules, and of the dump that carries them.\npub const CONTRACT: u32 = {contract};\n"
+    ));
+}
+
+/// A JSON value as the source of a `codec::json::J` constant expression, every text and list borrowed.
+fn json_source(v: &json::J) -> String {
+    match v {
+        json::J::Null => "J::Null".into(),
+        json::J::Bool(b) => format!("J::Bool({b})"),
+        json::J::Num(n) => format!("J::Num({n:?})"),
+        json::J::Str(s) => format!("J::Str(Cow::Borrowed({}))", q(s)),
+        json::J::Arr(a) => {
+            let items: Vec<String> = a.iter().map(json_source).collect();
+            format!("J::Arr(Cow::Borrowed(&[{}]))", items.join(", "))
+        }
+        json::J::Obj(o) => {
+            let members: Vec<String> = o
+                .iter()
+                .map(|(k, x)| format!("(Cow::Borrowed({}), {})", q(k), json_source(x)))
+                .collect();
+            format!("J::Obj(Cow::Borrowed(&[{}]))", members.join(", "))
+        }
+    }
+}
+
+/// Writes `RULE_TABLES`, the manifest's `rules` section (the derivative templates, defs and modes) as a static document.
+fn emit_rule_tables(m: &json::J, out: &mut String) {
+    let rules = m.get("rules").unwrap_or(&json::J::Null);
+    out.push_str(&format!(
+        "/// The manifest's `rules` section: the derivative templates, the defs and the modes, as written in core.json.\n#[allow(clippy::approx_constant)] // the numbers are the manifest's, written as it states them\npub static RULE_TABLES: J = {};\n",
+        json_source(rules)
+    ));
+}
+
 /// Writes the generated specs file into the build output directory.
 fn main() {
     println!("cargo:rerun-if-changed=data/core.json");
@@ -397,12 +441,17 @@ fn main() {
     let integers = read_integers(&m).unwrap_or_else(|e| panic!("{e}"));
     emit_constants(&m, &integers, &mut out);
     emit_facts(&m, &mut out);
+    emit_contract(&m, &mut out);
     let kinds = m.get("kinds").unwrap().arr();
     let cl = read_classes(kinds);
     emit_rules(kinds, &mut out);
     emit_classes(&cl, &mut out);
+    emit_rule_tables(&m, &mut out);
     let dir = env::var("OUT_DIR").unwrap();
     fs::write(Path::new(&dir).join("specs.rs"), out).unwrap();
+    let mut programs = String::new();
+    compile_checks::emit_checks(&m, &mut programs).unwrap_or_else(|e| panic!("core.json: {e}"));
+    fs::write(Path::new(&dir).join("checks.rs"), programs).unwrap();
     let mut rows = String::new();
     emit_integers(&integers, &mut rows);
     fs::write(Path::new(&dir).join("integers.rs"), rows).unwrap();

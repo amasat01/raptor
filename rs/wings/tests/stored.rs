@@ -1,9 +1,9 @@
 //! The cell sinks of a reduction over samples. Oracle: tests/data/stored.json, recorded from the previous Python function on the same
 //! reductions (structural text, one line per distinct node in post-order).
+use codec::json::{self, J};
 use raptor_ir::record::Ctx;
 use raptor_ir::value::{parse, text_val, ttype_val, Val};
 use raptor_wings::cells::{companion_slots, stored, stored_over};
-use rcore::json::{self, J};
 use std::collections::HashMap;
 
 /// A node of the class from its parameters.

@@ -1,14 +1,14 @@
 {
  "name": "raptor",
- "version": "0",
- "contract": "1",
+ "contract": 2,
  "dialect": "core",
  "integers": {
   "dtypes": [
    {"dtype": "i32", "bits": 32, "signed": true, "arithmetic": "index"},
    {"dtype": "i64", "bits": 64, "signed": true, "arithmetic": "index"},
    {"dtype": "int32", "bits": 32, "signed": true, "arithmetic": "plane"},
-   {"dtype": "uint32", "bits": 32, "signed": false, "arithmetic": "plane"}
+   {"dtype": "uint32", "bits": 32, "signed": false, "arithmetic": "plane"},
+   {"dtype": "uint64", "bits": 64, "signed": false, "arithmetic": "plane"}
   ],
   "address": {"bits": 32, "signed": false, "wide_bits": 64}
  },
@@ -91,9 +91,9 @@
   ],
   "UPDATE_OPS": ["store", "add", "min", "max", "and", "or", "xor", "exchange", "compare_exchange"],
   "UPDATE_BIT_OPS": ["and", "or", "xor"],
-  "UPDATE_BIT_DTYPES": ["i32", "i64", "int32", "uint32"],
+  "UPDATE_BIT_DTYPES": ["i32", "i64", "int32", "uint32", "uint64"],
   "UPDATE_ORDERED_OPS": ["min", "max"],
-  "UPDATE_ORDERED_DTYPES": ["f64", "f32", "i32", "i64", "int32", "uint32"],
+  "UPDATE_ORDERED_DTYPES": ["f64", "f32", "i32", "i64", "int32", "uint32", "uint64"],
   "UPDATE_SCALAR_OPS": ["and", "or", "xor", "exchange", "compare_exchange"],
   "UPDATE_OPS_RETURNING": ["add", "exchange", "compare_exchange"],
   "UPDATE_CONFLICTS": ["unique", "any"],
@@ -249,7 +249,9 @@
   "CAST_TARGETS": [
    "int32",
    "uint32",
+   "uint64",
    "i32",
+   "i64",
    "f64"
   ],
   "LINALG_FACTORISATIONS": [
@@ -397,10 +399,6 @@
    "splits_by_branch: a dispatch whose branches run as units of their own, the samples grouped by branch (the segmented strategy)",
    "counts_branch_mix: a dispatch that also counts the samples of each branch in a plane of its own (the auto strategy)"
   ],
-  "schema.SCHEMA_VERSION": 1,
-  "schema.MAX_SCHEMA_VERSION": 3,
-  "schema.AETHER_ABI_V1": "aether-abi/1",
-  "schema.AETHER_ABI_V2": "aether-abi/2",
   "schema.EXEC_KEYS": [
    "exec_targets",
    "exec_access",
@@ -491,7 +489,8 @@
    "i64",
    "bool",
    "int32",
-   "uint32"
+   "uint32",
+   "uint64"
   ],
   "ir.ACCESS_RANK": [
    "sample_local",
@@ -500,125 +499,6 @@
   ],
   "ir.BODY_KEY_HEX": 32
  },
- "records": [
-  {
-   "name": "TensorType",
-   "fields": [
-    "shape",
-    "dtype",
-    "tag=None"
-   ]
-  },
-  {
-   "name": "Wire",
-   "fields": [
-    "name",
-    "role",
-    "shape=()",
-    "dtype='f64'",
-    "tag=None"
-   ]
-  },
-  {
-   "name": "Slot",
-   "fields": [
-    "role",
-    "name",
-    "ttype"
-   ]
-  },
-  {
-   "name": "Access",
-   "home": "access",
-   "kind": "namedtuple",
-   "fields": [
-    "cls",
-    "op=None"
-   ]
-  },
-  {
-   "name": "DispatchInfo",
-   "home": "walk",
-   "fields": [
-    "name",
-    "K",
-    "strategy=''",
-    "units=()",
-    "selector_reads=()",
-    "static_selector=False"
-   ]
-  },
-  {
-   "name": "PlaneDecl",
-   "home": "protocols.unit",
-   "fields": [
-    "name",
-    "form",
-    "ttype",
-    "axes=()",
-    "staged=False",
-    "grid=()",
-    "sorted=False",
-    "shared=()",
-    "meta=()"
-   ]
-  },
-  {
-   "name": "LoweredUnit",
-   "home": "protocols.unit",
-   "eq": false,
-   "fields": [
-    "ir_version",
-    "name",
-    "walk_digest",
-    "source_digest",
-    "declaration_digest",
-    "sinks",
-    "walk",
-    "planes",
-    "returns",
-    "mode",
-    "kind",
-    "form",
-    "settings",
-    "cost",
-    "_memo={}"
-   ]
-  },
-  {
-   "name": "SegmentInfo",
-   "home": "segment",
-   "kind": "namedtuple",
-   "fields": [
-    "j",
-    "K",
-    "offsets",
-    "dispatch_name",
-    "units",
-    "static_selector=False",
-    "selector_reads=()"
-   ]
-  },
-  {
-   "name": "ClassifyUnit",
-   "home": "segment",
-   "fields": [
-    "name",
-    "sinks",
-    "walk"
-   ]
-  },
-  {
-   "name": "SegmentUnit",
-   "home": "segment",
-   "fields": [
-    "name",
-    "sinks",
-    "walk",
-    "segment"
-   ]
-  }
- ],
  "checks": {
   "node_base": {
    "params": [

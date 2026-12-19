@@ -23,10 +23,12 @@ int rx_integer(const char* dtype, rx_integer_row* row);
 #define RAPTOR_I64_BITS 64
 #define RAPTOR_INT32_BITS 32
 #define RAPTOR_UINT32_BITS 32
+#define RAPTOR_UINT64_BITS 64
 typedef int32_t raptor_i32;
 typedef int64_t raptor_i64;
 typedef int32_t raptor_int32;
 typedef uint32_t raptor_uint32;
+typedef uint64_t raptor_uint64;
 
 #ifndef RAPTOR_ADDRESS_BITS
 #define RAPTOR_ADDRESS_BITS 32

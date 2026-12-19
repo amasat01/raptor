@@ -1,6 +1,6 @@
 //! The cut of a kernel at its reductions over samples and the plain form of its block sums, each on a small hand-made kernel.
+use raptor_door::decl::{rx_ctx_free, rx_ctx_new, rx_last_error, rx_make};
 use raptor_ir::record::Ctx;
-use raptor_support::safe::{rx_ctx_free, rx_ctx_new, rx_last_error, rx_make};
 use raptor_wings::blocks::{plain_blocks, BlockLimits, LinalgForm};
 use raptor_wings::declare::rw_declare_kinds;
 use raptor_wings::stages::{stages, Space, StageFacts, Stages};
@@ -26,14 +26,16 @@ fn facts() -> StageFacts {
         serial: false,
         team,
         in_place: true,
+        active_set: false,
         scatter: (256, 32),
         winners: vec![],
         companions: vec![],
+        index_width: rcore::integers::IndexWidth::of_bits(32).unwrap(),
     }
 }
 
 fn fresh() -> *mut Ctx {
-    let c = rx_ctx_new();
+    let c = unsafe { rx_ctx_new() }.cast::<Ctx>();
     assert_eq!(unsafe { rw_declare_kinds(c) }, 0);
     c
 }
@@ -46,21 +48,23 @@ fn make(c: *mut Ctx, class: &str, dtype: &str, shape: &[i64], ops: &[u32], field
         CString::new(fields).unwrap(),
     );
     let mut out = 0;
-    let status = rx_make(
-        c,
-        class.as_ptr(),
-        dtype.as_ptr(),
-        shape.as_ptr(),
-        shape.len(),
-        std::ptr::null(),
-        ops.as_ptr(),
-        ops.len(),
-        f.as_ptr(),
-        f.as_bytes().len(),
-        &mut out,
-    );
+    let status = unsafe {
+        rx_make(
+            c.cast(),
+            class.as_ptr(),
+            dtype.as_ptr(),
+            shape.as_ptr(),
+            shape.len(),
+            std::ptr::null(),
+            ops.as_ptr(),
+            ops.len(),
+            f.as_ptr(),
+            f.as_bytes().len(),
+            &mut out,
+        )
+    };
     assert_eq!(status, 0, "{}", unsafe {
-        CStr::from_ptr(rx_last_error(c)).to_string_lossy()
+        CStr::from_ptr(rx_last_error(c.cast_const().cast())).to_string_lossy()
     });
     out
 }
@@ -123,7 +127,7 @@ fn a_value_read_after_its_sum_is_cut_into_two_stages() {
         stages(unsafe { &mut *c }, &[plain], &facts()).unwrap(),
         Stages::Whole
     );
-    rx_ctx_free(c);
+    unsafe { rx_ctx_free(c.cast()) };
 }
 
 /// The sum over all samples of `x`, and `sum(x) + 1`.
@@ -173,7 +177,7 @@ fn a_per_run_store_alone_is_a_stage_that_runs_once_after_the_cell() {
     assert_eq!(cut.stages[1].cells_in, ["cut0"]);
     assert_eq!(cut.stages[1].sinks.len(), 1);
     assert!(cut.stages[1].recomputed.is_empty() && cut.stages[1].team.is_none());
-    rx_ctx_free(c);
+    unsafe { rx_ctx_free(c.cast()) };
 }
 
 /// Beside a sample sink that reads the same sum, the once stage comes first and holds only the per-run store.
@@ -206,7 +210,7 @@ fn a_per_run_store_beside_a_sample_sink_is_its_own_stage_before_it() {
     assert_eq!(once, [false, true, false]);
     assert_eq!(cut.stages[1].sinks.len(), 1);
     assert_eq!(cut.stages[2].sinks.len(), 1);
-    rx_ctx_free(c);
+    unsafe { rx_ctx_free(c.cast()) };
 }
 
 /// A store of a value that also reads a sample is per sample, so it is no once stage.
@@ -228,7 +232,7 @@ fn a_store_that_reads_a_per_sample_value_is_not_a_once_stage() {
         panic!("not cut")
     };
     assert!(cut.stages.iter().all(|s| s.space == Space::Lanes));
-    rx_ctx_free(c);
+    unsafe { rx_ctx_free(c.cast()) };
 }
 
 /// A block sum the thread form does not keep is written as the keyed accumulates of its plain sum.
@@ -270,7 +274,7 @@ fn a_block_sum_is_written_per_entry_under_the_thread_form() {
     assert_eq!(thread.map(|sinks| sinks.len()), Some(1));
     let team = plain_blocks(unsafe { &mut *c }, &[write], LinalgForm::Team, &limits).unwrap();
     assert_eq!(team, None);
-    rx_ctx_free(c);
+    unsafe { rx_ctx_free(c.cast()) };
 }
 
 /// A team-form solve in the body of a loop is a launch of its own, so the split refuses it by name (it once indexed the depths
@@ -351,7 +355,7 @@ fn a_team_op_inside_a_loop_is_refused_by_name() {
             && why.contains("cannot sit inside a loop of the body"),
         "{why}"
     );
-    rx_ctx_free(c);
+    unsafe { rx_ctx_free(c.cast()) };
 }
 
 /// The warp row of the device card for the values of an order-32 `eigh`.
@@ -419,7 +423,7 @@ fn eigh_steps(n: i64, vectors: bool, arm: bool, facts: &StageFacts) -> Vec<(i64,
             .collect(),
         _ => vec![],
     };
-    rx_ctx_free(c);
+    unsafe { rx_ctx_free(c.cast()) };
     steps
 }
 
@@ -540,7 +544,7 @@ fn an_eigh_in_a_loop_body_keeps_the_per_lane_form() {
         stages(unsafe { &mut *c }, &[looped], &facts).unwrap(),
         Stages::Whole
     );
-    rx_ctx_free(c);
+    unsafe { rx_ctx_free(c.cast()) };
 }
 
 /// Oracle: the design written by hand: a minimum in lane order into a plane that states a winner plane is one launch that folds
@@ -585,7 +589,45 @@ fn a_minimum_in_lane_order_with_a_winner_plane_is_followed_by_a_launch_that_reco
     assert_eq!(found, Stages::Whole);
     let found = stages(unsafe { &mut *c }, &[in_lane_order], &facts()).unwrap();
     assert_eq!(found, Stages::Whole);
-    rx_ctx_free(c);
+    unsafe { rx_ctx_free(c.cast()) };
+}
+
+/// Oracle: the integer table's rows: the launch that records the winners writes lane numbers of the unsigned plane of the stated
+/// index width's bits, cast from the lane.
+#[test]
+fn the_winners_are_recorded_in_the_unsigned_plane_of_the_stated_index_width() {
+    for (bits, lanes) in [(32, "uint32"), (64, "uint64")] {
+        let c = fresh();
+        let x = read(c, "x");
+        let key = make(
+            c,
+            "Leaf",
+            "i32",
+            &[],
+            &[],
+            "((\"kind\", \"vocab_read\"), (\"role\", \"plane_in\"), (\"name\", \"key\"), (\"quantity\", None), (\"wire_index\", 1), (\"sorted\", False))",
+        );
+        let fold = make(
+            c,
+            "Update",
+            "f64",
+            &[],
+            &[x, key],
+            "((\"kind\", \"update\"), (\"name\", \"best\"), (\"role\", \"plane_out\"), (\"op\", \"min\"), (\"order\", \"lane\"), (\"reduced\", None), (\"axes\", ((\"bin\", 4),)))",
+        );
+        let mut ranked = facts();
+        ranked.winners = vec![("best_winner".into(), "best".into())];
+        ranked.index_width = rcore::integers::IndexWidth::of_bits(bits).unwrap();
+        let Stages::Cut(cut) = stages(unsafe { &mut *c }, &[fold], &ranked).unwrap() else {
+            panic!("{bits}: not cut")
+        };
+        let ctx = unsafe { &*c };
+        let record = &ctx.nodes[cut.stages[1].sinks[0] as usize];
+        let lane = &ctx.nodes[record.ops[0] as usize];
+        assert_eq!(record.dtype, lanes, "{bits}: the winner plane's dtype");
+        assert_eq!(lane.dtype, lanes, "{bits}: the lane number's dtype");
+        unsafe { rx_ctx_free(c.cast()) };
+    }
 }
 
 /// Oracle: the design written by hand: a kernel that stores into a plane, records the winners of that plane's elements itself and
@@ -643,7 +685,7 @@ fn a_winner_plane_a_kernel_writes_and_reads_is_written_in_the_launches_before_it
         stages(unsafe { &mut *c }, &sinks, &facts()).unwrap(),
         Stages::Whole
     );
-    rx_ctx_free(c);
+    unsafe { rx_ctx_free(c.cast()) };
 }
 
 /// Oracle: the ordered keyed add `acc[key] += x` written by hand. A target that runs its lanes in lane order keeps it as one kernel;
@@ -674,7 +716,7 @@ fn an_ordered_keyed_add_is_one_kernel_where_the_lanes_run_in_lane_order() {
         stages(unsafe { &mut *c }, &[add], &facts()).unwrap(),
         Stages::Cut(_)
     ));
-    rx_ctx_free(c);
+    unsafe { rx_ctx_free(c.cast()) };
 }
 
 /// A sum of `x` over the lanes of a key that keeps the axes `kept` (a text of pairs), the key being the lane index.
@@ -729,7 +771,7 @@ fn a_per_key_store_is_a_stage_over_the_keys_after_the_keyed_fold() {
     assert_eq!(cut.keyed.len(), 1);
     assert_eq!(cut.keyed[0].kept, [(Some("a".into()), Some(3))]);
     assert!(cut.stages[1].team.is_none());
-    rx_ctx_free(c);
+    unsafe { rx_ctx_free(c.cast()) };
 }
 
 /// A store of a value that reads a keyed sum and a per-lane leaf is per lane, and so is one whose plane keeps other axes than the
@@ -756,5 +798,5 @@ fn a_store_that_is_not_per_key_over_the_planes_axes_is_no_keys_stage() {
         };
         assert!(cut.stages.iter().all(|s| s.space == Space::Lanes));
     }
-    rx_ctx_free(c);
+    unsafe { rx_ctx_free(c.cast()) };
 }

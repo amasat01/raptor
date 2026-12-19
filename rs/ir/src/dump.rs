@@ -1,6 +1,6 @@
 //! The text dump of a node graph and its loader.
 //!
-//! Format `raptor.ir.dump/1`: the header line, then one line `n|<Class>|<dtype>|<shape>|<tag>|<operands>|<fields>` per node of the
+//! Format `raptor.ir.dump/<contract>`, the IR contract of the core manifest (`rcore::CONTRACT`): the header line, then one line `n|<Class>|<dtype>|<shape>|<tag>|<operands>|<fields>` per node of the
 //! reachable set (operands and every node reference held in a field), in ascending handle order, then one line `root|#p` per root.
 //! Every node reference is written as the position p of the node among the `n|` lines. The dump holds the state of each node; keys
 //! and digests are recomputed by whoever loads.
@@ -11,8 +11,13 @@ use crate::record::{refuse, Ctx, Fault};
 use crate::value::{parse, text_val, Val};
 use std::ffi::{c_char, c_int};
 
-/// The first line of a dump: the format and its version.
-const HEADER: &str = "raptor.ir.dump/1";
+/// The format named by the first line of a dump, before the IR contract the dump is written for.
+const FORMAT: &str = "raptor.ir.dump/";
+
+/// The first line of a dump this build writes and reads: the format and this build's IR contract.
+fn header() -> String {
+    format!("{FORMAT}{}", rcore::CONTRACT)
+}
 
 /// Every node reference inside a value.
 pub fn refs(v: &Val, out: &mut Vec<u32>) {
@@ -83,7 +88,7 @@ fn positions(c: &Ctx, roots: &[u32]) -> Result<(Vec<bool>, Vec<u32>), Fault> {
 /// The text of the nodes reachable from `roots`, one line per node.
 fn dump(c: &Ctx, roots: &[u32]) -> Result<String, Fault> {
     let (seen, pos) = positions(c, roots)?;
-    let mut out = format!("{HEADER}\n");
+    let mut out = format!("{}\n", header());
     let mut at = |h: u32| -> Result<u32, String> { Ok(pos[h as usize]) };
     for h in (0..seen.len()).filter(|&h| seen[h]) {
         let n = &c.nodes[h];
@@ -231,13 +236,15 @@ fn load(c: &mut Ctx, text: &str) -> Result<Vec<u32>, Fault> {
     let body = text.strip_suffix('\n');
     let lines: Vec<&str> = body.unwrap_or(text).split('\n').collect();
     let at = |i: usize, m: &str| -> Fault { Fault::Refused(format!("line {}: {m}", i + 1)) };
-    if lines[0] != HEADER {
+    if lines[0] != header() {
         return Err(at(
             0,
-            &if lines[0].starts_with("raptor.ir.dump/") {
-                format!("unknown version {:?}", lines[0])
-            } else {
-                "wrong or missing header".into()
+            &match lines[0].strip_prefix(FORMAT) {
+                Some(contract) => format!(
+                    "an IR dump of contract {contract}; this build reads contract {}",
+                    rcore::CONTRACT
+                ),
+                None => "wrong or missing header".into(),
             },
         ));
     }

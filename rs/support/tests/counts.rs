@@ -1,9 +1,10 @@
 //! The counting plane a slot states: which plane a one-element count belongs to is a fact of the declaration, never read off a name.
+use raptor_ir::record::Ctx;
 mod common;
 use common::*;
+use raptor_door::decl::*;
 use raptor_ir::typed::RxPair;
 use raptor_ir::walkreads::rx_walk_counts;
-use raptor_support::safe::*;
 use std::ffi::{c_char, CString};
 
 /// The text of a pair part.
@@ -20,7 +21,7 @@ fn text(part: &raptor_ir::typed::RxPairPart) -> String {
 /// The walk over an integer plane `n` that an add updates and a plane `out` that a store updates, the slots declared as `declared`;
 /// the status of the canonical call and the walk.
 fn walk_of(declared: &str) -> (i32, *mut raptor_ir::record::Ctx, u32) {
-    let c = rx_ctx_new();
+    let c = unsafe { rx_ctx_new() }.cast::<Ctx>();
     let x = mk_of(
         c,
         "Leaf",
@@ -39,21 +40,23 @@ fn walk_of(declared: &str) -> (i32, *mut raptor_ir::record::Ctx, u32) {
     let declared = CString::new(declared).unwrap();
     let none: *const c_char = std::ptr::null();
     let mut walk = 0;
-    let status = rx_canonical(
-        c,
-        sinks.as_ptr(),
-        sinks.len(),
-        declared.as_ptr(),
-        none,
-        none,
-        &mut walk,
-    );
+    let status = unsafe {
+        rx_canonical(
+            c.cast(),
+            sinks.as_ptr(),
+            sinks.len(),
+            declared.as_ptr(),
+            none,
+            none,
+            &mut walk,
+        )
+    };
     (status, c, walk)
 }
 
 fn slot(name: &str, counts: &str) -> String {
     format!(
-        "(Slot(role='plane_out', name='{name}', ttype=TensorType(shape=(), dtype='i32', tag=None){counts}), )"
+        "(IndexWidth(bits=32), Slot(role='plane_out', name='{name}', ttype=TensorType(shape=(), dtype='i32', tag=None){counts}), )"
     )
 }
 

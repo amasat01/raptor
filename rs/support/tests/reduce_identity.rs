@@ -3,8 +3,8 @@
 //! any of them computes something else, so no walk may merge it with the other.
 mod common;
 use common::*;
+use raptor_door::decl::*;
 use raptor_ir::record::Ctx;
-use raptor_support::safe::*;
 use std::ffi::CStr;
 
 /// A reduction `sum` over a real leaf, with the extra fields `extra`, and the keyed operands when `keyed`.
@@ -30,23 +30,36 @@ fn walk(c: *mut Ctx, roots: &[u32]) -> (usize, String) {
     let mut w = 0;
     let none = std::ptr::null();
     assert_eq!(
-        rx_canonical(c, roots.as_ptr(), roots.len(), none, none, none, &mut w),
+        unsafe {
+            rx_canonical(
+                c.cast(),
+                roots.as_ptr(),
+                roots.len(),
+                none,
+                none,
+                none,
+                &mut w,
+            )
+        },
         RX_OK,
         "{}",
         err(c)
     );
     let mut order = [0u32; 16];
     let mut n = 0;
-    assert_eq!(rx_walk_order(c, w, order.as_mut_ptr(), 16, &mut n), RX_OK);
+    assert_eq!(
+        unsafe { rx_walk_order(c.cast(), w, order.as_mut_ptr(), 16, &mut n) },
+        RX_OK
+    );
     let mut d = [0 as std::ffi::c_char; 65];
-    assert_eq!(rx_digest(c, w, d.as_mut_ptr()), RX_OK);
+    assert_eq!(unsafe { rx_digest(c.cast(), w, d.as_mut_ptr()) }, RX_OK);
     let text = unsafe { CStr::from_ptr(d.as_ptr()) }.to_str().unwrap();
     (n, text.to_string())
 }
 
 /// Two reductions with equal operation and operands, in one walk: the positions the walk holds and the digest it has.
 fn pair(keyed: bool, first: &str, second: &str) -> (usize, String) {
-    let c = rx_ctx_new();
+    let c = unsafe { rx_ctx_new() }.cast::<Ctx>();
     let a = reduce(c, keyed, first);
     let b = reduce(c, keyed, second);
     walk(c, &[sink(c, a), sink(c, b)])
@@ -54,7 +67,7 @@ fn pair(keyed: bool, first: &str, second: &str) -> (usize, String) {
 
 /// One reduction alone: its digest.
 fn alone(keyed: bool, extra: &str) -> String {
-    let c = rx_ctx_new();
+    let c = unsafe { rx_ctx_new() }.cast::<Ctx>();
     let a = reduce(c, keyed, extra);
     walk(c, &[sink(c, a)]).1
 }

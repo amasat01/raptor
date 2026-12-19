@@ -755,7 +755,8 @@ pub fn compute(kind: &str, ts: &[TT], lit: &Val) -> Checked<TT> {
     shaped(kind, ts, lit)
 }
 
-/// The type of a cast: the literal names the target dtype; refuses a target outside the list or a non-number operand.
+/// The type of a cast: the literal names the target dtype; refuses a target outside the list or a non-number operand. A real cast
+/// to any integer dtype, `i64` and `uint64` included, truncates toward zero and saturates at the dtype's range; NaN gives 0.
 fn cast_type(ts: &[TT], lit: &Val) -> Checked<TT> {
     let ok = matches!(lit, Val::Str(s) if inn("CAST_TARGETS", s));
     if !ok {

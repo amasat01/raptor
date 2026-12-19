@@ -19,12 +19,12 @@ fn names(name: &str) -> Vec<&'static str> {
 }
 
 /// A manifest document with the given integer block and the two vocabularies the table is checked against.
-fn document(block: &str) -> build_script::json::J {
+fn document(block: &str) -> codec::json::J {
     let text = format!(
         r#"{{"consts": {{"ir.DTYPES": ["f64", "i32", "i64", "int32"],
             "UPDATE_BIT_DTYPES": ["i32", "i64", "int32"]}}, "integers": {block}}}"#
     );
-    build_script::json::parse(&text).unwrap()
+    codec::json::parse(&text).unwrap()
 }
 
 /// The block of the three integer rows with `bits` for the first one and `extra` rows appended.
@@ -114,6 +114,24 @@ fn a_count_of_4294967296_elements_needs_the_64_bit_address() {
     assert_eq!(integers::address_bits_for(4_294_967_296), 64);
 }
 
+/// Oracle: the table's rows: the unsigned plane row of the same bits as each index row; no other width is stated.
+#[test]
+fn a_stated_index_width_holds_sample_numbers_in_the_unsigned_plane_of_its_bits_and_no_other_width_is_stated(
+) {
+    let narrow = integers::IndexWidth::of_bits(32).unwrap();
+    let wide = integers::IndexWidth::of_bits(64).unwrap();
+    assert_eq!((narrow.bits(), narrow.sample_plane_dtype()), (32, "uint32"));
+    assert_eq!((wide.bits(), wide.sample_plane_dtype()), (64, "uint64"));
+    for bits in [0, 8, 16, 48, 128, -32, i64::MAX] {
+        let refusal = integers::IndexWidth::of_bits(bits).unwrap_err();
+        assert!(
+            refusal.contains(&format!("index width {bits}")),
+            "{refusal}"
+        );
+        assert!(refusal.contains("32, 64"), "{refusal}");
+    }
+}
+
 #[test]
 fn a_dtype_range_follows_its_bits_and_sign() {
     assert_eq!(integers::range("i32"), Some((-(1 << 31), (1 << 31) - 1)));
@@ -123,6 +141,24 @@ fn a_dtype_range_follows_its_bits_and_sign() {
         Some((i128::from(i64::MIN), i128::from(i64::MAX)))
     );
     assert_eq!(integers::range("f32"), None);
+}
+
+#[test]
+fn the_table_states_uint64_as_a_64_bit_unsigned_plane_row() {
+    let row = integers::of("uint64").expect("uint64 has a row");
+    assert_eq!(
+        (row.bits, row.signed, row.arithmetic),
+        (64, false, integers::Arithmetic::Plane)
+    );
+    assert_eq!(integers::range("uint64"), Some((0, i128::from(u64::MAX))));
+    assert!(names("INT_PLANE_DTYPES").contains(&"uint64"));
+    assert!(!names("INTEGER_SIGNED").contains(&"uint64"));
+    let header = integers::c_header();
+    assert!(
+        header.contains("#define RAPTOR_UINT64_BITS 64\n")
+            && header.contains("typedef uint64_t raptor_uint64;\n"),
+        "{header}"
+    );
 }
 
 #[test]
@@ -144,7 +180,7 @@ fn the_pair_lists_the_binding_serves_follow_the_rows() {
     let bits = names("INTEGER_BITS");
     assert_eq!(
         bits,
-        ["i32", "32", "i64", "64", "int32", "32", "uint32", "32"]
+        ["i32", "32", "i64", "64", "int32", "32", "uint32", "32", "uint64", "64"]
     );
     assert_eq!(names("INTEGER_SIGNED"), ["i32", "i64", "int32"]);
 }

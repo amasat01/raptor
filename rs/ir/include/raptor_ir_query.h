@@ -14,6 +14,8 @@ extern "C" {
    node or walk the context does not hold. */
 int rx_in_loop_body(rx_ctx* ctx, rx_walk walk, rx_node node, int* out);
 
+/* How many nodes the context holds: every handle below it is a node of the context. */
+int rx_node_count(rx_ctx* ctx, size_t* out);
 int rx_walk_order(rx_ctx* ctx, rx_walk walk, rx_node* buf, size_t cap, size_t* n);
 
 /* Whether the walk binds the slot (role, name): *out is 1 when its argument list holds that pair, else 0. */

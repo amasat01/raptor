@@ -1,7 +1,7 @@
 //! Tests of the chain composition, the cut rule and the pieces, on a chain of two small kernels: the first writes `y` from `x`,
 //! the second writes `z` from `y`.
+use raptor_door::decl::{rx_ctx_free, rx_ctx_new, rx_last_error, rx_make};
 use raptor_ir::record::Ctx;
-use raptor_support::safe::{rx_ctx_free, rx_ctx_new, rx_last_error, rx_make};
 use raptor_wings::chain::{bind, cuts, pieces, FusionRow, Member};
 use std::collections::HashSet;
 use std::ffi::{CStr, CString};
@@ -14,20 +14,22 @@ fn make(c: *mut Ctx, cls: &str, ops: &[u32], fields: &str) -> u32 {
         CString::new(fields).unwrap(),
     );
     let mut out = 0;
-    let status = rx_make(
-        c,
-        cls.as_ptr(),
-        dtype.as_ptr(),
-        std::ptr::null(),
-        0,
-        std::ptr::null(),
-        ops.as_ptr(),
-        ops.len(),
-        f.as_ptr(),
-        f.as_bytes().len(),
-        &mut out,
-    );
-    let why = unsafe { CStr::from_ptr(rx_last_error(c)) }.to_string_lossy();
+    let status = unsafe {
+        rx_make(
+            c.cast(),
+            cls.as_ptr(),
+            dtype.as_ptr(),
+            std::ptr::null(),
+            0,
+            std::ptr::null(),
+            ops.as_ptr(),
+            ops.len(),
+            f.as_ptr(),
+            f.as_bytes().len(),
+            &mut out,
+        )
+    };
+    let why = unsafe { CStr::from_ptr(rx_last_error(c.cast_const().cast())) }.to_string_lossy();
     assert_eq!(status, 0, "{why}");
     out
 }
@@ -77,7 +79,7 @@ fn row(file: i64) -> FusionRow {
 
 #[test]
 fn binding_composes_the_members_into_one_set_of_sinks() {
-    let c = rx_ctx_new();
+    let c = unsafe { rx_ctx_new() }.cast::<Ctx>();
     let (first, second) = kernels(c);
     let members = [
         Member {
@@ -104,12 +106,12 @@ fn binding_composes_the_members_into_one_set_of_sinks() {
         1,
         "y is bound to exp(x), not read"
     );
-    rx_ctx_free(c);
+    unsafe { rx_ctx_free(c.cast()) };
 }
 
 #[test]
 fn a_wide_register_file_fuses_every_boundary() {
-    let c = rx_ctx_new();
+    let c = unsafe { rx_ctx_new() }.cast::<Ctx>();
     let (first, second) = kernels(c);
     let members = [
         Member {
@@ -123,12 +125,12 @@ fn a_wide_register_file_fuses_every_boundary() {
     ];
     let found = cuts(unsafe { &mut *c }, &members, &row(1000), (false, 1 << 16)).unwrap();
     assert!(found.is_empty());
-    rx_ctx_free(c);
+    unsafe { rx_ctx_free(c.cast()) };
 }
 
 #[test]
 fn a_cut_chain_hands_its_value_on_in_a_plane() {
-    let c = rx_ctx_new();
+    let c = unsafe { rx_ctx_new() }.cast::<Ctx>();
     let (first, second) = kernels(c);
     let members = [
         Member {
@@ -146,5 +148,5 @@ fn a_cut_chain_hands_its_value_on_in_a_plane() {
     assert_eq!(parts[0].planes[0].name, "hwc_y");
     assert_eq!(parts[0].planes[0].dtype, "real");
     assert!(parts[1].planes.is_empty());
-    rx_ctx_free(c);
+    unsafe { rx_ctx_free(c.cast()) };
 }

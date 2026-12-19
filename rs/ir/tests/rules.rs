@@ -2,11 +2,11 @@
 //! interpreter of the same manifest tables on the same operand graphs. Each case names a rule, the operand graph, and the
 //! structural text of the nodes the old run yielded (one line per distinct node in post-order, so creation order does not
 //! matter) or the refusal it gave. Every kind of every rule table has a case.
+use codec::json::{self, J};
 use raptor_ir::door::{rx_ctx_free, rx_ctx_new, RX_OK};
 use raptor_ir::record::{Ctx, Fault};
 use raptor_ir::rules::{rx_rule_factor, rx_rule_kinds};
 use raptor_ir::value::{parse, text_val, Val};
-use rcore::json::{self, J};
 use std::collections::HashMap;
 use std::ffi::{c_char, CString};
 
@@ -302,8 +302,8 @@ fn a_zero_states_the_literal_of_its_own_dtype_and_a_dtype_without_one_is_refused
     let mut ctx = Ctx::new().unwrap();
     assert_eq!(zero_literal(&mut ctx, "f64").unwrap(), Val::Float(0.0));
     assert_eq!(zero_literal(&mut ctx, "f32").unwrap(), Val::Float(0.0));
-    // the integer names the IR states: an index's (`i32`, `i64`) and an integer plane's (`int32`, `uint32`)
-    for integer in ["i32", "i64", "int32", "uint32"] {
+    // the integer names the IR states: an index's (`i32`, `i64`) and an integer plane's (`int32`, `uint32`, `uint64`)
+    for integer in ["i32", "i64", "int32", "uint32", "uint64"] {
         assert_eq!(
             zero_literal(&mut ctx, integer).unwrap(),
             Val::Int(0),
@@ -326,6 +326,7 @@ fn the_integer_dtypes_are_the_rows_of_the_integer_table_and_an_unknown_name_is_n
         ("i64", true, true),
         ("int32", true, false),
         ("uint32", true, false),
+        ("uint64", true, false),
         ("f64", false, false),
         ("bool", false, false),
         ("", false, false),

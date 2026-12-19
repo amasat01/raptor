@@ -1,7 +1,7 @@
 //! The kind lists the core composes (`LINALG_OPS`, `CAST`, `OP_KINDS`) through the constant-name door. Oracle:
 //! tests/data/kind_lists.json, the lists of the previous Python package.
+use codec::json;
 use raptor_ir::consts::names;
-use rcore::json;
 
 /// Each composed list is the previous package's list, in the same order.
 #[test]

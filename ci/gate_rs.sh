@@ -25,16 +25,16 @@ leg_fmt() {
 }
 
 leg_clippy() {
-  cargo clippy --release -j "$JOBS" -p rcore -p raptor_ir -p raptor_wings -p raptor_support --all-targets -- -D warnings >"$out" 2>&1
+  cargo clippy --release -j "$JOBS" -p rcore -p raptor_ir -p raptor_wings -p raptor_support -p codec -p raptor_door -p raptor_door_gen --all-targets -- -D warnings >"$out" 2>&1
   rc=$?; cargo_summary
-  echo "examined: 4 packages (rcore raptor_ir raptor_wings raptor_support; the allows each crate carries stay)"
+  echo "examined: 7 packages (rcore raptor_ir raptor_wings raptor_support codec raptor_door raptor_door_gen; the allows each crate carries stay)"
   [ $rc -eq 0 ] || { echo "RED: clippy"; return 1; }
 }
 
 leg_test() {
-  cargo test --release -j "$JOBS" -p rcore -p raptor_ir -p raptor_wings -p raptor_support >"$out" 2>&1
+  cargo test --release -j "$JOBS" -p rcore -p raptor_ir -p raptor_wings -p raptor_support -p codec -p raptor_door -p raptor_door_gen >"$out" 2>&1
   rc=$?; n=$(passed); grep -E "FAILED|panicked|^error" "$out" | head -5
-  echo "examined: $n tests passed in 4 packages"
+  echo "examined: $n tests passed in 7 packages"
   [ $rc -eq 0 ] || { echo "RED: cargo test"; return 1; }; need test "$n"
 }
 

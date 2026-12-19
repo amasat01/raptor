@@ -1,5 +1,6 @@
 //! The canonical walk of a kernel's sinks with the companion, finished-count, fused-steps and branch-mix rules, and the typed reads of
 //! the walk. Oracle: tests/data/walk.json, the finish, prior reads, dispatch groups and typed reads recorded from the previous Python `cells.walk`, and the digests of this build.
+use codec::json::{self, J};
 use raptor_ir::canon::declared_slots;
 use raptor_ir::record::{Ctx, Fault};
 use raptor_ir::typed::{RxPair, RxPairPart, RxType};
@@ -14,7 +15,6 @@ use raptor_wings::segment::{
     auto_dispatch, rw_group_plane_names, rw_walk_mix_slots, rw_walk_strategies, strategies,
     Strategy,
 };
-use rcore::json::{self, J};
 use std::ffi::{c_char, CStr, CString};
 
 /// A node of the class from its parameters.
@@ -76,7 +76,7 @@ fn case_sinks(c: &mut Ctx, name: &str) -> (Vec<u32>, String) {
     let per = ("plane_in", "vocab_read");
     let (x, y) = (leaf(c, per, "x", "f64"), leaf(c, per, "y", "f64"));
     let sum = |c: &mut Ctx, a, b| c.make_op("add", &[a, b], &Val::None).unwrap();
-    let mut declared = String::from("()");
+    let mut declared = String::from("(IndexWidth(bits=32),)");
     let sinks = match name {
         "no_companion" => vec![{
             let v = sum(c, x, y);
@@ -98,7 +98,7 @@ fn case_sinks(c: &mut Ctx, name: &str) -> (Vec<u32>, String) {
                 "uint32"
             };
             if name != "finishing" {
-                declared = format!("(Slot(role='lookup', name='finished_count', ttype=TensorType(shape=(), dtype='{dtype}', tag=None)),)");
+                declared = format!("(IndexWidth(bits=32), Slot(role='lookup', name='finished_count', ttype=TensorType(shape=(), dtype='{dtype}', tag=None)),)");
             }
             let done = c.make_op("gt", &[x, y], &Val::None).unwrap();
             vec![sink(c, "Assign", "o", x), sink(c, "Finish", "done", done)]
@@ -108,7 +108,7 @@ fn case_sinks(c: &mut Ctx, name: &str) -> (Vec<u32>, String) {
             vec![sink(c, "Assign", "o", d)]
         }
         "accum_compensated_and_plain" => {
-            declared = "(Slot(role='plane_out', name='a_c', ttype=TensorType(shape=(), dtype='f64', tag=None), companion_of='a'), Slot(role='plane_out', name='c_c', ttype=TensorType(shape=(), dtype='f64', tag=None), companion_of='c'))".into();
+            declared = "(IndexWidth(bits=32), Slot(role='plane_out', name='a_c', ttype=TensorType(shape=(), dtype='f64', tag=None), companion_of='a'), Slot(role='plane_out', name='c_c', ttype=TensorType(shape=(), dtype='f64', tag=None), companion_of='c'))".into();
             let write = |c: &mut Ctx, name: &str, value: u32, summation: &str| {
                 let fields = format!("(('kind', 'update'), ('name', '{name}'), ('role', 'plane_out'), ('op', 'add'), ('summation', '{summation}'), ('reduced', None))");
                 c.make("Update", "f64", &[], None, &[value], &fields)
@@ -129,7 +129,7 @@ fn case_sinks(c: &mut Ctx, name: &str) -> (Vec<u32>, String) {
             }]
         }
         "declared_slot" => {
-            declared = "(Slot(role='lookup', name='extra', ttype=TensorType(shape=(), dtype='i32', tag=None)),)".into();
+            declared = "(IndexWidth(bits=32), Slot(role='lookup', name='extra', ttype=TensorType(shape=(), dtype='i32', tag=None)),)".into();
             vec![sink(c, "Assign", "o", x)]
         }
         "prior_read" => {
@@ -483,7 +483,7 @@ fn a_stated_companion_is_paired_by_the_fact_not_by_its_name() {
     let mut c = Ctx::new().unwrap();
     let x = leaf(&mut c, ("plane_in", "vocab_read"), "x", "f64");
     let sinks = vec![sample_sum(&mut c, "s", x, "sum")];
-    let declared = "(Slot(role='plane_out', name='lanes', ttype=TensorType(shape=(), dtype='f64', tag=None), zeroed=True, companion_of='s'),)";
+    let declared = "(IndexWidth(bits=32), Slot(role='plane_out', name='lanes', ttype=TensorType(shape=(), dtype='f64', tag=None), zeroed=True, companion_of='s'),)";
     assert_eq!(
         companions_of(&mut c, &sinks, declared),
         [(Some("s".into()), Some("lanes".into()))]
@@ -499,7 +499,7 @@ fn a_plane_named_like_a_companion_but_not_stated_is_not_paired() {
         sample_sum(&mut c, "t", x, "max"),
         sink(&mut c, "Assign", "t_comp", x),
     ];
-    assert!(companions_of(&mut c, &sinks, "()").is_empty());
+    assert!(companions_of(&mut c, &sinks, "(IndexWidth(bits=32),)").is_empty());
 }
 
 /// A companion that compensates a plane the walk does not bind is refused by name.
@@ -508,7 +508,7 @@ fn a_stated_companion_of_an_unbound_plane_is_refused() {
     let mut c = Ctx::new().unwrap();
     let x = leaf(&mut c, ("plane_in", "vocab_read"), "x", "f64");
     let sinks = vec![sink(&mut c, "Assign", "o", x)];
-    let declared = "(Slot(role='plane_out', name='lanes', ttype=TensorType(shape=(), dtype='f64', tag=None), companion_of='nowhere'),)";
+    let declared = "(IndexWidth(bits=32), Slot(role='plane_out', name='lanes', ttype=TensorType(shape=(), dtype='f64', tag=None), companion_of='nowhere'),)";
     let got = kernel_walk(
         &mut c,
         &sinks,
@@ -554,7 +554,10 @@ fn a_correction_plane_without_the_old_suffix_is_the_stated_pair() {
     let mut c = Ctx::new().unwrap();
     let x = leaf(&mut c, ("plane_in", "vocab_read"), "x", "f64");
     let sinks = vec![compensated_add(&mut c, "total", x)];
-    let declared = format!("({},)", correction_slot("rounding", "total"));
+    let declared = format!(
+        "(IndexWidth(bits=32), {},)",
+        correction_slot("rounding", "total")
+    );
     assert_eq!(
         accum_pairs_of(&mut c, &sinks, &declared).unwrap(),
         [("rounding".to_string(), "total".to_string())]
@@ -570,7 +573,10 @@ fn a_plane_ending_in_the_old_suffix_is_not_taken_as_a_correction_plane() {
         compensated_add(&mut c, "total", x),
         sink(&mut c, "Assign", "total_c", x),
     ];
-    let declared = format!("({},)", correction_slot("rounding", "total"));
+    let declared = format!(
+        "(IndexWidth(bits=32), {},)",
+        correction_slot("rounding", "total")
+    );
     assert_eq!(
         accum_pairs_of(&mut c, &sinks, &declared).unwrap(),
         [("rounding".to_string(), "total".to_string())]
@@ -586,9 +592,38 @@ fn a_compensated_accumulate_without_a_declared_correction_plane_is_refused() {
         compensated_add(&mut c, "total", x),
         sink(&mut c, "Assign", "total_c", x),
     ];
-    let got = accum_pairs_of(&mut c, &sinks, "()");
+    let got = accum_pairs_of(&mut c, &sinks, "(IndexWidth(bits=32),)");
     assert!(
         matches!(&got, Err(Fault::Refused(m)) if m.contains("\"total\"") && m.contains("companion_of")),
         "{got:?}"
+    );
+}
+
+/// Oracle: the integer table's rows: a finishing kernel counts its finished samples in the unsigned plane of the stated index
+/// width's bits; a walk over no declaration states no width and is refused by name.
+#[test]
+fn the_finished_count_is_the_unsigned_plane_of_the_stated_index_width() {
+    for (bits, count) in [(32, "uint32"), (64, "uint64")] {
+        let mut c = Ctx::new().unwrap();
+        declare_kinds(&mut c).unwrap();
+        let (sinks, _) = case_sinks(&mut c, "finishing");
+        let declared = declared_slots(Some(&format!("(IndexWidth(bits={bits}),)"))).unwrap();
+        let w = kernel_walk(&mut c, &sinks, &declared, None, &[]).unwrap();
+        let held = c
+            .walk(w)
+            .unwrap()
+            .leaves
+            .iter()
+            .find(|(key, _)| key.1 == "finished_count");
+        assert_eq!(held.map(|(_, tt)| tt.dtype.as_str()), Some(count), "{bits}");
+    }
+    let mut c = Ctx::new().unwrap();
+    declare_kinds(&mut c).unwrap();
+    let (sinks, _) = case_sinks(&mut c, "finishing");
+    let got = kernel_walk(&mut c, &sinks, &declared_slots(None).unwrap(), None, &[]);
+    assert!(
+        matches!(&got, Err(Fault::Refused(m)) if m.contains("states no index width")),
+        "{:?}",
+        got.err().map(|e| matches!(e, Fault::Refused(_)))
     );
 }

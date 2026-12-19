@@ -1,7 +1,9 @@
 //! Dump and load through the door's C functions.
+use raptor_ir::record::Ctx;
 mod common;
 use common::*;
-use raptor_support::safe::*;
+use raptor_door::decl::*;
+use raptor_support::texts::rx_field;
 use rcore::keytext::py_str;
 
 fn leaf_line(n: &str) -> String {
@@ -10,31 +12,31 @@ fn leaf_line(n: &str) -> String {
 
 #[test]
 fn probe_expression_text() {
-    let c = rx_ctx_new();
+    let c = unsafe { rx_ctx_new() }.cast::<Ctx>();
     let h = expression(c);
-    let want = format!("raptor.ir.dump/1\n{}{}n|Op|f64|()|None|(#0, #1)|(('kind', 'add'), ('literal', None))\nn|Const|f64|()|None|()|(('literal', 2.0),)\n\
+    let want = format!("raptor.ir.dump/2\n{}{}n|Op|f64|()|None|(#0, #1)|(('kind', 'add'), ('literal', None))\nn|Const|f64|()|None|()|(('literal', 2.0),)\n\
                         n|Op|f64|()|None|(#2, #3)|(('kind', 'add'), ('literal', None))\nn|Assign|f64|()|None|(#4,)|(('kind', 'assign'), ('role', 'mutable'), ('name', 'y'), ('axes', ()))\nroot|#5\n",
                        leaf_line("a"), leaf_line("b"));
     assert_eq!(dump(c, &[h[5]]), want);
-    rx_ctx_free(c);
+    unsafe { rx_ctx_free(c.cast()) };
 }
 
 /// dump, load into a second context, dump again: equal; returns the second context's node count.
 fn round(c: *mut raptor_ir::record::Ctx, roots: &[u32]) -> (String, usize) {
     let t = dump(c, roots);
-    let d = rx_ctx_new();
+    let d = unsafe { rx_ctx_new() }.cast::<Ctx>();
     let (st, r) = load(d, &t);
     assert_eq!(st, RX_OK, "{}", err(d));
     assert_eq!(r.len(), roots.len());
     assert_eq!(dump(d, &r), t);
     let n = count(d);
-    rx_ctx_free(d);
+    unsafe { rx_ctx_free(d.cast()) };
     (t, n)
 }
 
 #[test]
 fn round_trips() {
-    let c = rx_ctx_new();
+    let c = unsafe { rx_ctx_new() }.cast::<Ctx>();
     let h = expression(c);
     assert_eq!(round(c, &[h[5]]).1, 6);
     // one object shared twice, two equal but separate objects
@@ -88,17 +90,17 @@ fn round_trips() {
             .replace("('quantity', None)", &format!("('quantity', {q})")),
     );
     assert!(round(c, &[l]).0.contains("Wire(name='a'"));
-    rx_ctx_free(c);
+    unsafe { rx_ctx_free(c.cast()) };
 }
 
 #[test]
 fn loop_round_trip() {
-    let c = rx_ctx_new();
+    let c = unsafe { rx_ctx_new() }.cast::<Ctx>();
     let (lp, sink) = a_loop(c);
     let (t, n) = round(c, &[lp]);
     assert_eq!(n, 6);
     // the loop's fields point at the records of its index, carry, next and body sink
-    let d = rx_ctx_new();
+    let d = unsafe { rx_ctx_new() }.cast::<Ctx>();
     let (_, r) = load(d, &t);
     let f = |n: &str| {
         let n = std::ffi::CString::new(n).unwrap();
@@ -109,13 +111,13 @@ fn loop_round_trip() {
         ("#2".into(), "(#3,)".into(), "(#0,)".into(), "(#4,)".into())
     );
     let _ = sink;
-    rx_ctx_free(d);
-    rx_ctx_free(c);
+    unsafe { rx_ctx_free(d.cast()) };
+    unsafe { rx_ctx_free(c.cast()) };
 }
 
 #[test]
 fn load_into_same_context_appends() {
-    let c = rx_ctx_new();
+    let c = unsafe { rx_ctx_new() }.cast::<Ctx>();
     let h = expression(c);
     let t = dump(c, &[h[5]]);
     let (st, r) = load(c, &t);
@@ -123,12 +125,12 @@ fn load_into_same_context_appends() {
     assert_eq!(r, vec![11]);
     assert_eq!(dump(c, &r), t);
     assert_eq!(dump(c, &[h[5]]), t);
-    rx_ctx_free(c);
+    unsafe { rx_ctx_free(c.cast()) };
 }
 
 #[test]
 fn reachability() {
-    let c = rx_ctx_new();
+    let c = unsafe { rx_ctx_new() }.cast::<Ctx>();
     let h = expression(c);
     let stray = leaf(c, "stray");
     let t = dump(c, &[h[5]]);
@@ -141,12 +143,12 @@ fn reachability() {
     );
     // a root listed first or twice is written in the order given
     assert!(dump(c, &[stray, h[0]]).ends_with("root|#1\nroot|#0\n"));
-    rx_ctx_free(c);
+    unsafe { rx_ctx_free(c.cast()) };
 }
 
 #[test]
 fn refusals_name_the_line() {
-    let c = rx_ctx_new();
+    let c = unsafe { rx_ctx_new() }.cast::<Ctx>();
     let h = expression(c);
     let t = dump(c, &[h[5]]);
     let before = count(c);
@@ -154,35 +156,38 @@ fn refusals_name_the_line() {
     let n1 = n1.as_str();
     let cases: Vec<(String, &str)> = vec![
         ("".into(), "line 1"),
-        ("raptor.ir.dump/2\n".into(), "line 1: unknown version"),
+        (
+            "raptor.ir.dump/3\n".into(),
+            "line 1: an IR dump of contract 3; this build reads contract 2",
+        ),
         ("something\n".into(), "line 1: wrong or missing header"),
         (
-            format!("raptor.ir.dump/1\n{n1}bogus|x\n"),
+            format!("raptor.ir.dump/2\n{n1}bogus|x\n"),
             "line 3: a line is neither",
         ),
         (
-            "raptor.ir.dump/1\nn|Op|f64|()|None|(#0,)|(('kind', 'neg'), ('literal', None))\n"
+            "raptor.ir.dump/2\nn|Op|f64|()|None|(#0,)|(('kind', 'neg'), ('literal', None))\n"
                 .into(),
             "line 2: reference #0 is not an earlier position",
         ),
         (
-            format!("raptor.ir.dump/1\n{n1}root|#1\n"),
+            format!("raptor.ir.dump/2\n{n1}root|#1\n"),
             "line 3: root #1 is out of range",
         ),
         (
-            format!("raptor.ir.dump/1\n{n1}root|#0\n{n1}"),
+            format!("raptor.ir.dump/2\n{n1}root|#0\n{n1}"),
             "line 4: node line after a root line",
         ),
         (
-            format!("raptor.ir.dump/1\n{n1}root|#0"),
+            format!("raptor.ir.dump/2\n{n1}root|#0"),
             "line 3: text after the last newline",
         ),
         (
-            "raptor.ir.dump/1\nn|Const|f64|()|None|()|(('literal', (1,\n".into(),
+            "raptor.ir.dump/2\nn|Const|f64|()|None|()|(('literal', (1,\n".into(),
             "line 2: unparsable field",
         ),
         (
-            "raptor.ir.dump/1\nn|Const|f64|()|None|()|(('litral', 1),)\n".into(),
+            "raptor.ir.dump/2\nn|Const|f64|()|None|()|(('litral', 1),)\n".into(),
             "line 2: ",
         ),
     ];
@@ -195,16 +200,18 @@ fn refusals_name_the_line() {
     // a buffer too small for the roots: TRUNC with the count, arena unchanged
     let mut n = 0;
     assert_eq!(
-        rx_load(
-            c,
-            t.as_ptr() as *const _,
-            t.len(),
-            std::ptr::null_mut(),
-            0,
-            &mut n
-        ),
+        unsafe {
+            rx_load(
+                c.cast(),
+                t.as_ptr() as *const _,
+                t.len(),
+                std::ptr::null_mut(),
+                0,
+                &mut n,
+            )
+        },
         RX_TRUNC
     );
     assert_eq!((n, count(c)), (1, before));
-    rx_ctx_free(c);
+    unsafe { rx_ctx_free(c.cast()) };
 }

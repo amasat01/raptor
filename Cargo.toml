@@ -1,5 +1,5 @@
 [workspace]
-members = ["rs/core", "rs/ir", "rs/support", "rs/wings"]
+members = ["rs/codec", "rs/core", "rs/door", "rs/door/gen", "rs/ir", "rs/support", "rs/wings"]
 resolver = "2"
 
 [profile.release]

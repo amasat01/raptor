@@ -1,7 +1,8 @@
 //! The target card of a wing: the numbers a target's runtime reads about the hardware class it runs on (the linear-algebra limits the
 //! unit texts are compiled against and the fitted weights of the dispatch cost model), read and checked here, and written as the
 //! wing's generated facts header. One card per wing in `cards/`; the header is produced from it and from nothing else.
-use rcore::json::{parse, J};
+use codec::json::{parse, J};
+use std::borrow::Cow;
 
 /// The fields of a weight row, in the order of the header's `EG_WEIGHT_ROWS` macro after the three key fields.
 const VALUES: [&str; 11] = [
@@ -94,17 +95,17 @@ fn members<'a>(
     what: &str,
     json: &'a J,
     known: &[&str],
-) -> Result<&'a [(String, J)], String> {
+) -> Result<&'a [(Cow<'static, str>, J)], String> {
     let J::Obj(pairs) = json else {
         return Err(format!("card {card}: {what} is not an object"));
     };
     for (at, (name, _)) in pairs.iter().enumerate() {
-        if LIVE_FACTS.contains(&name.as_str()) {
+        if LIVE_FACTS.contains(&&**name) {
             return Err(format!(
                 "card {card}: {what} states {name}, which is read live and never stated in a row"
             ));
         }
-        if !known.contains(&name.as_str()) {
+        if !known.contains(&&**name) {
             return Err(format!("card {card}: {what} has an unknown field {name}"));
         }
         if pairs[..at].iter().any(|(other, _)| other == name) {

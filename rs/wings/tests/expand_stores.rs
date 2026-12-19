@@ -1,10 +1,10 @@
 //! The expansion of block-sum writes into accumulates. Oracle: tests/data/expand_stores.json, recorded from the previous Python function
 //! on the same sinks (structural text, one line per distinct node in post-order).
+use codec::json::{self, J};
 use raptor_ir::record::Ctx;
 use raptor_ir::value::{parse, text_val, ttype_val, Val};
 use raptor_wings::blocks::expand_stores;
 use raptor_wings::declare::declare_kinds;
-use rcore::json::{self, J};
 use std::collections::HashMap;
 
 /// A node of the class from its parameters.

@@ -3,12 +3,13 @@
 //! change gives another one); oracle of the pseudo-code: written by hand from the form of the document.
 mod common;
 use common::*;
+use raptor_door::decl::*;
 use raptor_ir::record::Ctx;
 use raptor_ir::value::Val;
 use raptor_support::functions::{self as f, Declaration, Fixture};
 use raptor_support::groups::{self as g, Membership};
 use raptor_support::pseudo::pseudo;
-use raptor_support::safe::*;
+use raptor_support::texts::rx_field;
 use std::ffi::c_char;
 
 /// A constructor of one reference document.
@@ -62,10 +63,10 @@ fn product(c: &mut Ctx, name: &str, dtype: &str) -> Result<(u32, u32, u32), Stri
 #[test]
 fn the_three_fixtures_equal_their_stored_documents() {
     for (name, make, stored) in FIXTURES {
-        let c = rx_ctx_new();
+        let c = unsafe { rx_ctx_new() }.cast::<Ctx>();
         let fixture = make(unsafe { &mut *c }).unwrap();
         assert_eq!(dump(c, &fixture.roots), stored, "{name}");
-        rx_ctx_free(c);
+        unsafe { rx_ctx_free(c.cast()) };
     }
 }
 
@@ -75,7 +76,7 @@ fn a_stored_document_loads_dumps_again_unchanged_and_keeps_the_digest_of_its_fun
         let mut original = ctx();
         let fixture = make(&mut original).unwrap();
         let digest = original.function_digest(fixture.function).unwrap();
-        let c = rx_ctx_new();
+        let c = unsafe { rx_ctx_new() }.cast::<Ctx>();
         let (status, roots) = load(c, stored);
         assert_eq!(status, RX_OK, "{name}: {}", err(c));
         assert_eq!(roots.len(), 1, "{name}");
@@ -86,7 +87,7 @@ fn a_stored_document_loads_dumps_again_unchanged_and_keeps_the_digest_of_its_fun
             loaded.function_named(&function, &digest).is_some(),
             "{name}"
         );
-        rx_ctx_free(c);
+        unsafe { rx_ctx_free(c.cast()) };
     }
 }
 
@@ -94,7 +95,7 @@ fn a_stored_document_loads_dumps_again_unchanged_and_keeps_the_digest_of_its_fun
 fn a_document_whose_call_names_a_function_the_document_lacks_is_refused_by_name_when_loaded() {
     let (_, _, stored) = FIXTURES[0];
     let renamed = stored.replace("('function', ('weighted',", "('function', ('ghost',");
-    let c = rx_ctx_new();
+    let c = unsafe { rx_ctx_new() }.cast::<Ctx>();
     let (status, _) = load(c, &renamed);
     assert_eq!(status, RX_REFUSED);
     assert!(
@@ -102,7 +103,7 @@ fn a_document_whose_call_names_a_function_the_document_lacks_is_refused_by_name_
         "{}",
         err(c)
     );
-    rx_ctx_free(c);
+    unsafe { rx_ctx_free(c.cast()) };
 }
 
 #[test]
@@ -278,7 +279,7 @@ fn a_group_function_called_outside_a_group_is_refused_by_name_and_inside_one_is_
     let out = g::commit(&mut c, "y", call).unwrap();
     let (p, mut w) = (&mut c as *mut Ctx, 0u32);
     let none: *const c_char = std::ptr::null();
-    let status = rx_canonical(p, [out].as_ptr(), 1, none, none, none, &mut w);
+    let status = unsafe { rx_canonical(p.cast(), [out].as_ptr(), 1, none, none, none, &mut w) };
     assert_eq!(status, RX_REFUSED);
     assert!(
         err(p).contains("the call of the group function 'bump' is reached outside a Group"),
@@ -835,13 +836,13 @@ fn walk_digest(op: &str) -> String {
     let (p, mut w) = (&mut c as *mut Ctx, 0u32);
     let none: *const c_char = std::ptr::null();
     assert_eq!(
-        rx_canonical(p, [out].as_ptr(), 1, none, none, none, &mut w),
+        unsafe { rx_canonical(p.cast(), [out].as_ptr(), 1, none, none, none, &mut w) },
         RX_OK,
         "{}",
         err(p)
     );
     let mut d = [0 as c_char; 65];
-    assert_eq!(rx_digest(p, w, d.as_mut_ptr()), RX_OK);
+    assert_eq!(unsafe { rx_digest(p.cast(), w, d.as_mut_ptr()) }, RX_OK);
     unsafe { std::ffi::CStr::from_ptr(d.as_ptr()) }
         .to_str()
         .unwrap()

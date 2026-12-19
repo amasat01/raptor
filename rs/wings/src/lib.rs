@@ -12,6 +12,7 @@ pub mod construct;
 pub mod contraction;
 pub mod cost;
 pub mod declare;
+pub mod door;
 pub mod gemm;
 mod keystore;
 pub mod lanes;

@@ -154,9 +154,9 @@
    "check": "ttype_fault(ttype) is not None",
    "today": {
     "exc": "RaptorError",
-    "msg": "Node: TensorType.dtype 'f77' is not one of ('f64', 'f32', 'i32', 'i64', 'bool', 'int32', 'uint32')"
+    "msg": "Node: TensorType.dtype 'f77' is not one of ('f64', 'f32', 'i32', 'i64', 'bool', 'int32', 'uint32', 'uint64')"
    },
-   "raw": "Node: TensorType.dtype 'f77' is not one of ('f64', 'f32', 'i32', 'i64', 'bool', 'int32', 'uint32')",
+   "raw": "Node: TensorType.dtype 'f77' is not one of ('f64', 'f32', 'i32', 'i64', 'bool', 'int32', 'uint32', 'uint64')",
    "expect": "c",
    "bad": null,
    "standing": {
@@ -1222,9 +1222,9 @@
    "check": "",
    "today": {
     "exc": "RaptorError",
-    "msg": "Node: TensorType.dtype 'f77' is not one of ('f64', 'f32', 'i32', 'i64', 'bool', 'int32', 'uint32')"
+    "msg": "Node: TensorType.dtype 'f77' is not one of ('f64', 'f32', 'i32', 'i64', 'bool', 'int32', 'uint32', 'uint64')"
    },
-   "raw": "Node: TensorType.dtype 'f77' is not one of ('f64', 'f32', 'i32', 'i64', 'bool', 'int32', 'uint32')",
+   "raw": "Node: TensorType.dtype 'f77' is not one of ('f64', 'f32', 'i32', 'i64', 'bool', 'int32', 'uint32', 'uint64')",
    "expect": "c",
    "bad": null,
    "standing": {

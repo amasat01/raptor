@@ -1,11 +1,11 @@
 //! The slotwise rewrite over a context's nodes. Oracle: tests/data/slotwise.json, recorded by running the previous Python pass on
 //! the same root graphs. A case gives its root specs, the structural text of the rewritten roots (one line per distinct node in
 //! post-order, so creation order does not matter) and which roots come back as the same node.
+use codec::json::{self, J};
 use raptor_ir::record::Ctx;
 use raptor_ir::value::{parse, text_val, ttype_val, Val};
 use raptor_wings::declare::declare_kinds;
 use raptor_wings::slotwise::slotwise;
-use rcore::json::{self, J};
 use std::collections::HashMap;
 
 /// A node of the class from its parameters.

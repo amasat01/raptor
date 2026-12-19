@@ -3,9 +3,28 @@
 version = 4
 
 [[package]]
+name = "codec"
+version = "0.0.1"
+
+[[package]]
+name = "raptor_door"
+version = "0.0.1"
+dependencies = [
+ "codec",
+ "raptor_door_gen",
+ "raptor_ir",
+ "raptor_wings",
+]
+
+[[package]]
+name = "raptor_door_gen"
+version = "0.0.1"
+
+[[package]]
 name = "raptor_ir"
 version = "0.0.1"
 dependencies = [
+ "codec",
  "rcore",
 ]
 
@@ -13,6 +32,8 @@ dependencies = [
 name = "raptor_support"
 version = "0.0.1"
 dependencies = [
+ "codec",
+ "raptor_door",
  "raptor_ir",
  "raptor_wings",
  "rcore",
@@ -22,11 +43,15 @@ dependencies = [
 name = "raptor_wings"
 version = "0.0.1"
 dependencies = [
+ "codec",
+ "raptor_door",
  "raptor_ir",
- "raptor_support",
  "rcore",
 ]
 
 [[package]]
 name = "rcore"
 version = "0.0.1"
+dependencies = [
+ "codec",
+]

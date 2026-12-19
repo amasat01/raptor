@@ -34,7 +34,7 @@ fn lp(starts: &[usize], carries: &[usize], nexts: &[usize]) -> String {
 
 /// Loads the nodes (node 0 must be the loop index) and returns the reads of the dispatch whose selector is the last node.
 fn reads_of(nodes: &[String]) -> Vec<(String, String)> {
-    let mut text = String::from("raptor.ir.dump/1\n");
+    let mut text = String::from("raptor.ir.dump/2\n");
     // the selector is the last node cast to the integer a dispatch chooses by; its branches are that node too
     let last = nodes.len() - 1;
     let all = nodes.iter().cloned().chain([

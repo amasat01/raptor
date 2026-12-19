@@ -1,13 +1,14 @@
 //! The zeroing fact of a walk: which written planes the runtime zeroes before the run, and the argument order it keeps.
+use raptor_ir::record::Ctx;
 mod common;
 use common::*;
-use raptor_support::safe::*;
+use raptor_door::decl::*;
 use std::ffi::CString;
 
 /// The walk over sinks that write `plane_out` planes through the updates `(name, op)`, a leaf `x` read per sample as the value
 /// (an integer leaf `b` for an operation on bits).
 fn walk_of(updates: &[(&str, &str)]) -> (*mut raptor_ir::record::Ctx, u32) {
-    let c = rx_ctx_new();
+    let c = unsafe { rx_ctx_new() }.cast::<Ctx>();
     let x = mk(
         c,
         "Leaf",
@@ -37,7 +38,17 @@ fn walk_of(updates: &[(&str, &str)]) -> (*mut raptor_ir::record::Ctx, u32) {
         .collect();
     let mut walk = 0;
     let none = std::ptr::null();
-    let status = rx_canonical(c, sinks.as_ptr(), sinks.len(), none, none, none, &mut walk);
+    let status = unsafe {
+        rx_canonical(
+            c.cast(),
+            sinks.as_ptr(),
+            sinks.len(),
+            none,
+            none,
+            none,
+            &mut walk,
+        )
+    };
     assert_eq!(status, RX_OK);
     (c, walk)
 }
@@ -49,7 +60,7 @@ fn zeroed(c: *mut raptor_ir::record::Ctx, walk: u32, name: &str) -> i32 {
     );
     let mut out = -1;
     assert_eq!(
-        rx_walk_zeroed(c, walk, role.as_ptr(), name.as_ptr(), &mut out),
+        unsafe { rx_walk_zeroed(c.cast(), walk, role.as_ptr(), name.as_ptr(), &mut out) },
         RX_OK
     );
     out
@@ -96,7 +107,7 @@ fn the_planes_a_store_writes_are_listed_before_the_planes_it_zeroes() {
     let (mut len, mut count) = (0usize, 0usize);
     let mut buf = vec![0 as std::ffi::c_char; 512];
     assert_eq!(
-        rx_walk_args(c, walk, buf.as_mut_ptr(), 512, &mut len, &mut count),
+        unsafe { rx_walk_args(c.cast(), walk, buf.as_mut_ptr(), 512, &mut len, &mut count) },
         RX_OK
     );
     let bytes: Vec<u8> = buf[..len].iter().map(|&b| b as u8).collect();
@@ -117,7 +128,7 @@ fn the_planes_a_store_writes_are_listed_before_the_planes_it_zeroes() {
 /// query the writers use to spell a written plane's name.
 #[test]
 fn the_node_query_answers_the_zeroing_rule() {
-    let c = rx_ctx_new();
+    let c = unsafe { rx_ctx_new() }.cast::<Ctx>();
     let x = mk(
         c,
         "Leaf",
@@ -129,7 +140,7 @@ fn the_node_query_answers_the_zeroing_rule() {
         let fields = format!("(('name', 'p'), ('op', '{op}'), ('reduced', None))");
         let sink = mk(c, "Update", None, &[x], &fields);
         let mut out = -1;
-        assert_eq!(rx_zeroes_plane(c, sink, &mut out), RX_OK);
+        assert_eq!(unsafe { rx_zeroes_plane(c.cast(), sink, &mut out) }, RX_OK);
         assert_eq!(out, want, "{op}");
     }
 }

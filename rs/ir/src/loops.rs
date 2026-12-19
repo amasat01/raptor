@@ -165,7 +165,7 @@ impl Ctx {
             );
             key_of.insert(
                 n,
-                rcore::sha256::hex(raw.as_bytes())[..BODY_KEY_HEX].to_string(),
+                codec::sha256::hex(raw.as_bytes())[..BODY_KEY_HEX].to_string(),
             );
         }
         Ok((key_of, body))
@@ -196,7 +196,7 @@ impl Ctx {
             data.push(b'\n')
         }
         data.extend_from_slice(format!("roots|{}\n", text_val(&Val::List(roots))).as_bytes());
-        let d = rcore::sha256::hex(&data)[..32].to_string();
+        let d = codec::sha256::hex(&data)[..32].to_string();
         self.body_cache.borrow_mut().insert(lp, d.clone());
         Ok(d)
     }

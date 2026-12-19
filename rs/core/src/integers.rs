@@ -75,6 +75,60 @@ pub fn address_bits_for(max_elements: u64) -> u32 {
     }
 }
 
+/// A kernel's stated index width: the bits of its sample index and of the planes that hold a sample number (the winner lane of
+/// an element, the count of finished samples). Every derivative kernel states its parent's width.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct IndexWidth {
+    /// The stated bits.
+    bits: u32,
+    /// The unsigned plane dtype of the same bits.
+    sample_plane: &'static str,
+}
+
+impl IndexWidth {
+    /// The width of `bits`, which a signed index row and an unsigned plane row both have; any other number is refused by name.
+    pub fn of_bits(bits: i64) -> Result<Self, String> {
+        let sample_plane = |b: u32| {
+            let index = INTEGERS
+                .iter()
+                .any(|r| r.arithmetic == Arithmetic::Index && r.bits == b);
+            INTEGERS
+                .iter()
+                .find(|r| r.arithmetic == Arithmetic::Plane && !r.signed && r.bits == b)
+                .filter(|_| index)
+        };
+        let stated = u32::try_from(bits).ok().and_then(sample_plane);
+        match stated {
+            Some(row) => Ok(Self {
+                bits: row.bits,
+                sample_plane: row.dtype,
+            }),
+            None => {
+                let mut allowed: Vec<String> = INTEGERS
+                    .iter()
+                    .filter(|r| sample_plane(r.bits).is_some() && r.arithmetic == Arithmetic::Index)
+                    .map(|r| r.bits.to_string())
+                    .collect();
+                allowed.sort();
+                Err(format!(
+                    "index width {bits}: a kernel states one of {} bits",
+                    allowed.join(", ")
+                ))
+            }
+        }
+    }
+
+    /// The stated bits.
+    pub fn bits(self) -> u32 {
+        self.bits
+    }
+
+    /// The dtype of a plane that holds a sample number at this width: the unsigned plane row of the same bits.
+    pub fn sample_plane_dtype(self) -> &'static str {
+        self.sample_plane
+    }
+}
+
 /// The C type name of a row: `raptor_` and the dtype.
 fn type_name(row: &Integer) -> String {
     format!("raptor_{}", row.dtype)

@@ -1,7 +1,7 @@
 //! Helpers that drive the door's C functions.
 #![allow(dead_code)]
+use raptor_door::decl::*;
 use raptor_ir::record::Ctx;
-use raptor_support::safe::*;
 use std::ffi::{c_char, CStr, CString};
 
 pub fn mk(c: *mut Ctx, cls: &str, tag: Option<&str>, ops: &[u32], fields: &str) -> u32 {
@@ -22,43 +22,47 @@ pub fn mk_of(
         tag.map(|t| CString::new(t).unwrap()),
     );
     let mut out = u32::MAX;
-    let st = rx_make(
-        c,
-        cls.as_ptr(),
-        dtype.as_ptr(),
-        std::ptr::null(),
-        0,
-        tag.as_ref().map_or(std::ptr::null(), |t| t.as_ptr()),
-        ops.as_ptr(),
-        ops.len(),
-        fields.as_ptr() as *const _,
-        fields.len(),
-        &mut out,
-    );
+    let st = unsafe {
+        rx_make(
+            c.cast(),
+            cls.as_ptr(),
+            dtype.as_ptr(),
+            std::ptr::null(),
+            0,
+            tag.as_ref().map_or(std::ptr::null(), |t| t.as_ptr()),
+            ops.as_ptr(),
+            ops.len(),
+            fields.as_ptr() as *const _,
+            fields.len(),
+            &mut out,
+        )
+    };
     assert_eq!(st, RX_OK, "{}", err(c));
     out
 }
 pub fn mk_shaped(c: *mut Ctx, shape: &[i64]) -> u32 {
     let mut out = u32::MAX;
     let f = "(('literal', 1),)";
-    let st = rx_make(
-        c,
-        c"Const".as_ptr(),
-        c"f64".as_ptr(),
-        shape.as_ptr(),
-        shape.len(),
-        std::ptr::null(),
-        std::ptr::null(),
-        0,
-        f.as_ptr() as *const _,
-        f.len(),
-        &mut out,
-    );
+    let st = unsafe {
+        rx_make(
+            c.cast(),
+            c"Const".as_ptr(),
+            c"f64".as_ptr(),
+            shape.as_ptr(),
+            shape.len(),
+            std::ptr::null(),
+            std::ptr::null(),
+            0,
+            f.as_ptr() as *const _,
+            f.len(),
+            &mut out,
+        )
+    };
     assert_eq!(st, RX_OK, "{}", err(c));
     out
 }
 pub fn err(c: *mut Ctx) -> String {
-    unsafe { CStr::from_ptr(rx_last_error(c)) }
+    unsafe { CStr::from_ptr(rx_last_error(c.cast_const().cast())) }
         .to_str()
         .unwrap()
         .to_string()
@@ -74,21 +78,23 @@ pub fn text(c: *mut Ctx, f: impl Fn(*mut Ctx, *mut c_char, usize, *mut usize) ->
         .to_string()
 }
 pub fn dump(c: *mut Ctx, roots: &[u32]) -> String {
-    text(c, |c, b, cap, l| {
-        rx_dump(c, roots.as_ptr(), roots.len(), b, cap, l)
+    text(c, |c, b, cap, l| unsafe {
+        rx_dump(c.cast(), roots.as_ptr(), roots.len(), b, cap, l)
     })
 }
 pub fn load(c: *mut Ctx, t: &str) -> (i32, Vec<u32>) {
     let mut roots = vec![0u32; 16];
     let mut n = 0;
-    let st = rx_load(
-        c,
-        t.as_ptr() as *const _,
-        t.len(),
-        roots.as_mut_ptr(),
-        16,
-        &mut n,
-    );
+    let st = unsafe {
+        rx_load(
+            c.cast(),
+            t.as_ptr() as *const _,
+            t.len(),
+            roots.as_mut_ptr(),
+            16,
+            &mut n,
+        )
+    };
     roots.truncate(if st == RX_OK { n } else { 0 });
     (st, roots)
 }

@@ -9,37 +9,24 @@ use crate::loops::give;
 use crate::record::{badarg, refuse, Ctx, Fault};
 use crate::typing::{is_integer_dtype, is_real_dtype};
 use crate::value::{ttype_val, Val as Lit};
-use rcore::json::{self, J};
+use codec::json::J;
 use std::ffi::{c_char, c_int};
-use std::sync::Arc;
 
 /// A result that refuses with a fault.
 type Res<T> = Result<T, Fault>;
 
-/// The manifest data the rule interpreter and the template checks read, parsed once when a context is made.
+/// The manifest data the rule interpreter and the template checks read: compiled into the library, shared by every context.
 pub struct ManifestTables {
     /// The `rules` section: the rule tables, the defs and the modes.
-    pub rules: J,
-    /// The names of the core kinds a kind declaration may refine (the `kinds` rows marked `refinable`).
-    pub refinable: Vec<String>,
+    pub rules: &'static J,
 }
 
-impl ManifestTables {
-    /// Reads the tables from the manifest the crate embeds.
-    pub fn load() -> Result<Self, String> {
-        let manifest = json::parse_without(rcore::MANIFEST, &["consts", "records", "checks"])?;
-        let rows = manifest.get("kinds").map_or(&[][..], J::arr);
-        let marked = rows
-            .iter()
-            .filter(|r| matches!(r.get("refinable"), Some(J::Bool(true))));
-        Ok(ManifestTables {
-            rules: manifest.get("rules").cloned().unwrap_or(J::Null),
-            refinable: marked
-                .filter_map(|r| r.get("name").and_then(J::str).map(String::from))
-                .collect(),
-        })
-    }
+/// The manifest's tables, built when the library is compiled.
+pub static MANIFEST_TABLES: ManifestTables = ManifestTables {
+    rules: &rcore::RULE_TABLES,
+};
 
+impl ManifestTables {
     /// The template of `table`/`kind`, or the refusal that names them.
     fn template(&self, table: &str, kind: &str) -> Res<&J> {
         let found = self.rules.get(table).and_then(|t| t.get(kind));
@@ -455,7 +442,7 @@ impl<'a> Interp<'a> {
     /// `["call", def, args...]`: the body of the manifest def over fresh names bound to the arguments.
     fn call(&mut self, a: &[J]) -> Res<Item> {
         let name = text_part(a, 1)?;
-        let tables = Arc::clone(&self.ctx.tables);
+        let tables = self.ctx.tables;
         let def = tables
             .rules
             .get("defs")
@@ -783,7 +770,7 @@ impl<'a> Interp<'a> {
     /// the expression `jvp`. The result is the nodes it yields: pairs flattened for `vjp`, none or one for `jvp`.
     fn run(&mut self, table: &str, kind: &str, vjp: bool, n: u32, arg: Item) -> Res<Vec<u32>> {
         let mode = if vjp { "vjp" } else { "jvp" };
-        let tables = Arc::clone(&self.ctx.tables);
+        let tables = self.ctx.tables;
         let t = tables
             .rules
             .get(table)
@@ -884,7 +871,7 @@ impl Ctx {
         bound: &[(String, u32)],
         absent: &[String],
     ) -> Res<Vec<u32>> {
-        let tables = Arc::clone(&self.tables);
+        let tables = self.tables;
         let t = tables.template(table, kind)?;
         let mut it = Interp::new(self, &[]);
         for (name, n) in bound {
@@ -931,7 +918,7 @@ impl Ctx {
         self.tables
             .rules
             .get(table)
-            .map(|t| t.obj().iter().map(|x| x.0.clone()).collect())
+            .map(|t| t.obj().iter().map(|x| x.0.to_string()).collect())
             .unwrap_or_default()
     }
 

@@ -35,7 +35,7 @@ fn slot(dtype: &str, shape: &str, axes: &str) -> String {
     } else {
         format!(", axes={axes}")
     };
-    format!("(Slot(role='plane_out', name='out', ttype=TensorType(shape={shape}, dtype='{dtype}', tag=None{axes})),)")
+    format!("(IndexWidth(bits=32), Slot(role='plane_out', name='out', ttype=TensorType(shape={shape}, dtype='{dtype}', tag=None{axes})),)")
 }
 
 /// Whether the walk of `out` with the axes `axes` refuses the declaration `declared` with the words of a typed slot.
@@ -53,7 +53,7 @@ fn refused_as_typed_otherwise(axes: &str, declared: &str) -> bool {
 fn a_declaration_of_the_whole_plane_names_the_plane_bound_with_axes_and_leaves_its_text_and_digest()
 {
     let axes = "(('row', 71), ('col', 71))";
-    let undeclared = walk(axes, "()").unwrap();
+    let undeclared = walk(axes, "(IndexWidth(bits=32),)").unwrap();
     let declared = walk(axes, &slot("f64", "(71, 71)", "")).unwrap();
     assert_eq!(declared, undeclared);
 }
@@ -70,7 +70,7 @@ fn a_declaration_of_the_leading_axes_names_the_plane_whatever_follows_them_and_l
         ("(4100,)", "(('component', 4100), ('key', None))"),
         ("(71,)", "(('row', 71), ('col', 5))"),
     ] {
-        let undeclared = walk(axes, "()").unwrap();
+        let undeclared = walk(axes, "(IndexWidth(bits=32),)").unwrap();
         let declared = walk(axes, &slot("f64", shape, ""));
         assert!(
             declared.as_ref().is_ok_and(|d| *d == undeclared),

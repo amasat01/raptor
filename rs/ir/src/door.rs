@@ -15,8 +15,6 @@ pub const RX_TRUNC: c_int = 3;
 pub const RX_PANIC: c_int = 4;
 /// A valid question whose answer is that there is none.
 pub const RX_ABSENT: c_int = 5;
-/// The version of the C interface.
-const ABI_VERSION: u32 = 1;
 
 /// A node handle: the position of the node in its context.
 pub type Node = u32;
@@ -104,12 +102,6 @@ pub(crate) fn slice<'a, T>(p: *const T, n: usize, what: &str) -> Result<&'a [T],
     Ok(unsafe { std::slice::from_raw_parts(p, n) })
 }
 
-/// The version of the C interface.
-#[no_mangle]
-pub extern "C" fn rx_abi_version() -> u32 {
-    ABI_VERSION
-}
-
 /// A door function over raw pointers.
 #[no_mangle]
 pub extern "C" fn rx_ctx_new() -> *mut Ctx {
@@ -140,6 +132,21 @@ pub unsafe extern "C" fn rx_last_error(ctx: *const Ctx) -> *const c_char {
         return c"".as_ptr();
     }
     unsafe { &*ctx }.err.as_ptr()
+}
+
+/// How many nodes the context holds: every handle below it is a node of the context.
+///
+/// # Safety
+/// `ctx` is a live context or null (then the call refuses); `out` is valid for one write.
+#[no_mangle]
+pub unsafe extern "C" fn rx_node_count(ctx: *mut Ctx, out: *mut usize) -> c_int {
+    guard(ctx, |c| {
+        if out.is_null() {
+            return Err(Fault::BadArg("out is NULL".into()));
+        }
+        unsafe { *out = c.nodes.len() }
+        Ok(())
+    })
 }
 
 /// The code of the last refusal, or an empty string when that refusal has none (every refusal but the ones the header lists).

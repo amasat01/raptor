@@ -1,4 +1,4 @@
-raptor.ir.dump/1
+raptor.ir.dump/2
 n|Param|f64|()|None|()|(('name', 'x'), ('access', 'read'))
 n|Op|f64|()|None|(#0, #0)|(('kind', 'mul'), ('literal', None))
 n|Function|f64|()|None|()|(('name', 'scaled'), ('scope', 'lane'), ('params', (#0,)), ('body', #1), ('natives', ()), ('jvp', None), ('vjp', ()))

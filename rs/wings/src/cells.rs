@@ -334,7 +334,8 @@ pub unsafe extern "C" fn rw_cells_stored(
     })
 }
 
-/// The reserved `lookup` plane a finishing kernel counts its newly finished samples into: one `uint32` cell.
+/// The reserved `lookup` plane a finishing kernel counts its newly finished samples into: one cell of the dtype that holds a
+/// sample number at the kernel's stated index width.
 pub const FINISHED_PLANE: &str = "finished_count";
 
 /// The reserved `lookup` plane a kernel with an automatic step count reads its trip count from; the access class skips the read.
@@ -495,7 +496,14 @@ pub fn kernel_walk(
     };
     let finishing = sinks.iter().any(|&s| is_a(ctx, s, "Finish"));
     let finished: Vec<(Key, Tt)> = if finishing {
-        vec![(("lookup".into(), FINISHED_PLANE.into()), uint32.clone())]
+        let Some(width) = declared.index_width else {
+            return refuse("a finishing kernel counts its finished samples, and the declaration states no index width");
+        };
+        let count = Tt {
+            dtype: width.sample_plane_dtype().into(),
+            ..uint32.clone()
+        };
+        vec![(("lookup".into(), FINISHED_PLANE.into()), count)]
     } else {
         vec![]
     };

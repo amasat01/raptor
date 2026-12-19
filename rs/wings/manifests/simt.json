@@ -2,8 +2,7 @@
  "family": "raptor",
  "name": "simt",
  "parent": "base",
- "version": "0",
- "contract": "1",
+ "contract": 2,
  "reads": ["launch.warp_size"],
  "dialect": "simt",
  "kinds": [

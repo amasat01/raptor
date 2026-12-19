@@ -16,6 +16,7 @@ use crate::{is_a, is_routable_add, is_update_of, R};
 use raptor_ir::query::KeptAxis;
 use raptor_ir::record::{refuse, Ctx, Fault};
 use raptor_ir::value::Val;
+use rcore::integers::IndexWidth;
 use std::collections::{HashMap, HashSet};
 
 /// The prefix of a cell made for a reduction the body reads but never stores to an output of its own.
@@ -92,12 +93,17 @@ pub struct StageFacts {
     /// Whether a reduction's input that is a bare read of an input plane may be read in place by its team stage (an index-set build
     /// compacts its inputs, so it copies).
     pub in_place: bool,
+    /// Whether the launch runs over an active set (the samples a map lists): the factor scratch of a block sum then starts at
+    /// zero every run, so a row no listed sample wrote adds zero.
+    pub active_set: bool,
     /// The winner planes the caller declares, each as (winner plane, the plane it ranks): a minimum or maximum in lane order into
     /// a ranked plane records its winners there.
     pub winners: Vec<(String, String)>,
     /// The companion planes the caller declares, each as (companion plane, the plane it compensates): the correction of a
     /// compensated accumulate lands there.
     pub companions: Vec<(String, String)>,
+    /// The kernel's stated index width: a winner plane holds lane numbers of the dtype that holds a sample number at it.
+    pub index_width: IndexWidth,
 }
 
 /// The stages of a kernel and the cells and keyed planes between them.
@@ -442,7 +448,7 @@ pub fn stages(ctx: &mut Ctx, sinks: &[u32], facts: &StageFacts) -> R<Stages> {
         return Ok(Stages::Refused(why));
     }
     let groups = team::groups(ctx, &order, sinks, &facts.team)?;
-    let ranks = winner::sinks(ctx, sinks, &facts.winners)?;
+    let ranks = winner::sinks(ctx, sinks, &facts.winners, facts.index_width)?;
     let finished = finished_planes(ctx, sinks, &order, &facts.winners)?;
     if cuts.is_empty()
         && groups.is_empty()
@@ -597,7 +603,7 @@ fn cut_stages(
     (ranks, finished, facts): (Vec<u32>, &[String], &StageFacts),
 ) -> R<Cut> {
     let (cell_of, marks) = name_cells(ctx, given, order, cuts)?;
-    let blocks = blockteam::blocks(ctx, given, order, facts.in_place)?;
+    let blocks = blockteam::blocks(ctx, given, order, facts.in_place, facts.active_set)?;
     let (sinks, out_node) = team_inputs(ctx, given, (&groups, &blocks))?;
     let sinks = &sinks[..];
     let members: HashSet<u32> = out_node.keys().copied().collect();

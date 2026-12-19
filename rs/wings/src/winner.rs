@@ -10,11 +10,17 @@ use crate::team::sample_index;
 use crate::{is_update_of, R};
 use raptor_ir::record::{refuse, Ctx};
 use raptor_ir::value::{ttype_val, Val};
+use rcore::integers::IndexWidth;
 
 /// The sinks that record the winners of the keyed minimums and maximums among `sinks` that take the lane order, for the planes
 /// the caller states a winner plane for (`ranked` holds the pairs (winner plane, the plane it ranks)). Each reads the finished
 /// element of the ranked plane, so it belongs to a launch after the one that folds.
-pub(crate) fn sinks(ctx: &mut Ctx, sinks: &[u32], ranked: &[(String, String)]) -> R<Vec<u32>> {
+pub(crate) fn sinks(
+    ctx: &mut Ctx,
+    sinks: &[u32],
+    ranked: &[(String, String)],
+    width: IndexWidth,
+) -> R<Vec<u32>> {
     let mut out = vec![];
     for &sink in sinks {
         let folds = is_update_of(ctx, sink, "min")? || is_update_of(ctx, sink, "max")?;
@@ -28,13 +34,13 @@ pub(crate) fn sinks(ctx: &mut Ctx, sinks: &[u32], ranked: &[(String, String)]) -
         let Some((winner, _)) = ranked.iter().find(|(_, of)| *of == plane) else {
             continue;
         };
-        out.push(winner_sink(ctx, sink, winner)?);
+        out.push(winner_sink(ctx, sink, winner, width.sample_plane_dtype())?);
     }
     Ok(out)
 }
 
-/// The sink that records into `winner` the lane of each element of the plane that the fold `sink` writes.
-fn winner_sink(ctx: &mut Ctx, sink: u32, winner: &str) -> R<u32> {
+/// The sink that records into `winner`, a plane of `lanes`, the lane of each element of the plane that the fold `sink` writes.
+fn winner_sink(ctx: &mut Ctx, sink: u32, winner: &str, lanes: &str) -> R<u32> {
     let value = ctx.nodes[sink as usize].ops[0];
     let kind = type_parts(ctx, value);
     if !kind.shape.is_empty() {
@@ -62,14 +68,14 @@ fn winner_sink(ctx: &mut Ctx, sink: u32, winner: &str) -> R<u32> {
         places.push(Val::Node(build(ctx, "Select", given)?));
     }
     let lane = sample_index(ctx)?;
-    let lane = ctx.make_op("cast", &[lane], &Val::Str("uint32".into()))?;
+    let lane = ctx.make_op("cast", &[lane], &Val::Str(lanes.into()))?;
     let given = vec![
         ("name", Val::Str(winner.into())),
         ("value", Val::Node(lane)),
         ("indices", Val::Tuple(places)),
         ("axes", ctx.field(sink, "axes")?),
         ("edge", Val::Str("zero".into())),
-        ("ttype", ttype_val("uint32", &[], None)),
+        ("ttype", ttype_val(lanes, &[], None)),
         ("op", Val::Str("min".into())),
     ];
     build(ctx, "Update", given)

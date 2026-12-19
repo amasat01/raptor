@@ -1,18 +1,17 @@
 #![warn(missing_docs)]
 #![warn(clippy::missing_docs_in_private_items)]
-//! raptor's dependency-free core: the canonical form (key text), the digest, the manifest shape validation and the specs generated
+//! raptor's core, whose one dependency is the codec: the canonical form (key text), the digest and the specs generated
 //! from rs/core/data/core.json by build.rs (the classes, their dedup recipes, the operand and result rules, the constants and `facts`).
+pub mod checks;
 pub mod integers;
 pub mod keytext;
 pub mod nonprintable;
-pub mod sha256;
+use codec::json::J;
+use std::borrow::Cow;
 use std::collections::HashMap;
 
 /// The manifest of raptor's core kinds (rs/core/data/core.json), compiled in; the generated specs below come from it by build.rs.
 pub const MANIFEST: &str = include_str!("../data/core.json");
-pub mod json;
-pub mod manifest;
-pub mod pjson;
 /// One piece of a class's dedup recipe. A piece may yield nothing, and then it is left out of the identity.
 pub enum Item {
     /// The value of a field.
@@ -323,7 +322,7 @@ pub fn digest(pre: &str, tail: &[u8]) -> String {
     b.extend_from_slice(b"raptor.ir.walk/2\n");
     b.extend_from_slice(pre.as_bytes());
     b.extend_from_slice(tail);
-    sha256::hex(&b)
+    codec::sha256::hex(&b)
 }
 
 /// The checks the Rust side enforces at the boundary, on the records of ONE crossing.

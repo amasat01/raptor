@@ -3,6 +3,7 @@
 use crate::door::{cstr, guard, put, slice};
 use crate::record::{badarg, refuse, Ctx, Fault};
 use crate::value::{parse, text_val, ttype_val, Val};
+use rcore::integers::IndexWidth;
 use rcore::{Rec, CONSTS, STR_CONSTS};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ffi::{c_char, c_int};
@@ -28,6 +29,8 @@ pub struct WalkRes {
     /// The companion planes the walk's slots state, each as `(companion plane, the plane it compensates)`: the runtime folds the
     /// companion into the plane it belongs to.
     pub companions: Vec<(String, String)>,
+    /// The index width the declaration states; `None` for a walk over no declaration.
+    pub index_width: Option<IndexWidth>,
     /// The access class of the walk.
     pub access: String,
     /// The name of the finish statement among the sinks, when there is one.
@@ -210,20 +213,42 @@ pub struct Declared {
     pub winners: Vec<(String, String)>,
     /// The companion planes a record states (`companion_of='<plane>'`), each as `(companion plane, the plane it compensates)`.
     pub companions: Vec<(String, String)>,
+    /// The kernel's index width, which a declaration states once (`IndexWidth(bits=32)` or `IndexWidth(bits=64)`); `None` only
+    /// for a walk over no declaration, which declares no plane that needs it.
+    pub index_width: Option<IndexWidth>,
 }
 
 /// The declared slots: a tuple of Slot records. A record may state `zeroed=True` for a written plane no sink of the walk writes
 /// by accumulating (a companion plane the runtime folds), `counts='<plane>'` for a one-element plane that counts the
 /// appends into `<plane>`, `winner_of='<plane>'` for a plane that records, per element of `<plane>`, the lane whose value a
 /// minimum or maximum kept, and `companion_of='<plane>'` for a plane that holds the compensation (or the lanes) of `<plane>`, a sum
-/// over samples or a compensated accumulate by key (every such accumulate needs one: the walk refuses it without).
+/// over samples or a compensated accumulate by key (every such accumulate needs one: the walk refuses it without). The tuple
+/// holds exactly one `IndexWidth(bits=<n>)` record, the kernel's stated index width; no text is a walk over no declaration.
 pub fn declared_slots(text: Option<&str>) -> Result<Declared, Fault> {
-    let (Val::Tuple(v) | Val::List(v)) = parse(text.unwrap_or("()")).map_err(Fault::Refused)?
-    else {
-        return refuse("declared: expected a tuple of Slot records");
+    let Some(text) = text else {
+        return Ok(Declared::default());
+    };
+    let (Val::Tuple(v) | Val::List(v)) = parse(text).map_err(Fault::Refused)? else {
+        return refuse("declared: expected a tuple of Slot records and one IndexWidth record");
     };
     let mut declared = Declared::default();
     for x in v.iter() {
+        if let Val::Rec(name, f) = x {
+            if name == "IndexWidth" {
+                if declared.index_width.is_some() {
+                    return refuse("declared: the index width is stated once, and the tuple holds two IndexWidth records");
+                }
+                let Some(Val::Int(bits)) = f.iter().find(|x| x.0 == "bits").map(|x| &x.1) else {
+                    return refuse("IndexWidth: bits, an integer");
+                };
+                let bits = i64::try_from(*bits).unwrap_or(i64::MAX);
+                declared.index_width = Some(
+                    IndexWidth::of_bits(bits)
+                        .map_err(|why| Fault::Refused(format!("IndexWidth: {why}")))?,
+                );
+                continue;
+            }
+        }
         {
             let Val::Rec(_, f) = x else {
                 return refuse("declared: expected Slot records");
@@ -249,6 +274,11 @@ pub fn declared_slots(text: Option<&str>) -> Result<Declared, Fault> {
             }
             declared.slots.push((key, Tt::of(t)?));
         }
+    }
+    if declared.index_width.is_none() {
+        return refuse(
+            "declared: the kernel's index width is not stated: add IndexWidth(bits=32) or IndexWidth(bits=64) to the tuple",
+        );
     }
     Ok(declared)
 }
@@ -279,9 +309,13 @@ fn check_counts(counts: &[(String, String)], slots: &[(Key, Tt)]) -> Result<(), 
     }
     Ok(())
 }
-/// Refuses a winner plane that ranks a plane the walk does not bind, that is not a written unsigned plane, or that ranks a plane of
-/// vectors (a winner is one lane per element).
-fn check_winners(winners: &[(String, String)], slots: &[(Key, Tt)]) -> Result<(), Fault> {
+/// Refuses a winner plane that ranks a plane the walk does not bind, that is not a written scalar plane of the dtype that holds a
+/// sample number at the stated index width, or that ranks a plane of vectors (a winner is one lane per element).
+fn check_winners(
+    winners: &[(String, String)],
+    slots: &[(Key, Tt)],
+    width: Option<IndexWidth>,
+) -> Result<(), Fault> {
     // a plane a kernel writes and also reads is bound twice: the written binding is the one that is checked
     let bound = |name: &str| {
         let named = || slots.iter().filter(|(key, _)| key.1 == name);
@@ -295,9 +329,16 @@ fn check_winners(winners: &[(String, String)], slots: &[(Key, Tt)]) -> Result<()
                 "winner_of: {winner:?} ranks {of:?}, and the walk binds both planes or neither"
             ));
         };
-        if key.0 != "plane_out" || tt.dtype != "uint32" || !tt.shape.is_empty() {
+        let Some(width) = width else {
             return refuse(format!(
-                "winner_of: {winner:?} records lanes, which the runtime writes: a written scalar uint32 plane, not {:?} {}",
+                "winner_of: {winner:?} records lanes, and the declaration states no index width"
+            ));
+        };
+        let lanes = width.sample_plane_dtype();
+        if key.0 != "plane_out" || tt.dtype != lanes || !tt.shape.is_empty() {
+            return refuse(format!(
+                "winner_of: {winner:?} records lanes, which the runtime writes: at the stated index width of {} bits a written scalar {lanes} plane, not {:?} {}",
+                width.bits(),
                 key.0,
                 tt.text()
             ));
@@ -381,7 +422,7 @@ impl Ctx {
         let layout = place_slots(&reached, declared_sinks, &bound, sep)?;
         let ordered = order_slots(&layout)?;
         check_counts(&declared.counts, &ordered)?;
-        check_winners(&declared.winners, &ordered)?;
+        check_winners(&declared.winners, &ordered, declared.index_width)?;
         check_companions(&declared.companions, &ordered)?;
         for &h in &tr.objs {
             if self.compensates(h)? {
@@ -407,6 +448,7 @@ impl Ctx {
             counts: declared.counts.clone(),
             winners: declared.winners.clone(),
             companions: declared.companions.clone(),
+            index_width: declared.index_width,
             access: access.to_string(),
             finish: match finish {
                 Val::Str(name) => Some(name),
@@ -1186,6 +1228,7 @@ pub unsafe extern "C" fn rx_canonical_like(
             counts: held.counts.clone(),
             winners: held.winners.clone(),
             companions: held.companions.clone(),
+            index_width: held.index_width,
         };
         let w = c.canonical(slice(sinks, n, "sinks")?, &kept, None, &[])?;
         unsafe { *out = w as u32 }

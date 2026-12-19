@@ -220,7 +220,7 @@ impl Ctx {
         for (key, value) in lines {
             data.extend_from_slice(format!("{key}|{}\n", text_val(&value)).as_bytes());
         }
-        Ok(rcore::sha256::hex(&data)[..DIGEST_HEX].to_string())
+        Ok(codec::sha256::hex(&data)[..DIGEST_HEX].to_string())
     }
 
     /// The structural key of a traced body: every node is keyed by a hash of its kind, type, child keys and identity; a parameter
@@ -265,7 +265,7 @@ impl Ctx {
             );
             key_of.insert(
                 n,
-                rcore::sha256::hex(raw.as_bytes())[..DIGEST_HEX].to_string(),
+                codec::sha256::hex(raw.as_bytes())[..DIGEST_HEX].to_string(),
             );
         }
         Ok(key_of[&root].clone())

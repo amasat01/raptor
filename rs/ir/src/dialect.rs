@@ -3,7 +3,7 @@ use crate::class::{Class, Decl, Table};
 use crate::door::{cstr, guard, slice};
 use crate::record::{badarg, refuse, Ctx, Fault, Node};
 use crate::value::{parse, Val};
-use rcore::json::{self, J};
+use codec::json::{self, J};
 use rcore::keytext::py_str;
 use rcore::Rule;
 use std::ffi::{c_char, c_int};
@@ -42,7 +42,7 @@ fn plain(j: &J) -> Val {
         J::Bool(b) => Val::Bool(*b),
         J::Num(n) if n.fract() == 0.0 && n.abs() < 1e15 => Val::Int(*n as i128),
         J::Num(n) => Val::Float(*n),
-        J::Str(s) => Val::Str(s.clone()),
+        J::Str(s) => Val::Str(s.to_string()),
         J::Arr(a) => Val::Tuple(a.iter().map(plain).collect()),
         J::Obj(_) => Val::None,
     }
@@ -50,6 +50,51 @@ fn plain(j: &J) -> Val {
 /// The text of a JSON string value, if it is one.
 fn text(j: Option<&J>) -> Option<&str> {
     j.and_then(J::str)
+}
+
+/// The members a wing manifest may state.
+const MEMBERS: [&str; 11] = [
+    "family",
+    "name",
+    "parent",
+    "contract",
+    "reads",
+    "dialect",
+    "kinds",
+    "entries",
+    "emission_modules",
+    "runtime_modules",
+    "vocabulary",
+];
+
+/// Refuses a member of the manifest `ext` that a wing manifest does not state, naming it.
+fn check_members(m: &J, ext: &str) -> Result<(), Fault> {
+    match m.obj().iter().find(|(k, _)| !MEMBERS.contains(&&**k)) {
+        Some((k, _)) => refuse(format!(
+            "manifest {}: unknown member {}; a wing manifest states {}",
+            py_str(ext),
+            py_str(k),
+            MEMBERS.join(", ")
+        )),
+        None => Ok(()),
+    }
+}
+
+/// Refuses the manifest `ext` unless its `contract` is the IR contract this build reads.
+fn check_contract(m: &J, ext: &str) -> Result<(), Fault> {
+    match m.get("contract") {
+        Some(J::Num(n)) if *n == f64::from(rcore::CONTRACT) => Ok(()),
+        Some(J::Num(n)) => refuse(format!(
+            "manifest {}: written for IR contract {n}, this build reads {}",
+            py_str(ext),
+            rcore::CONTRACT
+        )),
+        _ => refuse(format!(
+            "manifest {}: `contract` is required, the IR contract it is written for (this build reads {})",
+            py_str(ext),
+            rcore::CONTRACT
+        )),
+    }
 }
 
 /// Whether the value `v` has the declared field type `t` (int, float, bool, str, none or tuple).
@@ -72,6 +117,8 @@ impl Ctx {
         let Some(ext) = text(m.get("name")) else {
             return refuse("manifest: `name` is required");
         };
+        check_members(&m, ext)?;
+        check_contract(&m, ext)?;
         let first: Vec<String> = match parse(first_party).map_err(Fault::Refused)? {
             Val::Tuple(v) | Val::List(v) => v
                 .into_iter()
@@ -151,7 +198,7 @@ fn check_header(t: &Table, row: &J, ext: &str, first_party: bool, name: &str) ->
     let mut unknown: Vec<&str> = row
         .obj()
         .iter()
-        .map(|k| k.0.as_str())
+        .map(|k| &*k.0)
         .filter(|k| !KEYS.contains(k) && *k != "class")
         .collect();
     unknown.sort();

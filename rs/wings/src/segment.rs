@@ -358,12 +358,12 @@ pub unsafe extern "C" fn rw_walk_strategies(
 pub fn dispatch_strategies() -> Vec<String> {
     let mut out = vec!["switch".to_string()];
     for (_, manifest) in crate::declare::MANIFESTS {
-        let Ok(parsed) = rcore::json::parse(manifest) else {
+        let Ok(parsed) = codec::json::parse(manifest) else {
             continue;
         };
-        for row in parsed.get("kinds").map_or(&[][..], rcore::json::J::arr) {
-            let refines = row.get("refines").and_then(rcore::json::J::str);
-            let name = row.get("name").and_then(rcore::json::J::str).unwrap_or("");
+        for row in parsed.get("kinds").map_or(&[][..], codec::json::J::arr) {
+            let refines = row.get("refines").and_then(codec::json::J::str);
+            let name = row.get("name").and_then(codec::json::J::str).unwrap_or("");
             if let (Some("dispatch"), Some(word)) = (refines, name.strip_suffix("_dispatch")) {
                 out.push(word.to_string());
             }

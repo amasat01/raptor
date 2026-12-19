@@ -1,7 +1,7 @@
 //! The log of an ordered gradient: each ordered accumulate of a table's gradient is stored into slots of two log planes and one team
 //! stage folds each target's log, each on a small hand-made kernel.
+use raptor_door::decl::{rx_ctx_new, rx_last_error, rx_make, rx_new_loop};
 use raptor_ir::record::Ctx;
-use raptor_support::safe::{rx_ctx_new, rx_last_error, rx_make, rx_new_loop};
 use raptor_wings::blocks::LinalgForm;
 use raptor_wings::declare::rw_declare_kinds;
 use raptor_wings::stages::{stages, StageFacts, Stages};
@@ -27,14 +27,16 @@ fn facts() -> StageFacts {
         serial: false,
         team,
         in_place: true,
+        active_set: false,
         scatter: (256, 32),
         winners: vec![],
         companions: vec![],
+        index_width: rcore::integers::IndexWidth::of_bits(32).unwrap(),
     }
 }
 
 fn fresh() -> *mut Ctx {
-    let c = rx_ctx_new();
+    let c = unsafe { rx_ctx_new() }.cast::<Ctx>();
     assert_eq!(unsafe { rw_declare_kinds(c) }, 0);
     c
 }
@@ -47,21 +49,23 @@ fn make(c: *mut Ctx, class: &str, dtype: &str, shape: &[i64], ops: &[u32], field
         CString::new(fields).unwrap(),
     );
     let mut out = 0;
-    let status = rx_make(
-        c,
-        class.as_ptr(),
-        dtype.as_ptr(),
-        shape.as_ptr(),
-        shape.len(),
-        std::ptr::null(),
-        ops.as_ptr(),
-        ops.len(),
-        f.as_ptr(),
-        f.as_bytes().len(),
-        &mut out,
-    );
+    let status = unsafe {
+        rx_make(
+            c.cast(),
+            class.as_ptr(),
+            dtype.as_ptr(),
+            shape.as_ptr(),
+            shape.len(),
+            std::ptr::null(),
+            ops.as_ptr(),
+            ops.len(),
+            f.as_ptr(),
+            f.as_bytes().len(),
+            &mut out,
+        )
+    };
     assert_eq!(status, 0, "{}", unsafe {
-        CStr::from_ptr(rx_last_error(c)).to_string_lossy()
+        CStr::from_ptr(rx_last_error(c.cast_const().cast())).to_string_lossy()
     });
     out
 }
@@ -195,28 +199,30 @@ fn lp(c: *mut Ctx, depth: i64, (start, stop, step): (i64, i64, i64), body: &[u32
     let carry = make(c, "LoopCarry", "f64", &[], &[], &fields);
     let none: [u32; 0] = [];
     let mut out = 0;
-    let status = rx_new_loop(
-        c,
-        index,
-        &carry,
-        1,
-        &start_value,
-        &carry,
-        start,
-        stop,
-        step,
-        body.as_ptr(),
-        body.len(),
-        std::ptr::null(),
-        none.as_ptr(),
-        0,
-        std::ptr::null(),
-        0,
-        std::ptr::null(),
-        &mut out,
-    );
+    let status = unsafe {
+        rx_new_loop(
+            c.cast(),
+            index,
+            &carry,
+            1,
+            &start_value,
+            &carry,
+            start,
+            stop,
+            step,
+            body.as_ptr(),
+            body.len(),
+            std::ptr::null(),
+            none.as_ptr(),
+            0,
+            std::ptr::null(),
+            0,
+            std::ptr::null(),
+            &mut out,
+        )
+    };
     assert_eq!(status, 0, "{}", unsafe {
-        CStr::from_ptr(rx_last_error(c)).to_string_lossy()
+        CStr::from_ptr(rx_last_error(c.cast_const().cast())).to_string_lossy()
     });
     out
 }

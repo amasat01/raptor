@@ -435,8 +435,10 @@ fn emit_rule_tables(m: &json::J, out: &mut String) {
 
 /// Writes the generated specs file into the build output directory.
 fn main() {
-    println!("cargo:rerun-if-changed=data/core.json");
-    let m = json::parse(&fs::read_to_string("data/core.json").unwrap()).unwrap();
+    // an absolute path: a reader of this line need not know which folder the script ran in
+    let manifest = Path::new(env!("CARGO_MANIFEST_DIR")).join("data/core.json");
+    println!("cargo:rerun-if-changed={}", manifest.display());
+    let m = json::parse(&fs::read_to_string(&manifest).unwrap()).unwrap();
     let mut out = String::from("/// The list constants of the manifest, by name.\npub static CONSTS: &[(&str, &[&str])] = &[\n");
     let integers = read_integers(&m).unwrap_or_else(|e| panic!("{e}"));
     emit_constants(&m, &integers, &mut out);

@@ -175,6 +175,8 @@ extern "C" {
     pub fn rx_field_names(ctx: *mut rx_ctx, node: rx_node, name: *const c_char, buf: *mut c_char, cap: usize, len: *mut usize, count: *mut usize) -> c_int;
     /// The operands of a node, in order (two-call array protocol: *n is the count, RX_TRUNC when cap is smaller).
     pub fn rx_operands(ctx: *mut rx_ctx, node: rx_node, buf: *mut rx_node, cap: usize, n: *mut usize) -> c_int;
+    /// The reading form of the graph the roots reach, for a person; not stable across releases (rx_dump is the record). words: a JSON object of word tables by category (role, tag, dtype, call, keyword), or an empty text for the IR's own words. Text protocol of raptor_ir.h; a refused table is RX_REFUSED with a sentence naming the key.
+    pub fn rx_reading(ctx: *mut rx_ctx, roots: *const rx_node, n: usize, words: *const c_char, nwords: usize, buf: *mut c_char, cap: usize, len: *mut usize) -> c_int;
 }
 
 // raptor_ir_query.h

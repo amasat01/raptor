@@ -17,6 +17,7 @@ pub mod looprules;
 pub mod loops;
 pub mod quantity;
 pub mod query;
+pub mod reading;
 pub mod record;
 pub mod rules;
 pub mod structkeys;

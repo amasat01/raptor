@@ -1,0 +1,13 @@
+raptor.ir.dump/2
+n|Leaf|f64|()|None|()|(('kind', 'table_read'), ('role', 'lookup'), ('name', 'table'), ('quantity', None), ('wire_index', 0), ('sorted', False), ('axes', ()))
+n|Leaf|int32|()|'index'|()|(('kind', 'vocab_read'), ('role', 'plane_in'), ('name', 'where'), ('quantity', None), ('wire_index', 0), ('sorted', False), ('axes', ()))
+n|Op|i32|()|None|(#1,)|(('kind', 'cast'), ('literal', 'i32'))
+n|Leaf|f64|(2, 2)|None|()|(('kind', 'vocab_read'), ('role', 'plane_in'), ('name', 'w'), ('quantity', None), ('wire_index', 0), ('sorted', False), ('axes', ()))
+n|At|f64|()|None|(#0, #2)|(('kind', 'at'), ('literal', None), ('edge', 'clamp'))
+n|Const|f64|()|None|()|(('literal', 1.0),)
+n|Const|f64|()|None|()|(('literal', 2.0),)
+n|Op|f64|(2,)|None|(#5, #6)|(('kind', 'vec'), ('literal', None))
+n|Op|f64|(2,)|None|(#3, #7)|(('kind', 'mv'), ('literal', None))
+n|Op|f64|(2,)|None|(#4, #8)|(('kind', 'mul'), ('literal', None))
+n|Assign|f64|(2,)|None|(#9,)|(('kind', 'assign'), ('role', 'mutable'), ('name', 'y'), ('axes', ()))
+root|#10

@@ -1,0 +1,10 @@
+    v: plane_in f64[3]
+    w: plane_in f64[3]
+    rho: uniform f64
+    def drag(v, rho):
+        %5: f64 = Op.norm(v)
+        %6 = rho * %5
+        return v * %6
+    %9: f64[3] = drag(v, rho)
+    %10 = drag(w, rho)
+    a = %9 + %10                # mutable

@@ -1,0 +1,6 @@
+    cell: plane_in int32 (index)
+    x: plane_in f64
+    %1: i32 = astype(cell, i32)
+    with Group(key=%1, keys=4, max_size=16) as g:
+        %3: f64 = GroupReduce.sum(x)
+        y = %3                                      # mutable

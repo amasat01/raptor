@@ -1,0 +1,6 @@
+    x: plane_in f64
+    lane: plane_in int32 (index)
+    %2: i32 = astype(lane, i32)
+    %3: f64 = x * x
+    acc[%2] += %3; summation='compensated', edge='zero'   # plane_out
+    acc_c[%2] += 0.0; edge='zero'                         # plane_out

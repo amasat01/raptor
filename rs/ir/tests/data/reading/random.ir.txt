@@ -1,0 +1,12 @@
+    x: plane_in f64
+    seed: plane_in int32 (index)
+    ctr: plane_in int32 (index)
+    %2: i32 = astype(seed, i32)
+    %4 = astype(ctr, i32)
+    %5: f64 = Op.random_normal(%2, %4)
+    %7 = %5 * 0.1
+    %9 = %7 + 0.0
+    %11: i32 = %4 + 1
+    %12: f64 = Op.random_uniform(%2, %11)
+    %13 = %9 * %12
+    y = x + %13                             # mutable

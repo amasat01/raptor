@@ -223,6 +223,25 @@ impl Ctx {
         Ok(codec::sha256::hex(&data)[..DIGEST_HEX].to_string())
     }
 
+    /// The nodes of a traced body in post-order: every node reached from `root` through operands, stopping at the parameters.
+    pub(crate) fn function_body(&self, root: u32, params: &[u32]) -> Vec<u32> {
+        let (mut seen, mut order) = (HashSet::new(), vec![]);
+        let mut stack = vec![(root, false)];
+        while let Some((n, expanded)) = stack.pop() {
+            if params.contains(&n) || seen.contains(&n) {
+                continue;
+            }
+            if !expanded {
+                stack.push((n, true));
+                stack.extend(self.nodes[n as usize].ops.iter().rev().map(|&c| (c, false)));
+                continue;
+            }
+            seen.insert(n);
+            order.push(n);
+        }
+        order
+    }
+
     /// The structural key of a traced body: every node is keyed by a hash of its kind, type, child keys and identity; a parameter
     /// of the function by its position, so the names of the parameters of a body that never reads them do not matter.
     pub(crate) fn body_key(&self, root: u32, params: &[u32]) -> Result<String, String> {
@@ -231,17 +250,8 @@ impl Ctx {
             .enumerate()
             .map(|(i, &p)| (p, format!("param{i}")))
             .collect();
-        let mut stack = vec![(root, false)];
-        while let Some((n, expanded)) = stack.pop() {
-            if key_of.contains_key(&n) {
-                continue;
-            }
+        for n in self.function_body(root, params) {
             let node = &self.nodes[n as usize];
-            if !expanded {
-                stack.push((n, true));
-                stack.extend(node.ops.iter().rev().map(|&c| (c, false)));
-                continue;
-            }
             let children = node
                 .ops
                 .iter()

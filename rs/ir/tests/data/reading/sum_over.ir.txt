@@ -1,0 +1,12 @@
+    x: plane_in f64
+    n_samples: nsamples i32
+    %1: i32 = SampleIndex()
+    %2 = RoleConst(literal=4, label='lane_a_stride')
+    %3 = div(%1, %2, rounding_mode='trunc')
+    %6 = div(n_samples, 4, rounding_mode='trunc')
+    %7: f64 = ReduceSamples.sum(x, over='b'); key=%3, count=%6
+    %9 = %7 * 2.0
+    %10: i32 = SampleIndex()
+    %11 = RoleConst(literal=4, label='lane_a_stride')
+    %12 = div(%10, %11, rounding_mode='trunc')
+    t[%12] = %9; edge='unchecked', axes=(('a', 2),)              # plane_out

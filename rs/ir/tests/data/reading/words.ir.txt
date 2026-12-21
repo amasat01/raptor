@@ -1,0 +1,10 @@
+    x: plane_in f64
+    n: plane_in int32 (index)
+    %2: i32 = astype(n, i32)
+    %4: f64 = Op.min(x, 1.0)
+    %5 = Op.round(%4)
+    %7 = Op.min(x, 2.0)
+    %10: i32 = Op.remainder(%2, 3)
+    %12 = %2 // 2
+    r = %10 + %12                    # mutable
+    y: f64 = %5 + %7                 # mutable

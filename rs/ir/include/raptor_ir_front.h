@@ -84,6 +84,12 @@ int rx_field_names(rx_ctx* ctx, rx_node node, const char* name, char* buf, size_
 /* The operands of a node, in order (two-call array protocol: *n is the count, RX_TRUNC when cap is smaller). */
 int rx_operands(rx_ctx* ctx, rx_node node, rx_node* buf, size_t cap, size_t* n);
 
+/* The reading form of the graph the roots reach, for a person; not stable across releases (rx_dump is the record).
+   words: a JSON object of word tables by category (role, tag, dtype, call, keyword), or an empty text for the IR's
+   own words. Text protocol of raptor_ir.h; a refused table is RX_REFUSED with a sentence naming the key. */
+int rx_reading(rx_ctx* ctx, const rx_node* roots, size_t n, const char* words, size_t nwords, char* buf, size_t cap,
+               size_t* len);
+
 #ifdef __cplusplus
 }
 #endif

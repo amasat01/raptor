@@ -57,7 +57,7 @@ fn slice<'a, T>(p: *const T, n: usize, what: &str) -> Result<&'a [T], Fault> {
 }
 
 /// The nodes reachable from `roots` and the line each takes in a dump: the position among the reachable handles in ascending order.
-fn positions(c: &Ctx, roots: &[u32]) -> Result<(Vec<bool>, Vec<u32>), Fault> {
+pub(crate) fn positions(c: &Ctx, roots: &[u32]) -> Result<(Vec<bool>, Vec<u32>), Fault> {
     let mut seen = vec![false; c.nodes.len()];
     let mut stack = vec![];
     for &r in roots {

@@ -1,0 +1,8 @@
+raptor.ir.dump/2
+n|Leaf|int32|()|'index'|()|(('kind', 'vocab_read'), ('role', 'plane_in'), ('name', 'cell'), ('quantity', None), ('wire_index', 0), ('sorted', False), ('axes', ()))
+n|Op|i32|()|None|(#0,)|(('kind', 'cast'), ('literal', 'i32'))
+n|Leaf|f64|()|None|()|(('kind', 'vocab_read'), ('role', 'plane_in'), ('name', 'x'), ('quantity', None), ('wire_index', 0), ('sorted', False), ('axes', ()))
+n|GroupReduce|f64|()|None|(#2,)|(('op', 'sum'), ('order', 'tree'))
+n|Assign|f64|()|None|(#3,)|(('kind', 'assign'), ('role', 'mutable'), ('name', 'y'), ('axes', ()))
+n|Group|bool|()|None|(#1,)|(('membership', 'key'), ('count', None), ('grid', ()), ('axes', ()), ('max_size', 16), ('keys', 4), ('scratch', ()), ('body_sinks', (#4,)))
+root|#5

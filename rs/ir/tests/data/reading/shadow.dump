@@ -1,0 +1,9 @@
+raptor.ir.dump/2
+n|Leaf|f64|()|None|()|(('kind', 'vocab_read'), ('role', 'plane_in'), ('name', 'x'), ('quantity', None), ('wire_index', 0), ('sorted', False), ('axes', ()))
+n|LoopIndex|i32|()|None|()|(('depth', 0), ('name', '_k'), ('bounds', (0, 2)))
+n|LoopCarry|f64|()|None|()|(('depth', 0), ('slot', 0), ('name', 'x'))
+n|Op|f64|()|None|(#2, #0)|(('kind', 'add'), ('literal', None))
+n|Loop|f64|()|None|(#0,)|(('index', #1), ('carries', (#2,)), ('nexts', (#3,)), ('start', 0), ('stop', 3), ('step', 1), ('trip', 3), ('carry_count', 1), ('body_sinks', ()), ('_body_key', None), ('exit_cond', None), ('exit_values', ()), ('count', None), ('count_tail', False), ('dynamic', None), ('_free_end', 1))
+n|LoopValue|f64|()|None|(#4,)|(('kind', 'loop_value'), ('literal', 0))
+n|Assign|f64|()|None|(#5,)|(('kind', 'assign'), ('role', 'mutable'), ('name', 'y'), ('axes', ()))
+root|#6

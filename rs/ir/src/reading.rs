@@ -60,16 +60,100 @@ const CATEGORIES: [&str; 5] = ["role", "tag", "dtype", "call", "keyword"];
 /// The categories in which two keys never print one word: two types never print alike.
 const ONE_WORD_EACH: [&str; 2] = ["dtype", "tag"];
 
-/// The field that tells apart the calls of a class, for the classes whose call key is `Class.<value>`, with the core list of
-/// its values (`OP_KINDS` is completed by the kinds a wing declares).
-const DISCRIMINATING: [(&str, &str, &str); 6] = [
-    ("Op", "kind", "OP_KINDS"),
-    ("GroupReduce", "op", "GROUP_REDUCE_OPS"),
-    ("GroupScan", "op", "GROUP_SCAN_OPS"),
-    ("SampleSum", "op", "CELL_OPS"),
-    ("ReduceSamples", "op", "CELL_OPS"),
-    ("Update", "op", "UPDATE_OPS"),
+/// The call keys the reading reads for the nodes of a class: the one table the words check and the renderer share.
+enum Calls {
+    /// The class prints no call: no key of it is read.
+    Never,
+    /// The key is the class name.
+    Bare,
+    /// The key is `Class.<value>`, the value of the field `slot`: a value of the core list `list` (for Op also a kind a wing
+    /// declared), except the values `written` gives a written form of their own.
+    By {
+        /// The discriminating field.
+        slot: &'static str,
+        /// The core list of its values.
+        list: &'static str,
+        /// Whether a value has a written form, so no word.
+        written: fn(&str) -> bool,
+    },
+}
+
+/// The classes with a form of their own that print a call: their key is the class name.
+const BARE_CALLS: [&str; 6] = [
+    "Select",
+    "Dispatch",
+    "Group",
+    "Barrier",
+    "GroupRank",
+    "GroupSize",
 ];
+
+/// The op kinds written by a form named after them rather than an operator: integer division, cast, component.
+const WRITTEN_BY_NAME: [&str; 3] = ["div", "cast", "component"];
+
+/// The classes whose lines print a role word, with the core list of their roles (none: the role their class fixes).
+const ROLE_WORDED: [(&str, Option<&str>); 4] = [
+    ("Leaf", Some("LEAF_ROLES")),
+    ("Update", Some("UPDATE_ROLES")),
+    ("Assign", None),
+    ("SampleSum", None),
+];
+
+/// The role keys the reading reads: the roles of the classes of `ROLE_WORDED`.
+fn roles_read(c: &Ctx) -> Vec<String> {
+    let mut roles: Vec<String> = vec![];
+    for (class, list) in ROLE_WORDED {
+        let held: Vec<String> = match list {
+            Some(list) => crate::consts::names(list)
+                .unwrap_or_default()
+                .iter()
+                .map(|r| r.to_string())
+                .collect(),
+            None => c.table.find(class).map_or(vec![], |i| {
+                c.table.classes[i]
+                    .fixed
+                    .iter()
+                    .filter_map(|(k, v)| match v {
+                        Val::Str(role) if k == "role" => Some(role.clone()),
+                        _ => None,
+                    })
+                    .collect()
+            }),
+        };
+        for role in held {
+            if !roles.contains(&role) {
+                roles.push(role);
+            }
+        }
+    }
+    roles
+}
+
+/// The keyword keys the reading reads, with the field each one names in the group form.
+const GROUP_KEYWORDS: [(&str, &str); 2] = [("count", "Group.count"), ("axes", "Group.axes")];
+
+/// The call keys read for the class `class`; a kind a wing declares as an op is read as `Op.<kind>`, never by its class.
+fn calls(c: &Ctx, class: usize) -> Calls {
+    let k = &c.table.classes[class];
+    let by = |slot, list, written| Calls::By {
+        slot,
+        list,
+        written,
+    };
+    match k.name.as_str() {
+        _ if k.decl.is_some() && c.table.is_a(class, "Op") => Calls::Never,
+        "Op" => by("kind", "OP_KINDS", |kind| {
+            INFIX.iter().chain(&PREFIX).any(|w| w.0 == kind) || WRITTEN_BY_NAME.contains(&kind)
+        }),
+        "GroupReduce" => by("op", "GROUP_REDUCE_OPS", |_| false),
+        "GroupScan" => by("op", "GROUP_SCAN_OPS", |_| false),
+        "SampleSum" | "ReduceSamples" => by("op", "CELL_OPS", |_| false),
+        "Update" => by("op", "UPDATE_OPS", |op| AUGMENTED.iter().any(|a| a.0 == op)),
+        name if BASES.contains(&name) => Calls::Never,
+        name if FORMED.contains(&name) && !BARE_CALLS.contains(&name) => Calls::Never,
+        _ => Calls::Bare,
+    }
+}
 
 /// The op kinds written between their two operands.
 const INFIX: [(&str, &str); 16] = [
@@ -244,8 +328,8 @@ fn words_of(c: &Ctx, text: &str) -> Result<Words, Fault> {
         };
         let held = words.by_category.entry(name).or_default();
         for (key, word) in entries.iter() {
-            if !valid_key(c, name, key) {
-                return Err(refused(format!("{name:?} has no key {key:?}")));
+            if let Some(why) = unread_key(c, name, key) {
+                return Err(refused(format!("{name:?} has no key {key:?}: {why}")));
             }
             let Some(word) = word.str().filter(|w| !w.is_empty()) else {
                 return Err(refused(format!(
@@ -265,39 +349,107 @@ fn words_of(c: &Ctx, text: &str) -> Result<Words, Fault> {
     Ok(words)
 }
 
-/// Whether `key` is a key of `category`: a role of the core role lists, a core dtype, any tag, a class or a class and the
-/// value of its discriminating field, a class and one of its slots.
-fn valid_key(c: &Ctx, category: &str, key: &str) -> bool {
+/// Why `key` is no key of `category` the reading reads, or nothing when it is one: a role of `roles_read`,
+/// a core dtype, any tag, a call key of the table `calls`, a keyword of `GROUP_KEYWORDS`.
+fn unread_key(c: &Ctx, category: &str, key: &str) -> Option<String> {
     let listed =
         |list: &str, word: &str| crate::consts::names(list).is_some_and(|l| l.contains(&word));
     match category {
-        "role" => ["LEAF_ROLES", "SINK_ROLES", "UPDATE_ROLES"]
-            .iter()
-            .any(|l| listed(l, key)),
-        "dtype" => listed("ir.DTYPES", key),
-        "tag" => true,
+        "role" => {
+            let read = roles_read(c);
+            (!read.iter().any(|r| r == key)).then(|| {
+                let read: Vec<String> = read.iter().map(|r| format!("{r:?}")).collect();
+                format!("the role keys read are {}", read.join(", "))
+            })
+        }
+        "dtype" => {
+            (!listed("ir.DTYPES", key)).then(|| "the dtype keys read are the core dtypes".into())
+        }
+        "keyword" => (!GROUP_KEYWORDS.iter().any(|k| k.1 == key)).then(|| {
+            let read: Vec<String> = GROUP_KEYWORDS
+                .iter()
+                .map(|k| format!("{:?}", k.1))
+                .collect();
+            format!("the keyword keys read are {}", read.join(", "))
+        }),
         "call" => {
             let (class, value) = key
                 .split_once('.')
                 .map_or((key, None), |(k, v)| (k, Some(v)));
             let Some(index) = c.table.find(class) else {
-                return false;
+                return Some(format!("no class {class:?}"));
             };
-            let Some(value) = value else {
-                return true;
-            };
-            let Some(&(_, _, list)) = DISCRIMINATING.iter().find(|d| d.0 == class) else {
-                return false;
-            };
-            listed(list, value)
-                || (class == "Op" && declared_op_kind(c, value) && c.table.is_a(index, "Op"))
+            match (calls(c, index), value) {
+                (Calls::Never, _) => Some(format!("the reading prints no call for {class}")),
+                (Calls::Bare, None) => None,
+                (Calls::Bare, Some(_)) => Some(format!("{class} is read as {class:?} alone")),
+                (Calls::By { slot, .. }, None) => {
+                    Some(format!("{class} is read as \"{class}.<{slot}>\""))
+                }
+                (
+                    Calls::By {
+                        slot,
+                        list,
+                        written,
+                    },
+                    Some(value),
+                ) => {
+                    if !listed(list, value) && !(class == "Op" && declared_op_kind(c, value)) {
+                        Some(format!("{value:?} is no {class} {slot}"))
+                    } else if written(value) {
+                        Some(format!(
+                            "{class} {slot} {value:?} has a written form of its own"
+                        ))
+                    } else {
+                        None
+                    }
+                }
+            }
         }
-        "keyword" => key
-            .split_once('.')
-            .and_then(|(class, field)| c.table.find(class).map(|i| (i, field)))
-            .is_some_and(|(i, field)| c.table.classes[i].slots.iter().any(|s| s == field)),
-        _ => false,
+        _ => None,
     }
+}
+
+/// The keys of a words table the reading reads, by category: every key the words check accepts, tags aside (any tag is a
+/// key). Enumerated through the check itself, so the two cannot differ.
+pub fn words_keys(c: &Ctx) -> Vec<(&'static str, String)> {
+    let names = |list: &str| crate::consts::names(list).unwrap_or_default();
+    let mut values: Vec<String> = [
+        "OP_KINDS",
+        "GROUP_REDUCE_OPS",
+        "GROUP_SCAN_OPS",
+        "CELL_OPS",
+        "UPDATE_OPS",
+    ]
+    .iter()
+    .flat_map(|l| names(l))
+    .map(str::to_string)
+    .collect();
+    values.extend(
+        c.table
+            .classes
+            .iter()
+            .filter_map(|k| k.decl.as_ref().map(|d| d.name.clone())),
+    );
+    let mut candidates: Vec<(&'static str, String)> = vec![];
+    candidates.extend(roles_read(c).into_iter().map(|r| ("role", r)));
+    candidates.extend(names("ir.DTYPES").iter().map(|d| ("dtype", d.to_string())));
+    for k in &c.table.classes {
+        candidates.push(("call", k.name.clone()));
+        candidates.extend(values.iter().map(|v| ("call", format!("{}.{v}", k.name))));
+        candidates.extend(
+            k.slots
+                .iter()
+                .map(|f| ("keyword", format!("{}.{f}", k.name))),
+        );
+    }
+    let mut keys: Vec<(&'static str, String)> = vec![];
+    for (category, key) in candidates {
+        if unread_key(c, category, &key).is_none() && !keys.contains(&(category, key.clone())) {
+            keys.push((category, key));
+        }
+    }
+    keys
 }
 
 /// Whether a wing declared the op kind `kind` into this context.
@@ -700,43 +852,57 @@ impl<'a> Reading<'a> {
         }
     }
 
-    /// The call key of `h`: its class, and the value of its discriminating field.
-    fn call_key(&self, h: u32) -> String {
+    /// The call key of `h` by the table `calls`, and the field its value comes from: `Op.<kind>` for an op kind a wing
+    /// declared, `Class.<value>` for a discriminated class, else the class name.
+    fn call_key(&self, h: u32) -> (String, Option<&'static str>) {
+        let c = self.c;
         let class = self.class(h);
-        match DISCRIMINATING.iter().find(|d| d.0 == class) {
-            Some(&(_, slot, _)) => match field(self.c, h, slot) {
-                Val::Str(value) => format!("{class}.{value}"),
-                _ => class.to_string(),
+        let index = c.nodes[h as usize].class;
+        if let Some(decl) = &c.table.classes[index].decl {
+            if c.table.is_a(index, "Op") {
+                return (format!("Op.{}", decl.name), None);
+            }
+        }
+        match calls(c, index) {
+            Calls::By { slot, .. } => match field(c, h, slot) {
+                Val::Str(value) => (format!("{class}.{value}"), Some(slot)),
+                _ => (class.to_string(), None),
             },
-            None => class.to_string(),
+            _ => (class.to_string(), None),
         }
     }
 
     /// The callee of `h`: the word of its call key, or the key itself.
     fn callee(&self, h: u32) -> String {
-        let key = self.call_key(h);
+        let (key, _) = self.call_key(h);
         self.words.get("call", &key).map_or(key, str::to_string)
     }
 
-    /// Rule X: `<Class>[.<kind>](<operands>, field=value, ...)`, None and `_` fields omitted.
+    /// Rule X: `<Class>[.<kind>](<operands>, field=value, ...)`, None and `_` fields omitted; the callee is the word of the
+    /// call key, else the key, whose discriminating field is not repeated; a class without one shows its `kind` in the callee
+    /// unless a word replaces the class name.
     fn generic(&self, h: u32) -> String {
         let n = &self.c.nodes[h as usize];
         let class = self.class(h);
+        let (key, slot) = self.call_key(h);
+        let word = self.words.get("call", &key);
+        let slots = &self.c.table.classes[n.class].slots;
+        let kind = match slots.iter().position(|s| s == "kind").map(|i| &n.fields[i]) {
+            Some(Val::Str(kind)) if slot.is_none() && word.is_none() && key == class => Some(kind),
+            _ => None,
+        };
+        let skipped = slot.or(kind.as_ref().map(|_| "kind"));
+        let callee = match (word, kind) {
+            (Some(word), _) => word.to_string(),
+            (None, Some(kind)) => format!("{class}.{kind}"),
+            (None, None) => key,
+        };
         let mut args: Vec<String> = n.ops.iter().map(|&o| self.reference(o)).collect();
-        let mut callee = class.to_string();
-        for (slot, v) in self.c.table.classes[n.class].slots.iter().zip(&n.fields) {
-            if slot == "kind" {
-                if let Val::Str(kind) = v {
-                    callee = format!("{class}.{kind}");
-                }
-            } else if !slot.starts_with('_') && *v != Val::None {
+        for (slot, v) in slots.iter().zip(&n.fields) {
+            if Some(slot.as_str()) != skipped && !slot.starts_with('_') && *v != Val::None {
                 args.push(format!("{slot}={}", self.value(v)));
             }
         }
-        let callee = self
-            .words
-            .get("call", &callee)
-            .map_or(callee, str::to_string);
         format!("{callee}({})", args.join(", "))
     }
 
@@ -839,7 +1005,7 @@ impl<'a> Reading<'a> {
         }
         if let Some(word) = self
             .words
-            .get("call", &format!("Op.{kind}"))
+            .get("call", &self.call_key(h).0)
             .filter(|_| no_literal)
         {
             return format!("{word}({})", self.references(ops));
@@ -1132,8 +1298,10 @@ impl<'a> Reading<'a> {
     fn group_lines(&mut self, h: u32, depth: usize) {
         let c = self.c;
         let keyword = |field: &str| {
-            self.words
-                .get("keyword", &format!("Group.{field}"))
+            GROUP_KEYWORDS
+                .iter()
+                .find(|k| k.0 == field)
+                .and_then(|k| self.words.get("keyword", k.1))
                 .unwrap_or(field)
                 .to_string()
         };

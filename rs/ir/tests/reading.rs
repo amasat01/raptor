@@ -3,7 +3,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)] // test code: a panic is the failure
 use raptor_ir::door::{RX_OK, RX_REFUSED, RX_TRUNC};
 use raptor_ir::dump::{rx_dump, rx_load};
-use raptor_ir::reading::{reading, rx_reading, BASES, FORMED, GENERIC};
+use raptor_ir::reading::{reading, rx_reading, words_keys, BASES, FORMED, GENERIC};
 use raptor_ir::record::{Ctx, Fault};
 use raptor_ir::value::Val;
 use std::collections::BTreeSet;
@@ -61,7 +61,7 @@ fn words() -> String {
 /// A fresh context holding the exact form `text`, and its roots.
 fn load(text: &str) -> (Box<Ctx>, Vec<u32>) {
     let mut c = Box::new(Ctx::new().unwrap());
-    let mut roots = vec![0u32; 16];
+    let mut roots = vec![0u32; 1024];
     let mut n = 0;
     let status = unsafe {
         rx_load(
@@ -206,19 +206,19 @@ fn a_words_table_outside_the_contract_is_refused_by_name() {
         (r#"{"colour": {}}"#, "words: unknown category \"colour\""),
         (
             r#"{"call": {"Op.sellect": "where"}}"#,
-            "words: \"call\" has no key \"Op.sellect\"",
+            "words: \"call\" has no key \"Op.sellect\": \"sellect\" is no Op kind",
         ),
         (
             r#"{"keyword": {"Grop.count": "lanes"}}"#,
-            "words: \"keyword\" has no key \"Grop.count\"",
+            "words: \"keyword\" has no key \"Grop.count\": the keyword keys read are \"Group.count\", \"Group.axes\"",
         ),
         (
             r#"{"role": {"plane_on": "array"}}"#,
-            "words: \"role\" has no key \"plane_on\"",
+            "words: \"role\" has no key \"plane_on\": the role keys read are \"plane_in\", \"wide_in\", \"lookup\", \"terminated\", \"uniform\", \"nsamples\", \"mutable\", \"scratch\", \"plane_out\"",
         ),
         (
             r#"{"dtype": {"bf16": "bfloat16"}}"#,
-            "words: \"dtype\" has no key \"bf16\"",
+            "words: \"dtype\" has no key \"bf16\": the dtype keys read are the core dtypes",
         ),
         (
             r#"{"dtype": {"i32": "int32", "int32": "int32"}}"#,
@@ -304,7 +304,8 @@ fn the_door_answers_the_reading_by_the_text_protocol() {
     assert_eq!(c.err.to_string_lossy(), "words: not a JSON object");
 }
 
-/// Oracle: the grammar's generic form: a kind a wing declares has no form of its own and prints as its class and fields.
+/// Oracle: the grammar's generic form and the words contract: a kind a wing declares has no form of its own and prints by its
+/// call key, its class, or the word a table gives that key.
 #[test]
 fn a_declared_dialect_kind_prints_in_the_generic_form() {
     let mut c = Ctx::new().unwrap();
@@ -318,7 +319,9 @@ fn a_declared_dialect_kind_prints_in_the_generic_form() {
         .new_node("Assign", "(('name', 'y'), ('value', #0))", &[twice])
         .unwrap();
     let text = reading(&c, &[y], "").unwrap();
-    assert!(text.contains(&format!("= {class}(x")), "{text}");
+    assert!(text.contains(&format!("= {class}(x)")), "{text}");
+    let worded = reading(&c, &[y], &format!(r#"{{"call": {{"{class}": "twice"}}}}"#)).unwrap();
+    assert!(worded.contains("= twice(x)"), "{worded}");
 }
 
 /// Oracle: the integer floor division of the C writers floors, as Python's `//` does; integer `div` truncates.
@@ -729,4 +732,74 @@ fn index_pairs_mixed_with_operators_read_one_operator_per_line() {
             "    y = %2 + %4"
         ]
     );
+}
+
+/// Oracle: section 3 of the specification, an entry is used or refused: a keyword the group form does not print is refused,
+/// with the keys that are read.
+#[test]
+fn a_keyword_word_the_reading_never_prints_is_refused() {
+    let want = "words: \"keyword\" has no key \"RoleConst.label\": the keyword keys read are \"Group.count\", \"Group.axes\"";
+    assert_eq!(refusal(r#"{"keyword": {"RoleConst.label": "name"}}"#), want);
+}
+
+/// Oracle: section 3 and rule X of the specification: an op kind with a written form, a store's assignment operator and a
+/// class that prints no call take no call word, and each is refused saying why.
+#[test]
+fn a_call_word_the_reading_never_prints_is_refused() {
+    let cases = [
+        ("Op.add", "Op kind \"add\" has a written form of its own"),
+        ("Op.neg", "Op kind \"neg\" has a written form of its own"),
+        ("Op.cast", "Op kind \"cast\" has a written form of its own"),
+        (
+            "Op.component",
+            "Op kind \"component\" has a written form of its own",
+        ),
+        (
+            "Update.add",
+            "Update op \"add\" has a written form of its own",
+        ),
+        ("Leaf", "the reading prints no call for Leaf"),
+        ("Function", "the reading prints no call for Function"),
+        ("Op", "Op is read as \"Op.<kind>\""),
+        ("Select.where", "Select is read as \"Select\" alone"),
+    ];
+    for (key, why) in cases {
+        let table = format!(r#"{{"call": {{"{key}": "w"}}}}"#);
+        assert_eq!(
+            refusal(&table),
+            format!("words: \"call\" has no key \"{key}\": {why}"),
+            "{key}"
+        );
+    }
+}
+
+/// Oracle: section 3 of the specification, an entry is used or refused: every key the words check accepts (`words_keys`, the
+/// table the check and the renderer share) is printed by its own marker word on a recorded kernel. The probed kernels hold
+/// most keys; `every_key.dump` holds one node, made by its constructor, for each key they do not.
+#[test]
+fn every_key_the_check_accepts_is_printed_on_a_kernel_that_holds_it() {
+    let keys = words_keys(&Ctx::new().unwrap());
+    let marker = |i: usize| format!("Q{i}Q");
+    let mut categories: Vec<String> = vec![];
+    for category in ["role", "dtype", "call", "keyword"] {
+        let entries: Vec<String> = keys
+            .iter()
+            .enumerate()
+            .filter(|(_, k)| k.0 == category)
+            .map(|(i, k)| format!("{:?}: {:?}", k.1, marker(i)))
+            .collect();
+        categories.push(format!("{category:?}: {{{}}}", entries.join(", ")));
+    }
+    let table = format!("{{{}}}", categories.join(", "));
+    let mut printed = BTreeSet::new();
+    for kernel in KERNELS.iter().chain(&["every_key"]) {
+        let text = read_kernel(kernel, &table);
+        printed.extend((0..keys.len()).filter(|&i| text.contains(&marker(i))));
+    }
+    let unprinted: Vec<String> = (0..keys.len())
+        .filter(|i| !printed.contains(i))
+        .map(|i| format!("{} {}", keys[i].0, keys[i].1))
+        .collect();
+    assert_eq!(unprinted, Vec::<String>::new());
+    assert!(keys.len() > 100, "{} keys", keys.len());
 }

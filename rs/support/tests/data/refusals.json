@@ -511,9 +511,9 @@
    "check": "key is not None and op != 'sum'",
    "today": {
     "exc": "RaptorError",
-    "msg": "reduce over some lane axes: op 'max' is not built, only sum"
+    "msg": "reduce over some sample axes: op 'max' is not built, only sum"
    },
-   "raw": "reduce over some lane axes: op 'max' is not built, only sum",
+   "raw": "reduce over some sample axes: op 'max' is not built, only sum",
    "expect": "a",
    "bad": {
     "class": "ReduceSamples",
@@ -1444,9 +1444,9 @@
    "check": "order not in UPDATE_ORDERS",
    "today": {
     "exc": "RaptorError",
-    "msg": "update 'o': order 'bogus' is not one of ('any', 'lane')"
+    "msg": "update 'o': order 'bogus' is not one of ('any', 'sample')"
    },
-   "raw": "update 'o': order 'bogus' is not one of ('any', 'lane')",
+   "raw": "update 'o': order 'bogus' is not one of ('any', 'sample')",
    "expect": "a",
    "bad": {
     "class": "Update",
@@ -1467,9 +1467,9 @@
    "check": "order != 'any' and op != 'add' and op not in UPDATE_ORDERED_OPS",
    "today": {
     "exc": "RaptorError",
-    "msg": "update 'o': an order 'lane' is written for an add, a min or a max, not for 'store'"
+    "msg": "update 'o': an order 'sample' is written for an add, a min or a max, not for 'store'"
    },
-   "raw": "update 'o': an order 'lane' is written for an add, a min or a max, not for 'store'",
+   "raw": "update 'o': an order 'sample' is written for an add, a min or a max, not for 'store'",
    "expect": "a",
    "bad": {
     "class": "Update",
@@ -1479,7 +1479,7 @@
     "ops": [
      "x"
     ],
-    "fields": "(('kind', 'update'), ('role', 'plane_out'), ('name', 'o'), ('order', 'lane'), ('reduced', None))"
+    "fields": "(('kind', 'update'), ('role', 'plane_out'), ('name', 'o'), ('order', 'sample'), ('reduced', None))"
    },
    "standing": null
   },
@@ -1536,9 +1536,9 @@
    "check": "returns_old and order != 'any'",
    "today": {
     "exc": "RaptorError",
-    "msg": "update 'o': a returned old value depends on the order lanes arrive in, so it cannot be taken in lane order"
+    "msg": "update 'o': a returned old value depends on the order samples arrive in, so it cannot be taken in sample order"
    },
-   "raw": "update 'o': a returned old value depends on the order lanes arrive in, so it cannot be taken in lane order",
+   "raw": "update 'o': a returned old value depends on the order samples arrive in, so it cannot be taken in sample order",
    "expect": "a",
    "bad": {
     "class": "Update",
@@ -1548,7 +1548,7 @@
     "ops": [
      "x"
     ],
-    "fields": "(('kind', 'update'), ('role', 'plane_out'), ('name', 'o'), ('op', 'add'), ('order', 'lane'), ('returns_old', True), ('reduced', None))"
+    "fields": "(('kind', 'update'), ('role', 'plane_out'), ('name', 'o'), ('op', 'add'), ('order', 'sample'), ('returns_old', True), ('reduced', None))"
    },
    "standing": null
   },

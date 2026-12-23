@@ -1,5 +1,5 @@
 //! A wing manifest and an IR dump state the IR contract they are written for, and a build reads only its own. Reference: the
-//! core manifest's `contract`, 2, and the refusal texts written out below, which a reader of a refusal matches on.
+//! core manifest's `contract`, 3, and the refusal texts written out below, which a reader of a refusal matches on.
 use raptor_ir::door::{rx_ctx_free, rx_ctx_new, rx_last_error};
 use raptor_ir::dump::{rx_dump, rx_load};
 use raptor_ir::record::{Ctx, Fault};
@@ -22,38 +22,38 @@ fn declared(manifest: &str) -> String {
 }
 
 #[test]
-fn the_core_contract_is_two() {
-    assert_eq!(rcore::CONTRACT, 2);
+fn the_core_contract_is_three() {
+    assert_eq!(rcore::CONTRACT, 3);
 }
 
 #[test]
 fn a_manifest_of_this_contract_is_declared() {
-    assert_eq!(declared(&manifest(r#""contract":2,"#)), "accepted");
+    assert_eq!(declared(&manifest(r#""contract":3,"#)), "accepted");
 }
 
 #[test]
-fn a_manifest_of_contract_one_or_three_is_refused_naming_both_numbers() {
-    for n in [1, 3] {
+fn a_manifest_of_contract_two_or_four_is_refused_naming_both_numbers() {
+    for n in [2, 4] {
         assert_eq!(
             declared(&manifest(&format!(r#""contract":{n},"#))),
-            format!("manifest 'demo': written for IR contract {n}, this build reads 2")
+            format!("manifest 'demo': written for IR contract {n}, this build reads 3")
         );
     }
 }
 
 #[test]
 fn a_manifest_without_a_contract_or_with_a_text_one_is_refused() {
-    for head in ["", r#""contract":"2","#] {
+    for head in ["", r#""contract":"3","#] {
         assert_eq!(
             declared(&manifest(head)),
-            "manifest 'demo': `contract` is required, the IR contract it is written for (this build reads 2)"
+            "manifest 'demo': `contract` is required, the IR contract it is written for (this build reads 3)"
         );
     }
 }
 
 #[test]
 fn a_manifest_with_a_member_no_wing_manifest_states_is_refused_naming_it() {
-    let why = declared(&manifest(r#""contract":2,"version":"0","#));
+    let why = declared(&manifest(r#""contract":3,"version":"0","#));
     assert!(
         why.starts_with(
             "manifest 'demo': unknown member 'version'; a wing manifest states family, name,"
@@ -106,19 +106,19 @@ fn written() -> String {
 #[test]
 fn a_dump_states_the_contract_of_this_build_in_its_header_and_loads() {
     let text = written();
-    assert!(text.starts_with("raptor.ir.dump/2\n"), "{text}");
+    assert!(text.starts_with("raptor.ir.dump/3\n"), "{text}");
     assert_eq!(loaded(&text), "loaded");
 }
 
 #[test]
-fn a_dump_of_contract_one_or_three_is_refused_naming_both_numbers() {
+fn a_dump_of_contract_two_or_four_is_refused_naming_both_numbers() {
     let body = written();
     let nodes = body.split_once('\n').unwrap().1;
-    for n in [1, 3] {
+    for n in [2, 4] {
         let why = loaded(&format!("raptor.ir.dump/{n}\n{nodes}"));
         assert!(
             why.ends_with(&format!(
-                "line 1: an IR dump of contract {n}; this build reads contract 2"
+                "line 1: an IR dump of contract {n}; this build reads contract 3"
             )),
             "{why}"
         );

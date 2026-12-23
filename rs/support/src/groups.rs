@@ -268,7 +268,7 @@ pub fn tile(ctx: &mut Ctx) -> Result<Fixture, String> {
 /// Slots of the walk, in order: `mutable least`, `mutable place`, `mutable total`, `plane_in x`.
 pub fn rows(ctx: &mut Ctx) -> Result<Fixture, String> {
     let x = plane_in(ctx, "x", "f64")?;
-    let sum = reduce(ctx, "sum", "lane", x)?;
+    let sum = reduce(ctx, "sum", "sample", x)?;
     let total = commit(ctx, "total", sum)?;
     let min = reduce(ctx, "min", "tree", x)?;
     let least = commit(ctx, "least", min)?;

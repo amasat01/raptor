@@ -60,7 +60,7 @@ fn recorded_shape(plan: &J, name: &str) -> (i64, i64) {
 fn resolved(extent: Extent, lanes: i64, fanin: i64) -> i64 {
     match extent {
         Extent::Fixed(n) => n,
-        Extent::PerLane => lanes / fanin,
+        Extent::PerSample => lanes / fanin,
     }
 }
 
@@ -127,7 +127,7 @@ fn the_forward_product_of_every_recorded_kernel_is_the_one_the_old_route_planned
                     (flag("transpose_a"), flag("transpose_b"), false),
                     "{name}"
                 );
-                let fanin = plan.lane_fanin.max(1);
+                let fanin = plan.sample_fanin.max(1);
                 let adjoint = recorded.get("adjoint").expect("adjoint").arr();
                 for (call, step) in plan.adjoint.iter().zip(adjoint) {
                     let text = |f: &str| step.get(f).and_then(J::str).expect("a name").to_string();

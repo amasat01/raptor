@@ -1,6 +1,6 @@
 {
  "name": "raptor",
- "contract": 2,
+ "contract": 3,
  "dialect": "core",
  "integers": {
   "dtypes": [
@@ -61,7 +61,7 @@
    "wrap",
    "zero"
   ],
-  "LANE_ADDRESS_CLASSES": [
+  "SAMPLE_ADDRESS_CLASSES": [
    "Const",
    "RoleConst",
    "SampleIndex",
@@ -69,7 +69,7 @@
    "Select",
    "Op"
   ],
-  "LANE_ADDRESS_LEAF_ROLES": [
+  "SAMPLE_ADDRESS_LEAF_ROLES": [
    "nsamples"
   ],
   "AT_ROLES": [
@@ -98,13 +98,13 @@
   "UPDATE_OPS_RETURNING": ["add", "exchange", "compare_exchange"],
   "UPDATE_CONFLICTS": ["unique", "any"],
   "UPDATE_SUMMATIONS": ["auto", "plain", "compensated"],
-  "UPDATE_ORDERS": ["any", "lane"],
+  "UPDATE_ORDERS": ["any", "sample"],
   "UPDATE_ROLES": ["plane_out", "scratch"],
   "GROUP_MEMBERSHIPS": ["count", "axes", "key"],
   "GROUP_REDUCE_OPS": ["sum", "min", "max", "any", "all"],
-  "GROUP_REDUCE_ORDERS": ["tree", "lane", "any"],
+  "GROUP_REDUCE_ORDERS": ["tree", "sample", "any"],
   "GROUP_SCAN_OPS": ["sum"],
-  "FUNCTION_SCOPES": ["lane", "group"],
+  "FUNCTION_SCOPES": ["sample", "group"],
   "FUNCTION_ACCESS": ["read"],
   "CELL_OPS": [
    "sum",
@@ -389,7 +389,7 @@
    "nsamples"
   ],
   "KIND_FEATHERS": [
-   "elementwise_sink: a sink that stores the value of one lane element per lane (the writer may push an elementwise read into its store loop)",
+   "elementwise_sink: a sink that stores the value of one sample element per sample (the writer may push an elementwise read into its store loop)",
    "reads_by_element: the node reads its operand element by element in its own loop, so the operand needs no value of its own",
    "fresh_read: a read that renders as the name of a fresh local its stage fills, never copied",
    "static_index: a terminal whose value is a position known at compile time (it may index a plane read statically)",
@@ -1494,8 +1494,8 @@
      ],
      [
       "check",
-      "data_read_fault(opt(reduced), cat((value,), indices), cat(LANE_ADDRESS_CLASSES, ('ReduceSamples',)), LANE_ADDRESS_LEAF_ROLES) is not None",
-      "update {name!r}: the reduction it states reads {data_read_fault(opt(reduced), cat((value,), indices), cat(LANE_ADDRESS_CLASSES, ('ReduceSamples',)), LANE_ADDRESS_LEAF_ROLES)} that the value and the indices do not reach, so no slot would bind it; state the reduction of the value and the key the update stores"
+      "data_read_fault(opt(reduced), cat((value,), indices), cat(SAMPLE_ADDRESS_CLASSES, ('ReduceSamples',)), SAMPLE_ADDRESS_LEAF_ROLES) is not None",
+      "update {name!r}: the reduction it states reads {data_read_fault(opt(reduced), cat((value,), indices), cat(SAMPLE_ADDRESS_CLASSES, ('ReduceSamples',)), SAMPLE_ADDRESS_LEAF_ROLES)} that the value and the indices do not reach, so no slot would bind it; state the reduction of the value and the key the update stores"
      ],
      [
       "check",
@@ -1545,7 +1545,7 @@
      [
       "check",
       "returns_old and order != 'any'",
-      "update {name!r}: a returned old value depends on the order lanes arrive in, so it cannot be taken in lane order"
+      "update {name!r}: a returned old value depends on the order samples arrive in, so it cannot be taken in sample order"
      ],
      [
       "check",
@@ -1688,12 +1688,12 @@
      [
       "check",
       "key is not None and op != 'sum'",
-      "reduce over some lane axes: op {op!r} is not built, only sum"
+      "reduce over some sample axes: op {op!r} is not built, only sum"
      ],
      [
       "check",
-      "data_read_fault(cat(opt(key), opt(count)), (), LANE_ADDRESS_CLASSES, LANE_ADDRESS_LEAF_ROLES) is not None",
-      "reduce over some lane axes: the key and the count are fixed by the reduction's identity fields, which do not follow their operands, so they hold only lane indices, constants, the sample count and operations over them, got {data_read_fault(cat(opt(key), opt(count)), (), LANE_ADDRESS_CLASSES, LANE_ADDRESS_LEAF_ROLES)}; build the key from lane indices and strides and the count from extents"
+      "data_read_fault(cat(opt(key), opt(count)), (), SAMPLE_ADDRESS_CLASSES, SAMPLE_ADDRESS_LEAF_ROLES) is not None",
+      "reduce over some sample axes: the key and the count are fixed by the reduction's identity fields, which do not follow their operands, so they hold only sample indices, constants, the sample count and operations over them, got {data_read_fault(cat(opt(key), opt(count)), (), SAMPLE_ADDRESS_CLASSES, SAMPLE_ADDRESS_LEAF_ROLES)}; build the key from sample indices and strides and the count from extents"
      ],
      [
       "check",
@@ -2991,7 +2991,7 @@
     "vjp"
    ],
    "wire_attr": "function",
-   "params": "name: str, params: Sequence[Param], returns: TensorType, *, scope: str = 'lane', body: Node | None = None, natives: tuple = (), jvp: Node | None = None, vjp: Sequence[Node] = ()",
+   "params": "name: str, params: Sequence[Param], returns: TensorType, *, scope: str = 'sample', body: Node | None = None, natives: tuple = (), jvp: Node | None = None, vjp: Sequence[Node] = ()",
    "assigns": [
     "name",
     "scope",

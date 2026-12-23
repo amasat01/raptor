@@ -3,7 +3,7 @@
 //! move along the box axis is copied for lane `k` (the lane `i + k * stride`) and every other
 //! node is lane 0's, shared by all. The copies are made in the caller's context.
 use crate::construct::refs;
-use crate::lanes::{box_candidate, reachable, varying_nodes};
+use crate::key_run::{box_candidate, reachable, varying_nodes};
 use crate::planes::{type_parts, NodeType};
 use crate::{in_kinds, index_operands, is_a, is_update_of, konst, list_out, op_kind};
 use raptor_ir::build::LoopParts;

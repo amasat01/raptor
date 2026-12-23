@@ -982,7 +982,6 @@ pub fn chain_cuts(
     members: &[ChainMember],
     row: &FusionRow,
     single: bool,
-    samples: i64,
 ) -> Result<Vec<usize>, DoorError> {
     let sinks: Vec<rx_node> = members
         .iter()
@@ -1010,7 +1009,6 @@ pub fn chain_cuts(
             names.as_ptr(),
             row.as_ptr(),
             c_int::from(single),
-            samples,
             buf.as_mut_ptr(),
             buf.len(),
             &raw mut count,

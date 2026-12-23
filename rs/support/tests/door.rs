@@ -369,7 +369,7 @@ fn every_core_class() {
     unsafe { rx_ctx_free(c.cast()) };
 }
 
-const DEMO: &str = r#"{"name":"demo","contract":2,"dialect":"demo","kinds":[
+const DEMO: &str = r#"{"name":"demo","contract":3,"dialect":"demo","kinds":[
   {"name":"demo.twice","family":"expr","operands":{"min":1,"max":1},"result":["same_as",0],"fields":[{"name":"k","type":"int","default":2}]},
   {"name":"demo.loud","family":"sink","refines":"assign","operands":{"min":1,"max":1}}]}"#;
 
@@ -444,7 +444,7 @@ fn dialect_feathers_and_spelling() {
     };
     let row = |extra: &str| {
         format!(
-            r#"{{"name":"demo","contract":2,"kinds":[{{"name":"demo.k","family":"expr","operands":{{"min":1,"max":1}},"result":["same_as",0]{extra}}}]}}"#
+            r#"{{"name":"demo","contract":3,"kinds":[{{"name":"demo.k","family":"expr","operands":{{"min":1,"max":1}},"result":["same_as",0]{extra}}}]}}"#
         )
     };
     assert_eq!(decl(c, &row(r#","feathers":["nope"]"#)), RX_REFUSED);
@@ -1142,7 +1142,7 @@ fn the_loop_constructor_computes_its_boundary() {
 #[test]
 fn a_declared_sink_takes_any_listed_role() {
     let c = unsafe { rx_ctx_new() }.cast::<Ctx>();
-    let manifest = r#"{"name":"demo","contract":2,"kinds":[{"name":"demo.ordered","family":"sink",
+    let manifest = r#"{"name":"demo","contract":3,"kinds":[{"name":"demo.ordered","family":"sink",
         "refines":"update","operands":{"min":3,"max":3},"result":["same_as",0],
         "fields":[{"name":"kept","type":"tuple"}],"identity":["role","name","kept"]}]}"#;
     let declared = unsafe {

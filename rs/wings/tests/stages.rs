@@ -231,7 +231,7 @@ fn a_store_that_reads_a_per_sample_value_is_not_a_once_stage() {
     let Stages::Cut(cut) = stages(unsafe { &mut *c }, &[flag], &facts()).unwrap() else {
         panic!("not cut")
     };
-    assert!(cut.stages.iter().all(|s| s.space == Space::Lanes));
+    assert!(cut.stages.iter().all(|s| s.space == Space::Samples));
     unsafe { rx_ctx_free(c.cast()) };
 }
 
@@ -550,7 +550,8 @@ fn an_eigh_in_a_loop_body_keeps_the_per_lane_form() {
 /// Oracle: the design written by hand: a minimum in lane order into a plane that states a winner plane is one launch that folds
 /// and a second that records the winners; the same minimum under any order, or without a stated winner plane, is one launch.
 #[test]
-fn a_minimum_in_lane_order_with_a_winner_plane_is_followed_by_a_launch_that_records_its_winners() {
+fn a_minimum_in_sample_order_with_a_winner_plane_is_followed_by_a_launch_that_records_its_winners()
+{
     let c = fresh();
     let x = read(c, "x");
     let key = make(
@@ -567,10 +568,10 @@ fn a_minimum_in_lane_order_with_a_winner_plane_is_followed_by_a_launch_that_reco
         );
         make(c, "Update", "f64", &[], &[x, key], &fields)
     };
-    let (in_lane_order, in_any_order) = (fold("lane"), fold("any"));
+    let (in_sample_order, in_any_order) = (fold("sample"), fold("any"));
     let mut ranked = facts();
     ranked.winners = vec![("best_winner".into(), "best".into())];
-    let found = stages(unsafe { &mut *c }, &[in_lane_order], &ranked).unwrap();
+    let found = stages(unsafe { &mut *c }, &[in_sample_order], &ranked).unwrap();
     let Stages::Cut(cut) = found else {
         panic!("not cut: {found:?}")
     };
@@ -587,9 +588,45 @@ fn a_minimum_in_lane_order_with_a_winner_plane_is_followed_by_a_launch_that_reco
     assert_eq!((name.as_str(), op.as_str()), ("best_winner", "min"));
     let found = stages(unsafe { &mut *c }, &[in_any_order], &ranked).unwrap();
     assert_eq!(found, Stages::Whole);
-    let found = stages(unsafe { &mut *c }, &[in_lane_order], &facts()).unwrap();
+    let found = stages(unsafe { &mut *c }, &[in_sample_order], &facts()).unwrap();
     assert_eq!(found, Stages::Whole);
     unsafe { rx_ctx_free(c.cast()) };
+}
+
+/// Oracle: the core manifest's `UPDATE_ORDERS`, read from the manifest: every order reaches its own arm of the winner record:
+/// a minimum in the sample order into a plane that states a winner plane gets the launch that records its winners, in any
+/// order it does not.
+#[test]
+fn every_update_order_of_the_manifest_reaches_its_arm_of_the_winner_record() {
+    let orders = raptor_ir::consts::names("UPDATE_ORDERS").unwrap();
+    assert!(orders.len() >= 2, "{orders:?}");
+    for order in orders {
+        let records = match order {
+            "sample" => true,
+            "any" => false,
+            other => panic!("an update order this row has no arm for: {other}"),
+        };
+        let c = fresh();
+        let x = read(c, "x");
+        let key = make(
+            c,
+            "Leaf",
+            "i32",
+            &[],
+            &[],
+            "((\"kind\", \"vocab_read\"), (\"role\", \"plane_in\"), (\"name\", \"key\"), (\"quantity\", None), (\"wire_index\", 1), (\"sorted\", False))",
+        );
+        let fields = format!(
+            "((\"kind\", \"update\"), (\"name\", \"best\"), (\"role\", \"plane_out\"), (\"op\", \"min\"), (\"order\", \"{order}\"), (\"reduced\", None), (\"axes\", ((\"bin\", 4),)))"
+        );
+        let fold = make(c, "Update", "f64", &[], &[x, key], &fields);
+        let mut ranked = facts();
+        ranked.winners = vec![("best_winner".into(), "best".into())];
+        let found = stages(unsafe { &mut *c }, &[fold], &ranked).unwrap();
+        let recorded = matches!(&found, Stages::Cut(cut) if cut.stages.len() == 2);
+        assert_eq!(recorded, records, "order {order}: {found:?}");
+        unsafe { rx_ctx_free(c.cast()) };
+    }
 }
 
 /// Oracle: the integer table's rows: the launch that records the winners writes lane numbers of the unsigned plane of the stated
@@ -613,7 +650,7 @@ fn the_winners_are_recorded_in_the_unsigned_plane_of_the_stated_index_width() {
             "f64",
             &[],
             &[x, key],
-            "((\"kind\", \"update\"), (\"name\", \"best\"), (\"role\", \"plane_out\"), (\"op\", \"min\"), (\"order\", \"lane\"), (\"reduced\", None), (\"axes\", ((\"bin\", 4),)))",
+            "((\"kind\", \"update\"), (\"name\", \"best\"), (\"role\", \"plane_out\"), (\"op\", \"min\"), (\"order\", \"sample\"), (\"reduced\", None), (\"axes\", ((\"bin\", 4),)))",
         );
         let mut ranked = facts();
         ranked.winners = vec![("best_winner".into(), "best".into())];
@@ -691,7 +728,7 @@ fn a_winner_plane_a_kernel_writes_and_reads_is_written_in_the_launches_before_it
 /// Oracle: the ordered keyed add `acc[key] += x` written by hand. A target that runs its lanes in lane order keeps it as one kernel;
 /// any other target cuts it into the stages of the ordered scatter.
 #[test]
-fn an_ordered_keyed_add_is_one_kernel_where_the_lanes_run_in_lane_order() {
+fn an_ordered_keyed_add_is_one_kernel_where_the_samples_run_in_sample_order() {
     let c = fresh();
     let x = read(c, "x");
     let key = make(
@@ -702,7 +739,7 @@ fn an_ordered_keyed_add_is_one_kernel_where_the_lanes_run_in_lane_order() {
         &[],
         "((\"kind\", \"vocab_read\"), (\"role\", \"plane_in\"), (\"name\", \"key\"), (\"quantity\", None), (\"wire_index\", 1), (\"sorted\", False))",
     );
-    let fields = "((\"kind\", \"update\"), (\"name\", \"acc\"), (\"role\", \"plane_out\"), (\"op\", \"add\"), (\"summation\", \"plain\"), (\"order\", \"lane\"), (\"reduced\", None), (\"axes\", ((\"bin\", 9),)))";
+    let fields = "((\"kind\", \"update\"), (\"name\", \"acc\"), (\"role\", \"plane_out\"), (\"op\", \"add\"), (\"summation\", \"plain\"), (\"order\", \"sample\"), (\"reduced\", None), (\"axes\", ((\"bin\", 9),)))";
     let add = make(c, "Update", "f64", &[], &[x, key], fields);
     let serial = StageFacts {
         serial: true,
@@ -766,7 +803,10 @@ fn a_per_key_store_is_a_stage_over_the_keys_after_the_keyed_fold() {
     let spaces: Vec<Space> = cut.stages.iter().map(|s| s.space.clone()).collect();
     assert_eq!(
         spaces,
-        [Space::Lanes, Space::Keys(vec![(Some("a".into()), Some(3))])]
+        [
+            Space::Samples,
+            Space::Keys(vec![(Some("a".into()), Some(3))])
+        ]
     );
     assert_eq!(cut.keyed.len(), 1);
     assert_eq!(cut.keyed[0].kept, [(Some("a".into()), Some(3))]);
@@ -790,13 +830,13 @@ fn a_store_that_is_not_per_key_over_the_planes_axes_is_no_keys_stage() {
         &[sum, x],
         "((\"kind\", \"mul\"), (\"literal\", None))",
     );
-    let per_lane = store_by_key(c, mixed, "((\"a\", 3),)", &[lane]);
+    let size = store_by_key(c, mixed, "((\"a\", 3),)", &[lane]);
     let other_axes = store_by_key(c, sum, "((\"b\", 3),)", &[lane]);
-    for sink in [per_lane, other_axes] {
+    for sink in [size, other_axes] {
         let Stages::Cut(cut) = stages(unsafe { &mut *c }, &[sink], &facts()).unwrap() else {
             panic!("not cut")
         };
-        assert!(cut.stages.iter().all(|s| s.space == Space::Lanes));
+        assert!(cut.stages.iter().all(|s| s.space == Space::Samples));
     }
     unsafe { rx_ctx_free(c.cast()) };
 }

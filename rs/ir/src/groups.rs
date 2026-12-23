@@ -4,9 +4,32 @@
 //! phase. The phase of a sink is fixed by the body alone (`phase_plan`), so a consumer asks for it (the computed fields
 //! `phases` and `phase_count` of a Group) and never walks barriers and reduces itself.
 use crate::dump::refs;
-use crate::record::Ctx;
+use crate::record::{refuse, Ctx, Fault};
 use crate::value::{text_val, Val};
 use std::collections::{HashMap, HashSet};
+
+/// The order an update folds its contributions in: one value of the core list `UPDATE_ORDERS`.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum UpdateOrder {
+    /// Any order: the contributions commute.
+    Any,
+    /// The order of the samples.
+    Sample,
+}
+
+impl Ctx {
+    /// The order of the update `h`: every value of `UPDATE_ORDERS` has its arm. A node is refused a value outside the list when
+    /// it is built, so only a reader a rename left behind meets one, and it is refused by name.
+    pub fn update_order(&self, h: u32) -> Result<UpdateOrder, Fault> {
+        match self.str_field(h, "order")?.as_str() {
+            "any" => Ok(UpdateOrder::Any),
+            "sample" => Ok(UpdateOrder::Sample),
+            other => refuse(format!(
+                "update order {other:?} is not one of the orders read here (any, sample)"
+            )),
+        }
+    }
+}
 
 /// The class names that exist only inside the body of a group.
 pub(crate) const GROUP_ONLY: [&str; 5] = [
@@ -166,10 +189,14 @@ impl Ctx {
             if !seen.insert(h) {
                 continue;
             }
-            if let Some(name) = self.called_group_function(h) {
-                return Some(format!(
-                    "the call of the group function '{name}' is reached outside a Group; a group function is called only in the body of a Group"
-                ));
+            match self.called_group_function(h) {
+                Ok(Some(name)) => {
+                    return Some(format!(
+                        "the call of the group function '{name}' is reached outside a Group; a group function is called only in the body of a Group"
+                    ))
+                }
+                Ok(None) => {}
+                Err(why) => return Some(why),
             }
             let class = self.class_name(h);
             let thing = if GROUP_ONLY.contains(&class) {
@@ -348,19 +375,26 @@ impl Ctx {
             })
     }
 
-    /// Whether `sink` is a keyed `Update` in the lane order (`order` = `lane`) or an ordered accumulate: the contract the wings
-    /// lower through a derived stage over the launch (the ordered scatter, the record of winners).
-    fn is_ordered_keyed_update(&self, sink: u32) -> bool {
+    /// Whether `sink` is a keyed `Update` in the sample order or an ordered accumulate: the contract the wings lower through a
+    /// derived stage over the launch (the ordered scatter, the record of winners).
+    fn is_ordered_keyed_update(&self, sink: u32) -> Result<bool, Fault> {
+        if self.is_a(sink, "OrderedAccumWrite") {
+            return Ok(true);
+        }
         let keyed = self.is_a(sink, "Update") && self.nodes[sink as usize].ops.len() > 1;
-        let lane_order = self.text_of(sink, "order").as_deref() == Some("lane");
-        (keyed && lane_order) || self.is_a(sink, "OrderedAccumWrite")
+        Ok(keyed && self.update_order(sink)? == UpdateOrder::Sample)
     }
 
     /// Why a body sink is refused when its meaning belongs to the whole launch, if it is one of those.
     fn launch_sink_fault(&self, sink: u32) -> Option<String> {
-        if self.is_ordered_keyed_update(sink) {
+        let ordered = match self.is_ordered_keyed_update(sink) {
+            Ok(ordered) => ordered,
+            Err(Fault::Refused(why) | Fault::BadArg(why)) => return Some(why),
+            Err(other) => return Some(format!("{other:?}")),
+        };
+        if ordered {
             return Some(format!(
-                "an ordered keyed update inside a group body is not written; the lane order of the launch needs a derived stage of its own, which becomes a group by key. Write the update outside the group, or use the plain or compensated contract (sink '{}')",
+                "an ordered keyed update inside a group body is not written; the sample order of the launch needs a derived stage of its own, which becomes a group by key. Write the update outside the group, or use the plain or compensated contract (sink '{}')",
                 self.plane_name(sink)
             ));
         }

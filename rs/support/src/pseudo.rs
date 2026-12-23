@@ -159,9 +159,10 @@ impl R<'_> {
         for p in held {
             params.push(format!("{}: {}", self.s(p, "name")?, self.type_text(p)))
         }
-        let scope = match self.s(h, "scope")?.as_str() {
-            "group" => "group ",
-            _ => "",
+        let scope = match raptor_ir::functions::Scope::of(&self.s(h, "scope")?) {
+            Ok(raptor_ir::functions::Scope::Group) => "group ",
+            Ok(raptor_ir::functions::Scope::Sample) => "",
+            Err(why) => return Err(Fault::Refused(why)),
         };
         self.push(format!(
             "{scope}function {}({}) -> {}",

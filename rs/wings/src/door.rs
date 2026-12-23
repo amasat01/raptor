@@ -133,7 +133,7 @@ impl From<&Contraction> for records::Contraction {
 fn extent(e: Extent) -> records::Extent {
     match e {
         Extent::Fixed(n) => records::Extent::Fixed(n),
-        Extent::PerLane => records::Extent::PerLane,
+        Extent::PerSample => records::Extent::PerSample,
     }
 }
 
@@ -157,7 +157,7 @@ impl From<&GemmPlan> for records::GemmPlan {
         Self {
             forward: (&p.forward).into(),
             adjoint: [(&p.adjoint[0]).into(), (&p.adjoint[1]).into()],
-            lane_fanin: p.lane_fanin,
+            sample_fanin: p.sample_fanin,
         }
     }
 }
@@ -249,9 +249,9 @@ impl From<&Plane> for records::Plane {
         Self {
             name: p.name.clone(),
             dtype: p.dtype.to_string(),
-            per_lane: p.per_lane,
+            size: p.size,
             unit: match p.unit {
-                Unit::Lane => records::PlaneUnit::Lane,
+                Unit::Sample => records::PlaneUnit::Sample,
                 Unit::Key => records::PlaneUnit::Key,
                 Unit::Target => records::PlaneUnit::Target,
                 Unit::Once => records::PlaneUnit::Once,
@@ -317,7 +317,7 @@ impl From<&Stage> for records::Stage {
             recomputed: s.recomputed.clone(),
             team: s.team.as_ref().map(Into::into),
             space: match &s.space {
-                Space::Lanes => records::Space::Lanes,
+                Space::Samples => records::Space::Samples,
                 Space::Run => records::Space::Run,
                 Space::Keys(kept) => records::Space::Keys(kept.clone()),
             },
@@ -575,7 +575,6 @@ pub unsafe extern "C" fn rw_chain_cuts(
     names: *const c_char,
     row: *const c_char,
     single: c_int,
-    samples: i64,
     buf: *mut usize,
     cap: usize,
     count: *mut usize,
@@ -609,7 +608,7 @@ pub unsafe extern "C" fn rw_chain_cuts(
             });
             at += n;
         }
-        let found = cuts(c, &members, &(&row).into(), (single != 0, samples))?;
+        let found = cuts(c, &members, &(&row).into(), single != 0)?;
         unsafe { *count = found.len() }
         if !found.is_empty() {
             given(buf.cast_const(), found.len(), "buf")?;

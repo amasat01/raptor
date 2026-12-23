@@ -133,7 +133,7 @@
     },
     "team_planes": {
       "type": "object",
-      "description": "Scratch planes the team stages work on, by name. The runtime makes each once per kernel and lane count.",
+      "description": "Scratch planes the team stages work on, by name. The runtime makes each once per kernel and sample count.",
       "additionalProperties": { "$ref": "#/$defs/teamPlane" }
     },
     "keyed": {
@@ -353,7 +353,7 @@
     },
     "launch": {
       "type": "object",
-      "description": "Launch configuration. `block`, `box`, `lane_space`, `index_set` and `local_*` are populated; `shmem_bytes` and `grid` stay reserved (loaders ignore them). Keys are added without a schema_version bump. additionalProperties is true so unknown/future launch keys do not fail validation.",
+      "description": "Launch configuration. `block`, `box`, `sample_space`, `index_set` and `local_*` are populated; `shmem_bytes` and `grid` stay reserved (loaders ignore them). Keys are added without a schema_version bump. additionalProperties is true so unknown/future launch keys do not fail validation.",
       "additionalProperties": true,
       "dependentRequired": {
         "local_bytes": ["local_source", "local_limit"],
@@ -368,18 +368,18 @@
         },
         "box": {
           "type": "object",
-          "description": "A thread box: each thread computes T lanes that differ only along lane axis `axis`, `stride` flat lanes apart. A launch of n lanes runs ceil(n / (T * stride)) * stride threads, and the launch's base and count count threads while the lane count stays n.",
+          "description": "A thread box: each thread computes T samples that differ only along sample axis `axis`, `stride` flat samples apart. A launch of n samples runs ceil(n / (T * stride)) * stride threads, and the launch's base and count count threads while the sample count stays n.",
           "required": ["axis", "T", "stride"],
           "additionalProperties": false,
           "properties": {
-            "axis": { "type": "integer", "minimum": 0, "description": "Position of the boxed axis in lane_space.axes." },
-            "T": { "type": "integer", "minimum": 2, "description": "Lanes per thread." },
-            "stride": { "type": "integer", "minimum": 1, "description": "Flat-lane distance between two lanes of one box's axis step." }
+            "axis": { "type": "integer", "minimum": 0, "description": "Position of the boxed axis in sample_space.axes." },
+            "T": { "type": "integer", "minimum": 2, "description": "Samples per thread." },
+            "stride": { "type": "integer", "minimum": 1, "description": "Flat-sample distance between two samples of one box's axis step." }
           }
         },
         "index_set": {
           "type": "object",
-          "description": "A kernel over an index set: width is the bits of the lane-number map; the prefix form has no map and names in count the one-element plane holding how many leading lanes run.",
+          "description": "A kernel over an index set: width is the bits of the sample-number map; the prefix form has no map and names in count the one-element plane holding how many leading samples run.",
           "required": ["width"],
           "additionalProperties": false,
           "properties": {
@@ -414,7 +414,7 @@
           "additionalProperties": true,
           "description": "Reserved: freeform grid-configuration hint (shape TBD)."
         },
-        "lane_space": {
+        "sample_space": {
           "type": "object",
           "description": "The logical shape of the kernel's flat sample axis. axes is row-major and the LAST axis is the fastest; memory stays the flat n = product of the extents. Only the first axis may have a null extent (known at run time); every later extent is fixed. label is null for an unlabeled axis; non-null labels are unique. group is the compaction unit: a lane count, 1 by default.",
           "required": ["axes", "group"],
@@ -423,10 +423,10 @@
             "axes": {
               "type": "array",
               "minItems": 1,
-              "prefixItems": [ { "$ref": "#/$defs/laneAxis" } ],
+              "prefixItems": [ { "$ref": "#/$defs/sampleAxis" } ],
               "items": {
                 "allOf": [
-                  { "$ref": "#/$defs/laneAxis" },
+                  { "$ref": "#/$defs/sampleAxis" },
                   { "properties": { "extent": { "type": "integer" } } }
                 ]
               }
@@ -438,7 +438,7 @@
     },
     "keyedRecord": {
       "type": "object",
-      "description": "A keyed plane: width payload entries over the kept lane axes; payload is the shape of one key's payload.",
+      "description": "A keyed plane: width payload entries over the kept sample axes; payload is the shape of one key's payload.",
       "required": ["width", "axes"],
       "additionalProperties": false,
       "properties": {
@@ -461,7 +461,7 @@
     },
     "team": {
       "type": "object",
-      "description": "A team stage. grid says what a block is: a lane (the default), a key of a block sum (keys, with keyed), or in an ordered scatter into the plane named by of, a chunk of lanes (chunks, with status) or a cell of that plane (targets).",
+      "description": "A team stage. grid says what a block is: a team lane (the default), a key of a block sum (keys, with keyed), or in an ordered scatter into the plane named by of, a chunk of samples (chunks, with status) or a cell of that plane (targets).",
       "required": ["threads"],
       "additionalProperties": false,
       "properties": {
@@ -496,12 +496,12 @@
     },
     "teamPlane": {
       "type": "object",
-      "description": "One scratch plane of a team stage: per_lane elements of dtype for each lane, or for each key (keys), each chunk-by-cell pair of the plane per_target, or once for the whole run (once). fill is what the plane holds at the start of every run.",
-      "required": ["dtype", "per_lane"],
+      "description": "One scratch plane of a team stage: size elements of dtype for each sample, or for each key (keys), each chunk-by-cell pair of the plane per_target, or once for the whole run (once). fill is what the plane holds at the start of every run.",
+      "required": ["dtype", "size"],
       "additionalProperties": false,
       "properties": {
         "dtype": { "enum": ["real", "int32"] },
-        "per_lane": { "type": "integer", "minimum": 1 },
+        "size": { "type": "integer", "minimum": 1 },
         "keys": { "$ref": "#/$defs/keyedRecord" },
         "per_target": { "type": "string", "minLength": 1 },
         "once": { "const": true },
@@ -515,7 +515,7 @@
         ]
       }
     },
-    "laneAxis": {
+    "sampleAxis": {
       "type": "object",
       "required": ["label", "extent"],
       "additionalProperties": false,

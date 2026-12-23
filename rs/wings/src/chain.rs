@@ -58,8 +58,8 @@ pub struct CrossPlane {
     pub name: String,
     /// `int32` for an index value, `real` for the build's real type.
     pub dtype: &'static str,
-    /// The elements one lane holds.
-    pub per_lane: i64,
+    /// The elements one sample holds.
+    pub size: i64,
 }
 
 /// One piece of a chain: the sinks it writes and the planes it hands on.
@@ -168,7 +168,7 @@ impl Binding {
             || !BOUND_SINK_ROLES.contains(&sink_role.as_str())
         {
             return refuse(format!(
-                "chain: {reads} reads {name}, which {writes} commits, at another sample (or off its own lane)"
+                "chain: {reads} reads {name}, which {writes} commits, at another sample (or off its own element)"
             ));
         }
         Ok(Some(ctx.nodes[sink as usize].ops[0]))
@@ -311,14 +311,12 @@ fn estimate(ctx: &mut Ctx, sinks: &[u32], row: &FusionRow, single: bool) -> R<i6
     Ok(row.regs_base + per * max_live(ctx, walk)?)
 }
 
+/// The samples a cut is weighed at: the extent of a chain is not known when it is built, so every chain is weighed at one count.
+const WEIGHED_SAMPLES: i64 = 1 << 16;
+
 /// The boundaries to cut, greedy from the left over maximal segments: boundary `b` (before member `b`) is cut when fusing it
-/// costs more than the cut. `single` is whether the real type is single precision; `samples` the lanes the rule weighs a cut at.
-pub fn cuts(
-    ctx: &mut Ctx,
-    members: &[Member],
-    row: &FusionRow,
-    (single, samples): (bool, i64),
-) -> R<Vec<usize>> {
+/// costs more than the cut, both weighed at `WEIGHED_SAMPLES` samples. `single` is whether the real type is single precision.
+pub fn cuts(ctx: &mut Ctx, members: &[Member], row: &FusionRow, single: bool) -> R<Vec<usize>> {
     let real: i64 = if single { 4 } else { 8 };
     let crossing = bind(ctx, members, &HashSet::new())?.crossing;
     let mut shapes: HashMap<String, usize> = HashMap::new();
@@ -354,10 +352,10 @@ pub fn cuts(
                 let before = read_after(ctx, &members[from..boundary], 0)?;
                 let reloaded = before.intersection(&reads).count() as i64 * real;
                 let cost = launch
-                    + samples as f64
+                    + WEIGHED_SAMPLES as f64
                         * plane
                         * (2 * crossing[boundary - 1] * real + reloaded) as f64;
-                samples as f64 * plane * local * 2.0 * frame as f64 <= cost
+                WEIGHED_SAMPLES as f64 * plane * local * 2.0 * frame as f64 <= cost
             }
             _ => frame == 0,
         };
@@ -418,12 +416,12 @@ pub fn pieces(ctx: &mut Ctx, members: &[Member], cuts: &[usize]) -> R<Vec<Piece>
                 ("ttype", ttype_val(&ty.dtype, &ty.shape, ty.tag.as_deref())),
             ];
             kept.push(make(ctx, "Assign", given)?);
-            let per_lane = shape.iter().product();
+            let size = shape.iter().product();
             let dtype = if dtype == "i32" { "int32" } else { "real" };
             planes.push(CrossPlane {
                 name: plane,
                 dtype,
-                per_lane,
+                size,
             });
             crossed.insert(name);
         }

@@ -325,8 +325,8 @@ extern "C" {
     pub fn rw_choose_box(ctx: *mut rx_ctx, sinks: *const rx_node, nsinks: usize, group: i64, card_lanes: i64, buf: *mut c_char, cap: usize, len: *mut usize) -> c_int;
     /// The sinks with every block sum the form ("auto", "team" or "thread") does not keep made its plain sum, made in ctx, in buf; *changed is 0 when every block stays and the sinks come back as given. rolled_fold_min is the element count above which a block is big enough for a team under "auto", team_max_dim the largest extent a team works on. An answer of RX_TRUNC has made the nodes already: a caller sizes buf from the sinks it gives and their block sums.
     pub fn rw_plain_blocks(ctx: *mut rx_ctx, sinks: *const rx_node, nsinks: usize, form: *const c_char, rolled_fold_min: i64, team_max_dim: i64, buf: *mut rx_node, cap: usize, count: *mut usize, changed: *mut c_int) -> c_int;
-    /// The boundaries the fusion cost rule cuts in a chain of kernels (boundary b is before member b), greedy from the left, in buf. The members' sinks lie back to back in sinks, member i holding member_sinks[i] of them; names holds the members' names, one per line. row is the target's FusionRow record (JSON); single is 1 for a single-precision real type; samples the lanes the rule weighs a cut at. buf must hold nmembers - 1 entries (else RX_TRUNC with *count set and nothing made).
-    pub fn rw_chain_cuts(ctx: *mut rx_ctx, sinks: *const rx_node, nsinks: usize, member_sinks: *const usize, nmembers: usize, names: *const c_char, row: *const c_char, single: c_int, samples: i64, buf: *mut usize, cap: usize, count: *mut usize) -> c_int;
+    /// The boundaries the fusion cost rule cuts in a chain of kernels (boundary b is before member b), greedy from the left, in buf. The members' sinks lie back to back in sinks, member i holding member_sinks[i] of them; names holds the members' names, one per line. row is the target's FusionRow record (JSON); single is 1 for a single-precision real type. A cut is weighed at one sample count, the extent of a chain being unknown when it is built. buf must hold nmembers - 1 entries (else RX_TRUNC with *count set and nothing made).
+    pub fn rw_chain_cuts(ctx: *mut rx_ctx, sinks: *const rx_node, nsinks: usize, member_sinks: *const usize, nmembers: usize, names: *const c_char, row: *const c_char, single: c_int, buf: *mut usize, cap: usize, count: *mut usize) -> c_int;
     /// The cut of a kernel's sinks into stages (the team stages of linear algebra, block sums and ordered scatters included), a Stages record: the whole kernel, its cut (stages, cells, keyed planes, correction planes), the refusal of an ordered accumulate the log cannot hold, or a block payload whose stages are not planned. facts is a StageFacts record (JSON). The split makes nodes in ctx on every call: on RX_TRUNC (*len set) a caller calls again with a larger buffer and reads the second call's answer.
     pub fn rw_stages(ctx: *mut rx_ctx, sinks: *const rx_node, nsinks: usize, facts: *const c_char, buf: *mut c_char, cap: usize, len: *mut usize) -> c_int;
 }
@@ -348,7 +348,7 @@ pub struct rw_plane_row {
     /// The member `width` of `rw_plane_row`.
     pub width: i64,
 }
-/// The key run of one keyed sink of the kernel with the given sinks: found is 0 for none; run_max and block_run are the target's lane numbers. A store with several indices (one per axis of the plane written) has a run only when every index is invariant along the run axes, so the lanes of a run write one element; its form is always RW_KEY_PROVEN.
+/// The key run of one keyed sink of the kernel with the given sinks: found is 0 for none; run_max and block_run are the target's lane numbers. A store with several indices (one per axis of the plane written) has a run only when every index is invariant along the run axes, so the samples of a run write one element; its form is always RW_KEY_PROVEN.
 pub const RW_KEY_PROVEN: c_int = 1;
 /// `RW_KEY_SORTED` of raptor_wings_front.h.
 pub const RW_KEY_SORTED: c_int = 2;
@@ -454,8 +454,8 @@ extern "C" {
     pub fn rw_wide_record(ctx: *mut rx_ctx, order: *const rx_node, n: usize, rows: *mut rw_plane_row, cap: usize, count: *mut usize) -> c_int;
     /// Whether the node is spelled as its runtime twin; fold_min is NULL when the facts name no threshold, form is "auto", "rolled" or "static" (*out is 0 or 1).
     pub fn rw_fold_rolled(ctx: *mut rx_ctx, node: rx_node, fold_min: *const i64, form: *const c_char, out: *mut c_int) -> c_int;
-    /// `rw_lanes_key_run_in_kernel` of raptor_wings_front.h.
-    pub fn rw_lanes_key_run_in_kernel(ctx: *mut rx_ctx, sinks: *const rx_node, nsinks: usize, sink: rx_node, run_max: i64, block_run: i64, out: *mut rw_key_run) -> c_int;
+    /// `rw_key_run_in_kernel` of raptor_wings_front.h.
+    pub fn rw_key_run_in_kernel(ctx: *mut rx_ctx, sinks: *const rx_node, nsinks: usize, sink: rx_node, run_max: i64, block_run: i64, out: *mut rw_key_run) -> c_int;
     /// Whether the node names a plane a placement writes (a mutable's own or a scratch plane) (*out is 0 or 1).
     pub fn rw_wide_is_scratch(ctx: *mut rx_ctx, node: rx_node, out: *mut c_int) -> c_int;
     /// Whether the node is the launch-start value of a vector mutable (*out is 0 or 1).

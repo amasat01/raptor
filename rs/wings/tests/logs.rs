@@ -146,12 +146,12 @@ fn each_target_is_folded_by_its_own_keyed_stage_after_the_stage_that_fills_its_l
         let units: Vec<_> = team
             .planes
             .iter()
-            .map(|p| (p.name.as_str(), p.per_lane, p.unit))
+            .map(|p| (p.name.as_str(), p.size, p.unit))
             .collect();
         assert_eq!(
             units,
             [
-                (values.as_str(), width, Unit::Lane),
+                (values.as_str(), width, Unit::Sample),
                 (cells.as_str(), width, Unit::Key)
             ]
         );
@@ -251,7 +251,7 @@ fn the_accumulates_of_a_loop_take_one_slot_per_site_and_iteration() {
     );
     let fold = cut.stages[1].team.as_ref().expect("a fold is a team stage");
     assert_eq!((fold.steps[0].op, fold.steps[0].n), ("ordered_fold", 24));
-    assert!(fold.planes.iter().all(|p| p.per_lane == 24));
+    assert!(fold.planes.iter().all(|p| p.size == 24));
     let kept = &cut.stages[0].sinks;
     assert_eq!(kept.len(), 1, "the loop is the one sink of the fill stage");
     let ctx = unsafe { &*c };

@@ -8,6 +8,7 @@ use crate::logs::cell_of;
 use crate::planes::type_parts;
 use crate::team::sample_index;
 use crate::{is_update_of, R};
+use raptor_ir::groups::UpdateOrder;
 use raptor_ir::record::{refuse, Ctx};
 use raptor_ir::value::{ttype_val, Val};
 use rcore::integers::IndexWidth;
@@ -25,7 +26,7 @@ pub(crate) fn sinks(
     for &sink in sinks {
         let folds = is_update_of(ctx, sink, "min")? || is_update_of(ctx, sink, "max")?;
         if !folds
-            || ctx.str_field(sink, "order")? != "lane"
+            || ctx.update_order(sink)? != UpdateOrder::Sample
             || ctx.nodes[sink as usize].ops.len() < 2
         {
             continue;

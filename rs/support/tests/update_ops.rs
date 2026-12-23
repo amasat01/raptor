@@ -63,11 +63,11 @@ fn the_lane_order_is_admitted_for_an_add_a_min_and_a_max_only() {
     let c = unsafe { rx_ctx_new() }.cast::<Ctx>();
     let (real, word) = (leaf(c, "f64", "x", 0), leaf(c, "uint32", "u", 3));
     for op in ["add", "min", "max"] {
-        update(c, "f64", &[real], op, ", ('order', 'lane')");
+        update(c, "f64", &[real], op, ", ('order', 'sample')");
     }
     for (op, dtype, operand) in [("store", "f64", real), ("and", "uint32", word)] {
         let fields =
-            format!("(('name', 'o'), ('op', '{op}'), ('order', 'lane'), ('reduced', None))");
+            format!("(('name', 'o'), ('op', '{op}'), ('order', 'sample'), ('reduced', None))");
         let mut out = u32::MAX;
         let (class, dtype) = (c"Update", std::ffi::CString::new(dtype).unwrap());
         let status = unsafe {
@@ -129,7 +129,7 @@ fn a_uint64_plane_takes_the_bit_and_ordered_updates_and_a_real_still_refuses_the
     for op in ["store", "min", "max", "and", "or", "xor"] {
         update(c, "uint64", &[wide], op, "");
     }
-    update(c, "uint64", &[wide], "min", ", ('order', 'lane')");
+    update(c, "uint64", &[wide], "min", ", ('order', 'sample')");
     let (status, refusal) = try_update(c, "f64", real, "and", "");
     assert_ne!(status, RX_OK);
     assert!(

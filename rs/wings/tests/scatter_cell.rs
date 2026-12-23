@@ -58,7 +58,7 @@ fn key_of(axes: &str, indices: &[&str], at: &[(&str, i128)]) -> i128 {
     let mut ops = vec![value];
     ops.extend(indices.iter().map(|name| read(&mut c, name)));
     let fields = format!(
-        "(('kind', 'update'), ('name', 'acc'), ('role', 'plane_out'), ('op', 'add'), ('summation', 'plain'), ('order', 'lane'), ('reduced', None), ('axes', {axes}))"
+        "(('kind', 'update'), ('name', 'acc'), ('role', 'plane_out'), ('op', 'add'), ('summation', 'plain'), ('order', 'sample'), ('reduced', None), ('axes', {axes}))"
     );
     let sink = c.make("Update", "f64", &[], None, &ops, &fields).unwrap();
     let (stores, slots) = logged(&mut c, &[sink], (false, 32), &[]).unwrap().unwrap();
@@ -92,7 +92,7 @@ fn logged_vector_add(shape: &[i64]) -> (Ctx, Vec<u32>, Vec<(String, i64)>) {
     let fields = "(('kind', 'vocab_read'), ('role', 'plane_in'), ('name', 'v'), ('quantity', None), ('wire_index', 0), ('sorted', False))";
     let value = c.make("Leaf", "f64", shape, None, &[], fields).unwrap();
     let index = read(&mut c, "row");
-    let fields = "(('kind', 'update'), ('name', 'acc'), ('role', 'plane_out'), ('op', 'add'), ('summation', 'plain'), ('order', 'lane'), ('reduced', None), ('axes', (('bin', 9),)))";
+    let fields = "(('kind', 'update'), ('name', 'acc'), ('role', 'plane_out'), ('op', 'add'), ('summation', 'plain'), ('order', 'sample'), ('reduced', None), ('axes', (('bin', 9),)))";
     let sink = c
         .make("Update", "f64", shape, None, &[value, index], fields)
         .unwrap();

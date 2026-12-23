@@ -30,7 +30,7 @@ fn walk_of(declared: &str) -> (i32, *mut raptor_ir::record::Ctx, u32) {
         &[],
         "(('kind', 'vocab_read'), ('role', 'plane_in'), ('name', 'x'), ('quantity', None), ('wire_index', 0), ('sorted', False))",
     );
-    let fields = "(('name', 'best'), ('op', 'min'), ('order', 'lane'), ('reduced', None))";
+    let fields = "(('name', 'best'), ('op', 'min'), ('order', 'sample'), ('reduced', None))";
     let sink = mk_of(c, "Update", "f64", None, &[x], fields);
     let declared = CString::new(declared).unwrap();
     let none: *const c_char = std::ptr::null();

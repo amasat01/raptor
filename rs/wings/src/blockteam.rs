@@ -99,7 +99,7 @@ pub fn blocks(
             .insert(block, name.clone())
             .is_some_and(|old| old != name)
         {
-            return refuse(format!("one sum over the lanes of a key is stored to two planes, {:?} and {name:?}: store it once", stored[&block]));
+            return refuse(format!("one sum over the samples of a key is stored to two planes, {:?} and {name:?}: store it once", stored[&block]));
         }
     }
     let mut found = vec![];
@@ -148,9 +148,9 @@ fn planes(ctx: &Ctx, block: &Block, with_g: bool) -> Vec<Plane> {
     let (u, v, _) = factors_of(ctx, block.node);
     let held = |role: &str| block.in_place.iter().any(|(r, _)| *r == role);
     // over an active set only the listed samples store their rows, and the rest must read zero
-    let factor = |role: &str, per_lane: i64| Plane {
+    let factor = |role: &str, size: i64| Plane {
         fill: block.active_set.then_some(0),
-        ..Plane::per_lane(plane_name(block, role), "real", per_lane)
+        ..Plane::per_sample(plane_name(block, role), "real", size)
     };
     let mut out = vec![];
     if !held("u") {
@@ -163,7 +163,7 @@ fn planes(ctx: &Ctx, block: &Block, with_g: bool) -> Vec<Plane> {
         out.push(Plane {
             name: plane_name(block, "g"),
             dtype: "real",
-            per_lane: p * q,
+            size: p * q,
             unit: Unit::Key,
             fill: None,
         });
@@ -233,12 +233,12 @@ pub fn block_spec(ctx: &Ctx, block: &Block, limits: &TeamLimits) -> R<Vec<TeamSp
     };
     let reads: Vec<u32> = block.in_place.iter().map(|(_, leaf)| *leaf).collect();
     // the stages that read the lanes find a key's rows by the strides when its lanes are not one contiguous range
-    let key_axes = crate::lanes::key_axes(ctx, block.node)?;
+    let key_axes = crate::key_run::key_axes(ctx, block.node)?;
     if direct && p * q == 1 && rows <= 1 {
         let part = Plane {
             name: plane_name(block, "gp"),
             dtype: "partial",
-            per_lane: GROUPS,
+            size: GROUPS,
             unit: Unit::Key,
             fill: None,
         };

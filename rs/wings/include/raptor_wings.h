@@ -84,10 +84,10 @@ int rw_plain_blocks(rx_ctx* ctx, const rx_node* sinks, size_t nsinks, const char
                     int64_t team_max_dim, rx_node* buf, size_t cap, size_t* count, int* changed);
 /* The boundaries the fusion cost rule cuts in a chain of kernels (boundary b is before member b), greedy from the left, in buf.
    The members' sinks lie back to back in sinks, member i holding member_sinks[i] of them; names holds the members' names, one
-   per line. row is the target's FusionRow record (JSON); single is 1 for a single-precision real type; samples the lanes the
-   rule weighs a cut at. buf must hold nmembers - 1 entries (else RX_TRUNC with *count set and nothing made). */
+   per line. row is the target's FusionRow record (JSON); single is 1 for a single-precision real type. A cut is weighed at
+   one sample count, the extent of a chain being unknown when it is built. buf must hold nmembers - 1 entries (else RX_TRUNC with *count set and nothing made). */
 int rw_chain_cuts(rx_ctx* ctx, const rx_node* sinks, size_t nsinks, const size_t* member_sinks, size_t nmembers,
-                  const char* names, const char* row, int single, int64_t samples, size_t* buf, size_t cap, size_t* count);
+                  const char* names, const char* row, int single, size_t* buf, size_t cap, size_t* count);
 /* The cut of a kernel's sinks into stages (the team stages of linear algebra, block sums and ordered scatters included), a Stages
    record: the whole kernel, its cut (stages, cells, keyed planes, correction planes), the refusal of an ordered accumulate the
    log cannot hold, or a block payload whose stages are not planned. facts is a StageFacts record (JSON). The split makes nodes

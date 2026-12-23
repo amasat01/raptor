@@ -331,13 +331,13 @@ fn check_winners(
         };
         let Some(width) = width else {
             return refuse(format!(
-                "winner_of: {winner:?} records lanes, and the declaration states no index width"
+                "winner_of: {winner:?} records samples, and the declaration states no index width"
             ));
         };
         let lanes = width.sample_plane_dtype();
         if key.0 != "plane_out" || tt.dtype != lanes || !tt.shape.is_empty() {
             return refuse(format!(
-                "winner_of: {winner:?} records lanes, which the runtime writes: at the stated index width of {} bits a written scalar {lanes} plane, not {:?} {}",
+                "winner_of: {winner:?} records samples, which the runtime writes: at the stated index width of {} bits a written scalar {lanes} plane, not {:?} {}",
                 width.bits(),
                 key.0,
                 tt.text()
@@ -345,7 +345,7 @@ fn check_winners(
         }
         if !ranked.shape.is_empty() {
             return refuse(format!(
-                "winner_of: {winner:?} ranks one lane per element, and {of:?} holds {}",
+                "winner_of: {winner:?} ranks one sample per element, and {of:?} holds {}",
                 ranked.text()
             ));
         }

@@ -13,6 +13,7 @@ pub mod cost;
 pub mod declare;
 pub mod door;
 pub mod gemm;
+pub mod key_run;
 mod keystore;
 pub mod lanes;
 pub mod logs;
@@ -34,6 +35,7 @@ pub mod wide;
 mod winner;
 pub mod working_set;
 use raptor_ir::door::guard;
+use raptor_ir::groups::UpdateOrder;
 use raptor_ir::record::{refuse, Ctx, Fault};
 use raptor_ir::typing::all_kinds;
 use raptor_ir::value::Val;
@@ -87,7 +89,7 @@ pub(crate) fn is_update_of(c: &Ctx, h: u32, op: &str) -> R<bool> {
 /// plain atomic add alone.
 pub(crate) fn is_routable_add(c: &Ctx, h: u32) -> R<bool> {
     Ok(is_update_of(c, h, "add")?
-        && c.str_field(h, "order")? == "any"
+        && c.update_order(h)? == UpdateOrder::Any
         && c.str_field(h, "summation")? != "plain")
 }
 
@@ -95,7 +97,7 @@ pub(crate) fn is_routable_add(c: &Ctx, h: u32) -> R<bool> {
 pub(crate) fn add_fields(contract: &str) -> Vec<(&'static str, Val)> {
     let (summation, order) = match contract {
         "compensated" => ("compensated", "any"),
-        "ordered" => ("auto", "lane"),
+        "ordered" => ("auto", "sample"),
         _ => ("auto", "any"),
     };
     vec![
@@ -684,7 +686,7 @@ pub unsafe extern "C" fn rw_fold_rolled(
 /// # Safety
 /// `ctx` is a live context from the IR door, or null (then the call refuses); every other pointer is valid for the reads and writes `raptor_wings.h` gives it, and a list or text buffer holds `cap` elements.
 #[no_mangle]
-pub unsafe extern "C" fn rw_lanes_key_run_in_kernel(
+pub unsafe extern "C" fn rw_key_run_in_kernel(
     ctx: *mut Ctx,
     sinks: *const u32,
     nsinks: usize,
@@ -702,7 +704,7 @@ pub unsafe extern "C" fn rw_lanes_key_run_in_kernel(
         } else {
             unsafe { std::slice::from_raw_parts(sinks, nsinks) }
         };
-        let answer = match lanes::key_run(c, s, sink, run_max as i128, block_run as i128)? {
+        let answer = match key_run::key_run(c, s, sink, run_max as i128, block_run as i128)? {
             None => KeyRunAnswer {
                 found: 0,
                 form: 0,

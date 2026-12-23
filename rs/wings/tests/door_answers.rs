@@ -519,13 +519,7 @@ fn the_chain_cuts_are_the_analysis_cuts() {
                 sinks: &[b],
             },
         ];
-        let want = cuts(
-            unsafe { &mut *direct },
-            &members,
-            &(&row).into(),
-            (false, 1024),
-        )
-        .unwrap();
+        let want = cuts(unsafe { &mut *direct }, &members, &(&row).into(), false).unwrap();
         let given = [
             ChainMember {
                 name: "first",
@@ -536,7 +530,7 @@ fn the_chain_cuts_are_the_analysis_cuts() {
                 sinks: &[b],
             },
         ];
-        let got = safe::chain_cuts(door(through), &given, &row, false, 1024);
+        let got = safe::chain_cuts(door(through), &given, &row, false);
         assert_eq!(got, Ok(want), "register file {file}");
         assert_eq!(
             safe::node_count(door(through)),

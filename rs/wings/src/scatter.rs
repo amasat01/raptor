@@ -141,7 +141,9 @@ fn payload_axes(declared: &[Val], shape: &[i64]) -> Vec<Val> {
 /// a value in lane order is summed component by component, each component in lane order.
 fn split_value(ctx: &mut Ctx, sink: u32) -> R<Vec<u32>> {
     if ctx.field(sink, "reduced")? != Val::None {
-        return refuse("a value-shaped keyed add in lane order that sums over lanes is not built");
+        return refuse(
+            "a value-shaped keyed add in sample order that sums over samples is not built",
+        );
     }
     let parts = type_parts(ctx, sink);
     let scalar = ttype_val(&parts.dtype, &[], None);
@@ -256,11 +258,11 @@ pub fn logged(
             Some(found) => found.1 += 1,
             None => used.push((target.clone(), 1)),
         }
-        let per_lane = width.iter().find(|w| w.0 == target).map_or(1, |w| w.1);
+        let size = width.iter().find(|w| w.0 == target).map_or(1, |w| w.1);
         let (keys, values) = (names(&target)[0].clone(), names(&target)[1].clone());
         let (lane, stride, offset) = (
             sample_index(ctx)?,
-            constant(ctx, per_lane, "i64")?,
+            constant(ctx, size, "i64")?,
             constant(ctx, slot, "i64")?,
         );
         let scaled = ctx.make_op("mul", &[lane, stride], &Val::None)?;
@@ -287,23 +289,23 @@ pub fn stage_specs(target: &str, width: i64, (max_chunks, threads): (i64, i64)) 
         Plane {
             name: keys.clone(),
             dtype: "int32",
-            per_lane: width,
-            unit: Unit::Lane,
+            size: width,
+            unit: Unit::Sample,
             fill: Some(NO_KEY),
         },
-        Plane::per_lane(values.clone(), "real", width),
+        Plane::per_sample(values.clone(), "real", width),
     ];
     let part = Plane {
         name: parts.clone(),
         dtype: "partial",
-        per_lane: 1,
+        size: 1,
         unit: Unit::Target,
         fill: None,
     };
     let flags = Plane {
         name: status.clone(),
         dtype: "int32",
-        per_lane: 1 + max_chunks,
+        size: 1 + max_chunks,
         unit: Unit::Once,
         fill: Some(0),
     };
@@ -380,7 +382,7 @@ mod tests {
             let status = &names("t")[3];
             for stage in &stages[..2] {
                 let flags = stage.planes.iter().find(|p| &p.name == status).unwrap();
-                assert_eq!(flags.per_lane, 1 + max_chunks);
+                assert_eq!(flags.size, 1 + max_chunks);
             }
         }
     }

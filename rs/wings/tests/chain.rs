@@ -123,7 +123,7 @@ fn a_wide_register_file_fuses_every_boundary() {
             sinks: &second,
         },
     ];
-    let found = cuts(unsafe { &mut *c }, &members, &row(1000), (false, 1 << 16)).unwrap();
+    let found = cuts(unsafe { &mut *c }, &members, &row(1000), false).unwrap();
     assert!(found.is_empty());
     unsafe { rx_ctx_free(c.cast()) };
 }
@@ -149,4 +149,74 @@ fn a_cut_chain_hands_its_value_on_in_a_plane() {
     assert_eq!(parts[0].planes[0].dtype, "real");
     assert!(parts[1].planes.is_empty());
     unsafe { rx_ctx_free(c.cast()) };
+}
+
+/// A chain whose fused segment holds five inputs live where either member holds at most four: fusing it spills, so its cut
+/// turns on the weighing.
+fn spilling_kernels(c: *mut Ctx) -> ([u32; 1], [u32; 1]) {
+    let binary = |kind: &str, a: u32, b: u32| {
+        make(
+            c,
+            "Op",
+            &[a, b],
+            &format!("((\"kind\", \"{kind}\"), (\"literal\", None))"),
+        )
+    };
+    let ab = binary("mul", leaf(c, "a"), leaf(c, "b"));
+    let first = assign(
+        c,
+        "y",
+        binary("add", ab, binary("mul", leaf(c, "c"), leaf(c, "d"))),
+    );
+    let (y, e) = (leaf(c, "y"), leaf(c, "e"));
+    let second = assign(
+        c,
+        "z",
+        binary(
+            "add",
+            binary("mul", exp(c, y), e),
+            binary("mul", exp(c, e), y),
+        ),
+    );
+    ([first], [second])
+}
+
+/// Oracle: the cuts of the rule weighed at 1 << 16 samples, recorded from the call that took the samples from its caller (the
+/// value every caller passed); at 1024 samples the second and fourth rows fuse.
+#[test]
+fn cuts_weigh_unknown_extents_at_one_rule() {
+    let rows: [(f64, f64, &[usize]); 5] = [
+        (0.0, 1.0, &[]),
+        (1.0, 10.0, &[1]),
+        (10.0, 10.0, &[]),
+        (10.0, 100.0, &[1]),
+        (100.0, 1.0, &[]),
+    ];
+    for (launch, local, want) in rows {
+        let c = unsafe { rx_ctx_new() }.cast::<Ctx>();
+        let (first, second) = spilling_kernels(c);
+        let members = [
+            Member {
+                name: "a",
+                sinks: &first,
+            },
+            Member {
+                name: "b",
+                sinks: &second,
+            },
+        ];
+        let measured = FusionRow {
+            regs_base: 64,
+            regs_file: 1,
+            launch_us: Some(launch),
+            plane_us_per_byte: Some(1e-6),
+            local_over_plane: Some(local),
+        };
+        let found = cuts(unsafe { &mut *c }, &members, &measured, false).unwrap();
+        assert_eq!(
+            found, want,
+            "launch {launch} us, local {local} times a plane byte"
+        );
+        unsafe { rx_ctx_free(c.cast()) };
+    }
 }

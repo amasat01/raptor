@@ -1,4 +1,4 @@
-raptor.ir.dump/2
+raptor.ir.dump/3
 n|Leaf|f64|(3,)|None|()|(('kind', 'vocab_read'), ('role', 'plane_in'), ('name', 'v'), ('quantity', None), ('wire_index', 0), ('sorted', False), ('axes', ()))
 n|Leaf|f64|()|None|()|(('kind', 'uniform'), ('role', 'uniform'), ('name', 'cd'), ('quantity', None), ('wire_index', 0), ('sorted', False), ('axes', ()))
 n|Op|f64|()|None|(#0, #0)|(('kind', 'dot'), ('literal', None))

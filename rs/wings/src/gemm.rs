@@ -9,8 +9,8 @@ use crate::contraction::{Contraction, Operand, OperandRole, Stride, TermForm};
 pub enum Extent {
     /// A number known when the unit is lowered.
     Fixed(i64),
-    /// The run's lane count divided by the product's `lane_fanin`.
-    PerLane,
+    /// The run's sample count divided by the product's `sample_fanin`.
+    PerSample,
 }
 
 /// One matrix product `C = op(A) * op(B)` over three planes.
@@ -42,8 +42,8 @@ pub struct GemmPlan {
     /// The adjoint's two products, in order: the first operand's gradient, then the second's; each accumulates into a gradient
     /// plane named `<operand>_bar` from the cotangent `<output>_bar`.
     pub adjoint: [GemmCall; 2],
-    /// The other operand's free extent: a `PerLane` extent is the lane count over it; 0 when no extent is `PerLane`.
-    pub lane_fanin: i64,
+    /// The other operand's free extent: a `PerSample` extent is the lane count over it; 0 when no extent is `PerSample`.
+    pub sample_fanin: i64,
 }
 
 /// An operand resolved to a matrix: which axis the loop contracts and the extent of the other.
@@ -61,7 +61,7 @@ fn matrix(op: &Operand) -> Option<Matrix> {
     match op.reduce_stride.as_ref()? {
         Stride::Symbol(_) => Some(Matrix {
             axis: 0,
-            free: Some(Extent::PerLane),
+            free: Some(Extent::PerSample),
         }),
         Stride::Int(1) => Some(Matrix {
             axis: 1,
@@ -114,7 +114,7 @@ pub fn gemm_plan(found: &Contraction) -> Option<GemmPlan> {
     // the minor operand's free extent is the divisor; its strides must agree when they state it
     let minor_free = match minor_matrix.free {
         Some(Extent::Fixed(n)) if n != m => return None,
-        Some(Extent::PerLane) => return None,
+        Some(Extent::PerSample) => return None,
         _ => Extent::Fixed(m),
     };
     let major_free = major_matrix.free?;
@@ -137,7 +137,7 @@ pub fn gemm_plan(found: &Contraction) -> Option<GemmPlan> {
     } else {
         ((a, &ma, free_a), (b, &mb, free_b))
     };
-    let per_lane = [free_a, free_b].contains(&Extent::PerLane);
+    let per_sample = [free_a, free_b].contains(&Extent::PerSample);
     let (shape_a, shape_b) = (stored(&ma, free_a), stored(&mb, free_b));
     let (bar, out) = (
         format!("{}_bar", found.outputs[0].0),
@@ -182,6 +182,6 @@ pub fn gemm_plan(found: &Contraction) -> Option<GemmPlan> {
             gradient(a, b, lane_flat, mb.axis, ma.axis, [shape_b, shape_a]),
             gradient(b, a, !lane_flat, ma.axis, mb.axis, [shape_a, shape_b]),
         ],
-        lane_fanin: if per_lane { m } else { 0 },
+        sample_fanin: if per_sample { m } else { 0 },
     })
 }

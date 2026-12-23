@@ -1,4 +1,4 @@
-raptor.ir.dump/2
+raptor.ir.dump/3
 n|Leaf|f64|(3,)|None|()|(('kind', 'vocab_read'), ('role', 'plane_in'), ('name', 'v'), ('quantity', None), ('wire_index', 0), ('sorted', False), ('axes', ()))
 n|Leaf|f64|(3,)|None|()|(('kind', 'vocab_read'), ('role', 'plane_in'), ('name', 'w'), ('quantity', None), ('wire_index', 0), ('sorted', False), ('axes', ()))
 n|Leaf|f64|()|None|()|(('kind', 'uniform'), ('role', 'uniform'), ('name', 'rho'), ('quantity', None), ('wire_index', 0), ('sorted', False), ('axes', ()))
@@ -7,9 +7,9 @@ n|Param|f64|()|None|()|(('name', 'rho'), ('access', 'read'))
 n|Op|f64|()|None|(#3,)|(('kind', 'norm'), ('literal', None))
 n|Op|f64|()|None|(#4, #5)|(('kind', 'mul'), ('literal', None))
 n|Op|f64|(3,)|None|(#3, #6)|(('kind', 'mul'), ('literal', None))
-n|Function|f64|(3,)|None|()|(('name', 'drag'), ('scope', 'lane'), ('params', (#3, #4)), ('body', #7), ('natives', ()), ('jvp', None), ('vjp', ()))
-n|Call|f64|(3,)|None|(#0, #2)|(('function', ('drag', 'd7d8337ac5b866a8fb571d5a00514683')),)
-n|Call|f64|(3,)|None|(#1, #2)|(('function', ('drag', 'd7d8337ac5b866a8fb571d5a00514683')),)
+n|Function|f64|(3,)|None|()|(('name', 'drag'), ('scope', 'sample'), ('params', (#3, #4)), ('body', #7), ('natives', ()), ('jvp', None), ('vjp', ()))
+n|Call|f64|(3,)|None|(#0, #2)|(('function', ('drag', 'eda90ed7edb6b41213e8319487520aab')),)
+n|Call|f64|(3,)|None|(#1, #2)|(('function', ('drag', 'eda90ed7edb6b41213e8319487520aab')),)
 n|Op|f64|(3,)|None|(#9, #10)|(('kind', 'add'), ('literal', None))
 n|Assign|f64|(3,)|None|(#11,)|(('kind', 'assign'), ('role', 'mutable'), ('name', 'a'), ('axes', ()))
 root|#12

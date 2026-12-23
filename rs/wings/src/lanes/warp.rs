@@ -1,6 +1,6 @@
 //! Warp-uniform values: a node is uniform when it is proven equal over every aligned run of `warp`
 //! consecutive lanes, so the whole warp may read it at one address. Unknown is not uniform.
-use super::{axes_of, Eval};
+use crate::key_run::{axes_of, Eval};
 use crate::{is_a, konst};
 use raptor_ir::door::guard;
 use raptor_ir::record::{Ctx, Fault};

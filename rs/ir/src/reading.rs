@@ -276,7 +276,7 @@ fn form_fields(class: &str) -> Option<(&'static [&'static str], &'static [Defaul
         "Function" => (
             &["name", "params", "body"],
             &[
-                ("scope", "'lane'"),
+                ("scope", "'sample'"),
                 ("natives", "()"),
                 ("jvp", "None"),
                 ("vjp", "()"),

@@ -894,7 +894,7 @@ fn an_update_takes_the_role_plane_out_or_scratch_only() {
 fn a_floating_sum_may_be_added_by_the_tree_in_rank_order_or_in_any_order() {
     let mut c = ctx();
     let x = g::plane_in(&mut c, "x", "f64").unwrap();
-    for order in ["tree", "lane", "any"] {
+    for order in ["tree", "sample", "any"] {
         let node = g::reduce(&mut c, "sum", order, x).unwrap();
         assert_eq!(c.node(node).unwrap().dtype, "f64");
     }
@@ -904,12 +904,12 @@ fn a_floating_sum_may_be_added_by_the_tree_in_rank_order_or_in_any_order() {
 fn an_order_other_than_the_tree_is_refused_where_the_operation_is_order_free() {
     let mut c = ctx();
     let x = g::plane_in(&mut c, "x", "f64").unwrap();
-    for order in ["lane", "any"] {
+    for order in ["sample", "any"] {
         let m = refused(g::reduce(&mut c, "min", order, x));
         assert!(m.contains(&format!("GroupReduce: order '{order}' states how a sum is added; 'min' is order-free, leave it at 'tree'")), "{m}");
     }
     let flag = g::apply(&mut c, "gt", &[x, x]).unwrap();
-    assert!(refused(g::reduce(&mut c, "any", "lane", flag)).contains("is order-free"));
+    assert!(refused(g::reduce(&mut c, "any", "sample", flag)).contains("is order-free"));
 }
 
 #[test]
@@ -1466,12 +1466,32 @@ fn keyed(c: &mut Ctx, op: &str, extra: Vec<(&str, Val)>) -> u32 {
     made(c, "Update", given)
 }
 
+/// Oracle: the core manifest's `UPDATE_ORDERS`, read from the manifest: every order reaches its own arm of the launch-sink
+/// rule: a keyed add in the sample order is a sink of the whole launch and a group body refuses it, in any order it does not.
+#[test]
+fn every_update_order_of_the_manifest_reaches_its_arm_of_the_launch_sink_rule() {
+    let orders = raptor_ir::consts::names("UPDATE_ORDERS").unwrap();
+    assert!(orders.len() >= 2, "{orders:?}");
+    for order in orders {
+        let launch_sink = match order {
+            "sample" => true,
+            "any" => false,
+            other => panic!("an update order this row has no arm for: {other}"),
+        };
+        let mut c = ctx();
+        let sink = keyed(&mut c, "add", vec![("order", Val::Str(order.into()))]);
+        let found = g::group(&mut c, &Membership::count(4), &[], &[sink]);
+        let refused_here = matches!(&found, Err(m) if m.contains("an ordered keyed update inside a group body is not written;"));
+        assert_eq!(refused_here, launch_sink, "order {order}: {found:?}");
+    }
+}
+
 #[test]
 fn an_ordered_keyed_update_is_refused_in_a_body_by_name() {
-    let lane = || vec![("order", Val::Str("lane".into()))];
+    let in_sample_order = || vec![("order", Val::Str("sample".into()))];
     for op in ["add", "min", "max"] {
         let mut c = ctx();
-        let sink = keyed(&mut c, op, lane());
+        let sink = keyed(&mut c, op, in_sample_order());
         let m = refused(g::group(&mut c, &Membership::count(4), &[], &[sink]));
         assert!(
             m.contains("an ordered keyed update inside a group body is not written;"),

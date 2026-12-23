@@ -5,7 +5,7 @@
 //! from the key's form along those axes; the number of forms in a key run is the number of lane axes.
 use raptor_ir::record::Ctx;
 use raptor_wings::boxing::choose_box;
-use raptor_wings::lanes::{key_run, varying_nodes, KeyRun};
+use raptor_wings::key_run::{key_run, varying_nodes, KeyRun};
 
 /// A context and the node builders the kernels below share.
 struct Kernel {

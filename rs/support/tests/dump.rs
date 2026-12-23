@@ -14,7 +14,7 @@ fn leaf_line(n: &str) -> String {
 fn probe_expression_text() {
     let c = unsafe { rx_ctx_new() }.cast::<Ctx>();
     let h = expression(c);
-    let want = format!("raptor.ir.dump/2\n{}{}n|Op|f64|()|None|(#0, #1)|(('kind', 'add'), ('literal', None))\nn|Const|f64|()|None|()|(('literal', 2.0),)\n\
+    let want = format!("raptor.ir.dump/3\n{}{}n|Op|f64|()|None|(#0, #1)|(('kind', 'add'), ('literal', None))\nn|Const|f64|()|None|()|(('literal', 2.0),)\n\
                         n|Op|f64|()|None|(#2, #3)|(('kind', 'add'), ('literal', None))\nn|Assign|f64|()|None|(#4,)|(('kind', 'assign'), ('role', 'mutable'), ('name', 'y'), ('axes', ()))\nroot|#5\n",
                        leaf_line("a"), leaf_line("b"));
     assert_eq!(dump(c, &[h[5]]), want);
@@ -157,37 +157,37 @@ fn refusals_name_the_line() {
     let cases: Vec<(String, &str)> = vec![
         ("".into(), "line 1"),
         (
-            "raptor.ir.dump/3\n".into(),
-            "line 1: an IR dump of contract 3; this build reads contract 2",
+            "raptor.ir.dump/2\n".into(),
+            "line 1: an IR dump of contract 2; this build reads contract 3",
         ),
         ("something\n".into(), "line 1: wrong or missing header"),
         (
-            format!("raptor.ir.dump/2\n{n1}bogus|x\n"),
+            format!("raptor.ir.dump/3\n{n1}bogus|x\n"),
             "line 3: a line is neither",
         ),
         (
-            "raptor.ir.dump/2\nn|Op|f64|()|None|(#0,)|(('kind', 'neg'), ('literal', None))\n"
+            "raptor.ir.dump/3\nn|Op|f64|()|None|(#0,)|(('kind', 'neg'), ('literal', None))\n"
                 .into(),
             "line 2: reference #0 is not an earlier position",
         ),
         (
-            format!("raptor.ir.dump/2\n{n1}root|#1\n"),
+            format!("raptor.ir.dump/3\n{n1}root|#1\n"),
             "line 3: root #1 is out of range",
         ),
         (
-            format!("raptor.ir.dump/2\n{n1}root|#0\n{n1}"),
+            format!("raptor.ir.dump/3\n{n1}root|#0\n{n1}"),
             "line 4: node line after a root line",
         ),
         (
-            format!("raptor.ir.dump/2\n{n1}root|#0"),
+            format!("raptor.ir.dump/3\n{n1}root|#0"),
             "line 3: text after the last newline",
         ),
         (
-            "raptor.ir.dump/2\nn|Const|f64|()|None|()|(('literal', (1,\n".into(),
+            "raptor.ir.dump/3\nn|Const|f64|()|None|()|(('literal', (1,\n".into(),
             "line 2: unparsable field",
         ),
         (
-            "raptor.ir.dump/2\nn|Const|f64|()|None|()|(('litral', 1),)\n".into(),
+            "raptor.ir.dump/3\nn|Const|f64|()|None|()|(('litral', 1),)\n".into(),
             "line 2: ",
         ),
     ];

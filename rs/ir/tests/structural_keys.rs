@@ -180,7 +180,7 @@ fn a_key_or_a_count_that_reads_a_plane_is_refused_by_name() {
             "{by_key}"
         );
         assert!(
-            by_key.contains("build the key from lane indices"),
+            by_key.contains("build the key from sample indices"),
             "{by_key}"
         );
         let by_count = keyed_sum(&mut c, x, lane, plane).expect("a plane as count is refused");

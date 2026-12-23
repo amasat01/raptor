@@ -372,11 +372,11 @@ pub fn ordered(ctx: &mut Ctx, sinks: &[u32]) -> R<Logged> {
 pub fn fold_spec(log: &Log, limits: &TeamLimits) -> TeamSpec {
     let [values, cells] = names(&log.target);
     let planes = vec![
-        Plane::per_lane(values.clone(), "real", log.width),
+        Plane::per_sample(values.clone(), "real", log.width),
         Plane {
             name: cells.clone(),
             dtype: "real",
-            per_lane: log.width,
+            size: log.width,
             unit: Unit::Key,
             fill: None,
         },

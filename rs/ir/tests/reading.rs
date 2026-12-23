@@ -309,7 +309,7 @@ fn the_door_answers_the_reading_by_the_text_protocol() {
 #[test]
 fn a_declared_dialect_kind_prints_in_the_generic_form() {
     let mut c = Ctx::new().unwrap();
-    let manifest = r#"{"name":"w1","contract":2,"kinds":[{"name":"zz_twice","family":"expr","operands":{"min":1,"max":1},"result":["same_as",0]}]}"#;
+    let manifest = r#"{"name":"w1","contract":3,"kinds":[{"name":"zz_twice","family":"expr","operands":{"min":1,"max":1},"result":["same_as",0]}]}"#;
     c.declare_dialect(manifest, r#"("w1",)"#).unwrap();
     let x = c.make("Leaf", "f64", &[], None, &[], "(('kind', 'vocab_read'), ('role', 'plane_in'), ('name', 'x'), ('quantity', None), ('wire_index', 0), ('sorted', False))").unwrap();
     let kind = c.table.kind("zz_twice").unwrap();

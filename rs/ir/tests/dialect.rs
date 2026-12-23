@@ -4,7 +4,7 @@ use raptor_ir::record::Ctx;
 /// A manifest of the wing `wing` declaring the kind `kind` (a one-operand expression that takes its operand's type).
 fn manifest(wing: &str, kind: &str) -> String {
     format!(
-        r#"{{"name":"{wing}","contract":2,"kinds":[{{"name":"{kind}","family":"expr","operands":{{"min":1,"max":1}},"result":["same_as",0]}}]}}"#
+        r#"{{"name":"{wing}","contract":3,"kinds":[{{"name":"{kind}","family":"expr","operands":{{"min":1,"max":1}},"result":["same_as",0]}}]}}"#
     )
 }
 

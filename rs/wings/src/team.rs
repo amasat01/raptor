@@ -84,8 +84,8 @@ pub struct TeamLimits {
 /// What one lane's slice of a scratch plane stands for.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Unit {
-    /// A lane.
-    Lane,
+    /// A sample.
+    Sample,
     /// A key of a block sum.
     Key,
     /// The cells of the plane an ordered scatter adds into, per chunk.
@@ -94,15 +94,15 @@ pub enum Unit {
     Once,
 }
 
-/// One scratch plane: `per_lane` elements of `dtype` for each unit.
+/// One scratch plane: `size` elements of `dtype` for each unit.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Plane {
     /// The plane's name.
     pub name: String,
     /// `real` (the kernel's scalar type), `int32` or `partial`.
     pub dtype: &'static str,
-    /// The elements of each unit's slice.
-    pub per_lane: i64,
+    /// The elements of one slice (a slice per sample, key, target or launch, as `unit` states).
+    pub size: i64,
     /// What a slice stands for.
     pub unit: Unit,
     /// What the plane holds at the start of every run, when something is promised.
@@ -111,12 +111,12 @@ pub struct Plane {
 
 impl Plane {
     /// A plane of one unit per lane.
-    pub(crate) fn per_lane(name: String, dtype: &'static str, per_lane: i64) -> Plane {
+    pub(crate) fn per_sample(name: String, dtype: &'static str, size: i64) -> Plane {
         Plane {
             name,
             dtype,
-            per_lane,
-            unit: Unit::Lane,
+            size,
+            unit: Unit::Sample,
             fill: None,
         }
     }
@@ -136,7 +136,7 @@ pub struct Step {
     /// The most chunks an ordered scatter's first stage cuts the lanes into (0 for any other call).
     pub max_chunks: i64,
     /// The lane axes of a keyed sum whose keys do not own contiguous lane ranges, none when they do.
-    pub key_axes: Option<Vec<crate::lanes::KeyAxis>>,
+    pub key_axes: Option<Vec<crate::key_run::KeyAxis>>,
     /// The scratch planes the call works on, as (role, plane name).
     pub planes: Vec<(String, String)>,
 }
@@ -450,10 +450,10 @@ fn add_plane(
     role: &'static str,
     tag: &str,
     dtype: &'static str,
-    per_lane: i64,
+    size: i64,
 ) -> Plane {
     let name = format!("{PLANE_PREFIX}{}_{tag}", group.index);
-    let plane = Plane::per_lane(name, dtype, per_lane);
+    let plane = Plane::per_sample(name, dtype, size);
     group.planes.push((role, plane.clone()));
     plane
 }

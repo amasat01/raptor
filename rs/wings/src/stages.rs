@@ -13,6 +13,7 @@ use crate::scatter;
 use crate::team::{self, Grid, Group, TeamLimits, TeamSpec};
 use crate::winner;
 use crate::{is_a, is_routable_add, is_update_of, R};
+use raptor_ir::groups::UpdateOrder;
 use raptor_ir::query::KeptAxis;
 use raptor_ir::record::{refuse, Ctx, Fault};
 use raptor_ir::value::Val;
@@ -68,8 +69,8 @@ pub struct Stage {
 /// What a stage's unit ranges over.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Space {
-    /// The lanes of the launch: the ordinary stage.
-    Lanes,
+    /// The samples of the launch: the ordinary stage.
+    Samples,
     /// The run, once: every sink of the stage stores a value that is one per run, from the cells the stages before it folded. It
     /// has no lanes, active set, box or team.
     Run,
@@ -304,7 +305,9 @@ fn per_sample(ctx: &Ctx, node: u32) -> R<bool> {
 /// them to the ordered stages.
 pub(crate) fn is_ordered_sink(ctx: &Ctx, sink: u32, routed: bool) -> R<bool> {
     let keyed = is_update_of(ctx, sink, "add")? && ctx.nodes[sink as usize].ops.len() > 1;
-    Ok(keyed && (ctx.str_field(sink, "order")? == "lane" || routed && is_routable_add(ctx, sink)?))
+    Ok(keyed
+        && (ctx.update_order(sink)? == UpdateOrder::Sample
+            || routed && is_routable_add(ctx, sink)?))
 }
 
 /// The cells the kernel's own sample sums store, by the reduced value and the operation.
@@ -465,7 +468,7 @@ pub fn stages(ctx: &mut Ctx, sinks: &[u32], facts: &StageFacts) -> R<Stages> {
             && (ctx.str_field(cut, "op")? != "sum" || ctx.str_field(cut, "contract")? == "ordered")
         {
             return refuse(
-                "a reduction over some lane axes that is not a plain sum, read back in the body, is not built",
+                "a reduction over some sample axes that is not a plain sum, read back in the body, is not built",
             );
         }
     }
@@ -590,7 +593,7 @@ fn team_stage(ctx: &mut Ctx, spec: TeamSpec) -> R<Stage> {
         cells_out: vec![],
         recomputed: vec![],
         team: Some(spec),
-        space: Space::Lanes,
+        space: Space::Samples,
     })
 }
 
@@ -640,7 +643,7 @@ fn cut_stages(
             .iter()
             .copied()
             .filter(|s| stage_of[s] == k)
-            .partition(|s| spaces[s] != Space::Lanes);
+            .partition(|s| spaces[s] != Space::Samples);
         for &cut in cuts {
             if made.contains(&cut) && depth[&cut] == k {
                 let stores = stored(ctx, cut, &cell_of[&cut])?;
@@ -694,7 +697,7 @@ fn cut_stages(
                 cells_out,
                 recomputed,
                 team: copy,
-                space: Space::Lanes,
+                space: Space::Samples,
             });
         }
         if let Some(spec) = team::spec_of(ctx, &groups, k, &depth, (&mut factored, &facts.team))? {
@@ -716,7 +719,7 @@ fn cut_stages(
             cells_out: vec![],
             recomputed,
             team: None,
-            space: Space::Lanes,
+            space: Space::Samples,
         });
     }
     for (target, slots) in &scattered {
@@ -1002,8 +1005,8 @@ pub struct ScratchPlane {
     pub name: String,
     /// The element type: `real` for a floating one, else the type's own name.
     pub dtype: String,
-    /// The elements of each lane's slice.
-    pub per_lane: i64,
+    /// The elements of each sample's slice.
+    pub size: i64,
 }
 
 /// The scratch planes the placement made for the values under the sinks, by name (a plane a kernel declares itself is not one).
@@ -1023,7 +1026,7 @@ pub fn scratch_planes(ctx: &Ctx, sinks: &[u32]) -> R<Vec<ScratchPlane>> {
         out.push(ScratchPlane {
             name,
             dtype,
-            per_lane: row.width,
+            size: row.width,
         });
     }
     Ok(out)

@@ -46,7 +46,7 @@ fn manifest() -> String {
     let sink = r#"{"name":"demo.promoted","family":"sink","refines":"assign","operands":{"min":1,"max":1},"result":["carried"],"feathers":["commits_value"]}"#;
     kinds.extend([plain.into(), child.into(), sink.into()]);
     format!(
-        r#"{{"name":"demo","contract":2,"kinds":[{}]}}"#,
+        r#"{{"name":"demo","contract":3,"kinds":[{}]}}"#,
         kinds.join(",")
     )
 }

@@ -132,7 +132,7 @@ fn a_traced_function_is_called_twice_with_the_type_of_its_result() {
         let node = c.node(call).unwrap();
         assert_eq!((node.dtype.as_str(), node.shape.len()), ("f64", 0));
     }
-    assert_eq!(c.str_field(fixture.function, "scope").unwrap(), "lane");
+    assert_eq!(c.str_field(fixture.function, "scope").unwrap(), "sample");
 }
 
 #[test]
@@ -257,6 +257,45 @@ fn a_cycle_through_another_function_is_refused_by_name() {
     assert!(m.contains("function 'ping' calls itself"), "{m}");
 }
 
+/// Oracle: the core manifest's `FUNCTION_SCOPES`, read from the manifest: every scope reaches its own arm: a call reached
+/// outside a Group is refused for a group function and taken for a function of the sample scope.
+#[test]
+fn every_function_scope_of_the_manifest_reaches_its_arm_outside_a_group() {
+    let scopes = raptor_ir::consts::names("FUNCTION_SCOPES").unwrap();
+    assert!(scopes.len() >= 2, "{scopes:?}");
+    for scope in scopes {
+        let refused_outside = match scope {
+            "group" => true,
+            "sample" => false,
+            other => panic!("a function scope this row has no arm for: {other}"),
+        };
+        let mut c = ctx();
+        let x = f::param(&mut c, "x", "f64").unwrap();
+        let body = g::apply(&mut c, "add", &[x, x]).unwrap();
+        let declaration = Declaration {
+            name: "bump",
+            scope,
+            params: &[x],
+            returns: "f64",
+            body: Some(body),
+            ..Default::default()
+        };
+        let bump = f::declare(&mut c, &declaration).unwrap();
+        let plane = g::plane_in(&mut c, "p", "f64").unwrap();
+        let call = f::call(&mut c, bump, &[plane]).unwrap();
+        let out = g::commit(&mut c, "y", call).unwrap();
+        let (p, mut w) = (&mut c as *mut Ctx, 0u32);
+        let none: *const c_char = std::ptr::null();
+        let status = unsafe { rx_canonical(p.cast(), [out].as_ptr(), 1, none, none, none, &mut w) };
+        assert_eq!(
+            status == RX_REFUSED,
+            refused_outside,
+            "scope {scope}: {}",
+            err(p)
+        );
+    }
+}
+
 #[test]
 fn a_group_function_called_outside_a_group_is_refused_by_name_and_inside_one_is_taken() {
     let mut c = ctx();
@@ -290,7 +329,7 @@ fn a_group_function_called_outside_a_group_is_refused_by_name_and_inside_one_is_
 }
 
 #[test]
-fn a_lane_function_calling_a_group_function_is_refused_by_name() {
+fn a_sample_function_calling_a_group_function_is_refused_by_name() {
     let mut c = ctx();
     let x = f::param(&mut c, "x", "f64").unwrap();
     let body = g::apply(&mut c, "add", &[x, x]).unwrap();

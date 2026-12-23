@@ -13,14 +13,14 @@ use std::collections::HashMap;
 /// store of a scalar per-key value at one coordinate per kept axis of the plane, else per lane. A sink that is no store is per lane.
 pub(crate) fn space_of_store(ctx: &Ctx, sink: u32) -> R<Space> {
     if !is_update_of(ctx, sink, "store")? {
-        return Ok(Space::Lanes);
+        return Ok(Space::Samples);
     }
     let record = &ctx.nodes[sink as usize];
     let (value, keys) = (record.ops[0], &record.ops[1..]);
     if keys.iter().all(|&key| is_a(ctx, key, "Const")) {
         return Ok(match ctx.is_per_run(value)? {
             true => Space::Run,
-            false => Space::Lanes,
+            false => Space::Samples,
         });
     }
     let scalar = ctx.nodes[value as usize].shape.is_empty();
@@ -39,7 +39,7 @@ pub(crate) fn space_of_store(ctx: &Ctx, sink: u32) -> R<Space> {
         {
             Space::Keys(kept)
         }
-        _ => Space::Lanes,
+        _ => Space::Samples,
     })
 }
 

@@ -11,11 +11,34 @@ use std::collections::{HashMap, HashSet};
 /// The number of hex digits of a function digest and of a body key.
 const DIGEST_HEX: usize = 32;
 
+/// Where a function runs: one value of the core list `FUNCTION_SCOPES`.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Scope {
+    /// Once for each sample.
+    Sample,
+    /// Across the members of a group, called in a group's body.
+    Group,
+}
+
+impl Scope {
+    /// The scope `text` names: every value of `FUNCTION_SCOPES` has its arm. A function is refused a value outside the list
+    /// when it is built, so only a reader a rename left behind meets one, and it is refused by name.
+    pub fn of(text: &str) -> Result<Self, String> {
+        match text {
+            "sample" => Ok(Scope::Sample),
+            "group" => Ok(Scope::Group),
+            other => Err(format!(
+                "function scope {other:?} is not one of the scopes read here (sample, group)"
+            )),
+        }
+    }
+}
+
 /// The facts of a `Function` as its constructor states them, read by `Ctx::function_fault`.
 pub struct FunctionFacts<'a> {
     /// The name the table and the calls know the function by.
     pub name: &'a str,
-    /// `lane` or `group`.
+    /// `sample` or `group`.
     pub scope: &'a str,
     /// The `Param` nodes, in the order a call passes its arguments.
     pub params: &'a [u32],
@@ -130,11 +153,17 @@ impl Ctx {
         Ok(matches!(self.field(function, "natives")?, Val::Tuple(texts) if !texts.is_empty()))
     }
 
-    /// The name of the group function a node calls, if it is a call of one.
-    pub(crate) fn called_group_function(&self, h: u32) -> Option<String> {
-        let (name, _) = self.callee_of(h)?;
-        let f = self.called_function(h)?;
-        (self.text_of(f, "scope").as_deref() == Some("group")).then_some(name)
+    /// The name of the group function a node calls, if it is a call of one; a scope no arm reads is refused with its reason.
+    pub(crate) fn called_group_function(&self, h: u32) -> Result<Option<String>, String> {
+        let (Some((name, _)), Some(f)) = (self.callee_of(h), self.called_function(h)) else {
+            return Ok(None);
+        };
+        Ok(
+            match Scope::of(&self.text_of(f, "scope").unwrap_or_default())? {
+                Scope::Group => Some(name),
+                Scope::Sample => None,
+            },
+        )
     }
 
     /// The digest of the function `h`: equal for equal declarations, different when its name, scope, a parameter, the result type,
@@ -349,7 +378,7 @@ impl Ctx {
     }
 
     /// Why the traced body `body` is not pure: it reads a plane, holds an update or another sink, a group or a sample reduction,
-    /// the index or a carry of a loop it is not in, reaches a parameter of another function, calls a group function from a lane function, or has another type than the result.
+    /// the index or a carry of a loop it is not in, reaches a parameter of another function, calls a group function from a sample function, or has another type than the result.
     fn body_fault(
         &self,
         who: &str,
@@ -364,6 +393,10 @@ impl Ctx {
                 type_text(returns)
             ));
         }
+        let sample_scoped = match Scope::of(f.scope) {
+            Ok(scope) => scope == Scope::Sample,
+            Err(why) => return Some(format!("{who}: {why}")),
+        };
         let (mut stack, mut seen) = (vec![body], HashSet::new());
         // the index and the carries of the loops the body holds: a placeholder is the body's own only through its loop
         let mut own = HashSet::new();
@@ -377,6 +410,10 @@ impl Ctx {
                 }
             }
             let class = self.class_name(h);
+            let group_call = match self.called_group_function(h) {
+                Ok(name) => name.filter(|_| sample_scoped),
+                Err(why) => return Some(format!("{who}: {why}")),
+            };
             let held = if self.is_a(h, "LoopIndex") || self.is_a(h, "LoopCarry") {
                 if own.contains(&h) {
                     stack.extend(self.reached_from(h));
@@ -399,11 +436,8 @@ impl Ctx {
                 format!("an {class}, which writes")
             } else if self.is_a(h, "Leaf") {
                 format!("a read of the plane '{}'", self.plane_name(h))
-            } else if self.called_group_function(h).is_some() && f.scope == "lane" {
-                format!(
-                    "a call of the group function '{}'",
-                    self.called_group_function(h).unwrap_or_default()
-                )
+            } else if let Some(name) = group_call {
+                format!("a call of the group function '{name}'")
             } else {
                 stack.extend(self.reached_from(h));
                 continue;

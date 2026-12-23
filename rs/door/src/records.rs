@@ -426,29 +426,29 @@ record! {
     }
 }
 
-/// An extent of a stored plane of a product: a number known when the unit is lowered (a JSON number), or the run's lane
-/// count divided by the product's `lane_fanin` (the text `"per_lane"`).
+/// An extent of a stored plane of a product: a number known when the unit is lowered (a JSON number), or the run's sample
+/// count divided by the product's `sample_fanin` (the text `"per_sample"`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Extent {
     /// A number known when the unit is lowered.
     Fixed(i64),
-    /// The run's lane count divided by the product's `lane_fanin`.
-    PerLane,
+    /// The run's sample count divided by the product's `sample_fanin`.
+    PerSample,
 }
 
-/// The JSON word of `Extent::PerLane`.
-const PER_LANE: &str = "per_lane";
+/// The JSON word of `Extent::PerSample`.
+const PER_SAMPLE: &str = "per_sample";
 
 impl Record for Extent {
     fn write(&self, out: &mut String) -> Result<(), String> {
         match self {
             Extent::Fixed(n) => n.write(out),
-            Extent::PerLane => PER_LANE.to_string().write(out),
+            Extent::PerSample => PER_SAMPLE.to_string().write(out),
         }
     }
     fn read(value: &J) -> Result<Self, String> {
         match value {
-            J::Str(s) if s == PER_LANE => Ok(Extent::PerLane),
+            J::Str(s) if s == PER_SAMPLE => Ok(Extent::PerSample),
             J::Str(s) => Err(format!("not an extent: {s:?}")),
             v => i64::read(v).map(Extent::Fixed),
         }
@@ -484,8 +484,8 @@ record! {
         pub forward: GemmCall,
         /// The adjoint's two products, in order: the first operand's gradient, then the second's.
         pub adjoint: [GemmCall; 2],
-        /// The other operand's free extent: a per-lane extent is the lane count over it; 0 when no extent is per lane.
-        pub lane_fanin: i64,
+        /// The other operand's free extent: a per-sample extent is the sample count over it; 0 when no extent is per sample.
+        pub sample_fanin: i64,
     }
 }
 
@@ -657,8 +657,8 @@ record! {
 words! {
     /// What one unit's slice of a scratch plane stands for.
     pub enum PlaneUnit {
-        /// A lane.
-        Lane = "lane",
+        /// A sample.
+        Sample = "sample",
         /// A key of a block sum.
         Key = "key",
         /// The cells of the plane an ordered scatter adds into, per chunk.
@@ -669,14 +669,15 @@ words! {
 }
 
 record! {
-    /// One scratch plane of a team stage: `per_lane` elements of `dtype` for each unit.
+    /// One scratch plane of a team stage: `size` elements of `dtype` for each unit.
     pub struct Plane {
         /// The plane's name.
         pub name: String,
         /// `real` (the kernel's scalar type), `int32` or `partial`.
         pub dtype: String,
-        /// The elements of each unit's slice.
-        pub per_lane: i64,
+        /// The elements of one slice (a slice per sample, key, target or launch, as `unit` states); the plane holds `size`
+        /// times the slice count.
+        pub size: i64,
         /// What a slice stands for.
         pub unit: PlaneUnit,
         /// What the plane holds at the start of every run, when something is promised.
@@ -720,7 +721,7 @@ record! {
 /// `{"kind": "chunks", "target": plane}` or `{"kind": "targets", "target": plane}`.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Grid {
-    /// A lane: the launch's grid is the lane count.
+    /// The grid of the team's lanes: the launch's grid is the lane count.
     Lanes,
     /// A key of a block sum: the grid is the key count, in `groups` blocks per key.
     Keys {
@@ -803,12 +804,12 @@ record! {
     }
 }
 
-/// What a stage's unit ranges over: `{"kind": "lanes"}`, `{"kind": "run"}` or `{"kind": "keys", "kept": [[label, extent]
+/// What a stage's unit ranges over: `{"kind": "samples"}`, `{"kind": "run"}` or `{"kind": "keys", "kept": [[label, extent]
 /// ...]}`.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Space {
-    /// The lanes of the launch: the ordinary stage.
-    Lanes,
+    /// The samples of the launch: the ordinary stage.
+    Samples,
     /// The run, once.
     Run,
     /// The keys of the keyed plane the stage reads, once each, over these kept axes.
@@ -818,7 +819,7 @@ pub enum Space {
 impl Record for Space {
     fn write(&self, out: &mut String) -> Result<(), String> {
         match self {
-            Space::Lanes => open_form(out, "lanes"),
+            Space::Samples => open_form(out, "samples"),
             Space::Run => open_form(out, "run"),
             Space::Keys(kept) => {
                 open_form(out, "keys");
@@ -830,15 +831,16 @@ impl Record for Space {
     }
     fn read(value: &J) -> Result<Self, String> {
         let (kind, given) = form_members(value, "Space", |kind| match kind {
-            "lanes" | "run" => Some(&[]),
+            "samples" | "run" => Some(&[]),
             "keys" => Some(&["kept"]),
             _ => None,
         })?;
-        Ok(match kind.as_str() {
-            "keys" => Space::Keys(Vec::read(given[0])?),
-            "run" => Space::Run,
-            _ => Space::Lanes,
-        })
+        match kind.as_str() {
+            "keys" => Ok(Space::Keys(Vec::read(given[0])?)),
+            "run" => Ok(Space::Run),
+            "samples" => Ok(Space::Samples),
+            other => Err(format!("Space: no kind {other:?}")),
+        }
     }
 }
 
@@ -945,7 +947,7 @@ mod tests {
             trans_b: false,
             trans_c: false,
             accumulate: true,
-            shapes: [(Extent::Fixed(8), Extent::PerLane); 3],
+            shapes: [(Extent::Fixed(8), Extent::PerSample); 3],
         };
         assert_eq!(from_text::<GemmCall>(&to_text(&call).unwrap()), Ok(call));
     }
@@ -991,7 +993,11 @@ mod tests {
         ] {
             assert_eq!(from_text::<Grid>(&to_text(&grid).unwrap()), Ok(grid));
         }
-        for space in [Space::Lanes, Space::Run, Space::Keys(vec![(None, Some(2))])] {
+        for space in [
+            Space::Samples,
+            Space::Run,
+            Space::Keys(vec![(None, Some(2))]),
+        ] {
             assert_eq!(from_text::<Space>(&to_text(&space).unwrap()), Ok(space));
         }
         for stages in [

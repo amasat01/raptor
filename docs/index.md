@@ -6,86 +6,80 @@
 
 # raptor
 
-raptor is the IR of the family: the node kinds of a numerical program, the rules that type, check and differentiate them, and the
-canonical form and digest that identify a program. It is declared as data and read by Rust crates with C headers, so a backend
-library such as [eagle](https://github.com/amasat01/eagle)'s can build on it and a front end such as
-[hawk](https://github.com/amasat01/hawk) reaches it through that library.
+raptor is the IR of the family: the language that a numerical program is written in once it leaves the front end and before a
+backend turns it into code. It defines the kinds of node a program is made of, the checks that refuse a malformed node, the
+rules that differentiate a node, and the canonical form and digest that identify a program.
+
+You do not need raptor to write kernels. Kernel authors use [hawk](https://github.com/amasat01/hawk) and choose a backend there.
+This site is for people who build or extend a backend library, or who want to know what the IR promises.
 
 ```{raw} html
 :file: _static/ecosystem/ecosystem_cards_raptor.html
 ```
 
-```{image} _static/capmap.svg
-:alt: Which tool has a documented way to do each block of work, on the CPU and the GPU
-:class: only-light
-```
+## What the repository holds
 
-```{image} _static/capmap-dark.svg
-:alt: ""
-:class: only-dark
-```
+The IR is data, and Rust code reads the data. The repository has no Python package and no runtime of its own.
 
-raptor has no benchmarks of its own. [The family comparison](https://amasat01.github.io/compare.html) shows eagle running hawk kernels that follow raptor's manifest, next to the other tools.
-
-A kernel's manifest, as the plugin schema defines it:
-
-```json
-{
-  "schema_version": 2,
-  "pattern": "pure",
-  "aether_abi": "aether-abi/2",
-  "exec_targets": ["host", "device"],
-  "exec_access": "sample_local",
-  "plugins": [{"id": "two_body_step", "order": 0, "enabled": true, "artifact": "two_body_step.ptx",
-               "sidecar": "two_body_step.json", "format": "ptx"}]
-}
-```
-
-| key | meaning |
+| crate | what it is |
 |---|---|
-| `schema_version` | which rules this document follows |
-| `pattern` | which kind of kernel this is; `pure` = no side effects |
-| `aether_abi` | the binary-format tag paired with `schema_version` (e.g. `"aether-abi/2"` for v2) |
-| `exec_targets` | host / device: where this kernel may run |
-| `exec_access` | how it touches per-sample vs. cross-sample data |
-| `plugins` | the compiled artifact(s) this manifest describes (`ptx` = NVIDIA's GPU assembly format) |
+| `codec` | a JSON reader and SHA-256; nothing in it is specific to the IR |
+| `rcore` | the canonical form (key text), the digest, and the tables and checks generated from `rs/core/data/core.json` |
+| `raptor_ir` | the IR as a library: contexts, nodes, walks, derivative rules, behind a C door |
+| `raptor_wings` | the analyses and rewrites a backend asks about a lowered walk, behind a second C door |
+| `raptor_door` | the C door as Rust sees it: declarations generated from the headers, and safe forms of them |
+| `raptor_support` | test tooling: text forms of nodes and a pseudo-code printer. The shipped libraries export none of it |
 
-## Where raptor sits
+`raptor_ir` and `raptor_wings` are built as static libraries. A backend library links them and exports its own entry points.
+The C headers are in `rs/ir/include`, `rs/wings/include` and `rs/core/include`.
 
-```text
-aether (numerics core) ---> eagle (execution) <--- raptor (shared contracts) ---> hawk (kernel authoring)
-```
-
-aether is the family's C++ numerics core (not covered on this page) that
-eagle runs on; raptor depends on nothing in the family, and hawk and eagle
-both declare it instead. hawk authors and compiles kernels; eagle launches,
-captures and **marshals** them (marshals = converts an array into exactly
-the layout a compiled call expects). Downstream packages wire kernels into
-trainable programs. Each works alone; a companion adds speed, derivatives or a
-deployment route (hawk's kernels and manifest loading need eagle to run).
+## Where to read next
 
 ::::{grid} 2
 :gutter: 3
 
-:::{grid-item-card} {octicon}`book` Plugin schema
-:link: content/devguide/plugin_schema
-:link-type: doc
-The manifest and sidecar file formats, with the machine-readable JSON Schema files.
-:::
-
-:::{grid-item-card} {octicon}`light-bulb` Concepts
+:::{grid-item-card} Concepts
 :link: content/concepts
 :link-type: doc
-One declaration, several readers; what pins each contract.
+Kinds, checks, rules, wings, dialects and feathers: what each is for.
+:::
+
+:::{grid-item-card} The core.json languages
+:link: content/core-json-languages
+:link-type: doc
+The grammar of the data file, and every kind, check, constant and rule it holds.
+:::
+
+:::{grid-item-card} The C headers
+:link: content/c-headers
+:link-type: doc
+Every entry of the IR and wings doors, with the headers' own comments.
+:::
+
+:::{grid-item-card} Contributing and releasing
+:link: content/contributing
+:link-type: doc
+Build, run the gate, and how a release is made.
 :::
 ::::
 
+## Build it
+
+You need a Rust toolchain and a C compiler.
+
+```bash
+cargo build --release -p raptor_ir -p raptor_wings
+```
+
+The libraries are `libraptor_ir.a` and `libraptor_wings.a` under `target/release`. To check everything, see
+[Contributing and releasing](content/contributing).
+
 ```{toctree}
-:caption: Explanation
+:caption: Learn
 :maxdepth: 1
 :hidden:
 
-content/explanation
+content/concepts
 ```
 
 ```{toctree}
@@ -93,9 +87,11 @@ content/explanation
 :maxdepth: 1
 :hidden:
 
-content/devguide/plugin_schema
-MANIFEST
+content/core-json-languages
+content/c-headers
+content/ir_as_text
 content/glossary
+content/devguide/plugin_schema
 ```
 
 ```{toctree}

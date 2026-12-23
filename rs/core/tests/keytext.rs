@@ -1,4 +1,4 @@
-//! The key text of a value (docs/MANIFEST.md section 10) against an independent reference: the text Python's `repr` gives the same
+//! The key text of a value (the key text rule in docs/content/concepts.md) against an independent reference: the text Python's `repr` gives the same
 //! value. Oracle: `tests/data/keytext.txt`, frozen; its header says how it was recorded. Strings are compared under the Unicode
 //! table the core pins (17.0.0), which the recording interpreter shares.
 #![allow(clippy::unwrap_used, clippy::expect_used)] // test code: a panic is the failure

@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 # Minimal makefile for the raptor Sphinx (MyST/Markdown) documentation.
-# raptor documents Python only (the Rust core is behind the binding) — there is no Doxygen/breathe step.
+# There is no Doxygen/breathe step.
 
 SPHINXOPTS    ?=
 SPHINXBUILD   ?= python -m sphinx

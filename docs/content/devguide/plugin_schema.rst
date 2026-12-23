@@ -82,7 +82,7 @@ definitions are the two JSON Schema files (draft 2020-12) shipped alongside this
 page:
 
 * :download:`manifest-v1.schema.json </schemas/manifest-v1.schema.json>`
-* :download:`sidecar-v1.schema.json </schemas/sidecar-v1.schema.json>`
+* :download:`description-v2.schema.json </schemas/description-v2.schema.json>` (the unit description)
 
 The schema version is single-sourced from the ``schema.SCHEMA_VERSION`` row of ``rs/core/data/core.json``
 (Rust: ``rcore::facts``) ≡
@@ -157,8 +157,8 @@ not a wire shape change, so neither needed a ``schema_version`` bump.
        ABI, so it rides its own binding path rather than reusing
        ``lookup``/``buffers``.
    * - ``plane_out``
-     - A plane the body writes, bound through the same by-value handle ABI as ``wide_in``. The planes the run zeroes before it
-       starts (the cross-sample accumulate planes a ``cross_sample_write`` body writes into, see the v2 execution axis below)
+     - An array the body writes, bound through the same by-value handle ABI as ``wide_in``. The arrays the run zeroes before it
+       starts (the cross-sample accumulate arrays a ``cross_sample_write`` body writes into, see the v2 execution axis below)
        are the ones the sidecar lists in ``zeroed_outputs``; a store target is not zeroed.
 
 The per-kind subsets union to exactly this set.

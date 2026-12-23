@@ -23,6 +23,7 @@ This section covers what changes from 0.7.5. raptor stops being a Python package
 - **One `Update` element replaces the two write classes** of a stored program, with a migration of stored documents and one written-plane role. A per-sample input of any value rank has one read role, `plane_in`. Stored documents are migrated to the new forms.
 - **The sidecar vocabularies and the manifest constants a front end read from the package are manifest data.** The schema vocabularies, dtypes, access ranks and the body key width are `consts` rows of `core.json`; a front end reads them from there.
 - **A per-sample input is called a sample everywhere it is meant; a lane is only a hardware or launch position.** The IR contract is 3: an update and a group sum take the order `sample` (was `lane`), a function the scope `sample` (was `lane`), and a dump of contract 2 is refused by its header. The wing records say `per_sample` and `sample_fanin` for a product's extent, `{"kind": "samples"}` for the ordinary stage's space and `size` for a team plane's slice (a script reading `team_planes.<name>.per_lane` from `describe()` gets a `KeyError`); a team launch's grid stays `{"kind": "lanes"}`. The C symbol `rw_lanes_key_run_in_kernel` is `rw_key_run_in_kernel`.
+- **The sidecar schema is the unit description schema v2, `docs/schemas/description-v2.schema.json`:** a team plane states `size` (was `per_lane`), and a document that states `schema_version`, a 0.7 sidecar, fails it.
 
 ### Removed
 

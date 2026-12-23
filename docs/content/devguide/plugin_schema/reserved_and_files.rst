@@ -51,8 +51,8 @@ The schema files
    .. literalinclude:: /schemas/manifest-v1.schema.json
       :language: json
 
-.. dropdown:: sidecar-v1.schema.json
+.. dropdown:: description-v2.schema.json (the unit description)
    :icon: file-code
 
-   .. literalinclude:: /schemas/sidecar-v1.schema.json
+   .. literalinclude:: /schemas/description-v2.schema.json
       :language: json

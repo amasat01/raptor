@@ -91,16 +91,16 @@ numerics contract
   aether's rules for how results are computed, shared by every target.
 
 lane
-  One item along the sample axis: one sample, seen through the shape the kernel declares for that axis.
+  An execution slot: one thread of a block, one position of a vector or a warp, one member of a team or a group. A lane runs one sample at a time, and how many samples a launch holds does not change how many lanes there are.
 
-lane space
-  The shape a kernel gives its flat sample axis, as an ordered list of axes. Memory stays flat; the shape only says how the lanes are grouped.
+sample space
+  The shape a kernel gives its flat sample axis, as an ordered list of axes. Memory stays flat; the shape only says how the samples are grouped. It is the sidecar's `launch.sample_space`.
 
 fastest axis
-  The last axis a lane space declares. Consecutive lanes along it are consecutive threads or SIMD lanes.
+  The last axis a sample space declares. Consecutive samples along it run on consecutive threads or vector lanes.
 
 group
-  A lane count, the unit in which finished lanes are compacted away (default 1). It is the sidecar's `launch.lane_space.group`.
+  A lane count, the unit in which finished samples are compacted away (default 1). It is the sidecar's `launch.sample_space.group`.
 
 marshal
   To convert an array into exactly the layout a compiled call expects.

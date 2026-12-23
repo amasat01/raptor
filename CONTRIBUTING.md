@@ -37,7 +37,7 @@ make linkcheck
 
 - `rs/core/`: `rcore`, with the data file `data/core.json` and its tests in `tests/` (frozen oracle data in `tests/data/`).
 - `rs/ir/`, `rs/wings/`, `rs/support/`: the other crates; their C headers are in `include/`.
-- `docs/content/devguide/plugin_schema*`: the plugin schema pages; `docs/schemas/`: the JSON Schema files; `docs/MANIFEST.md`: the manifest format.
+- `docs/content/devguide/plugin_schema*`: the plugin schema pages; `docs/schemas/`: the JSON Schema files; `docs/content/core-json-languages.md`: the manifest format.
 
 ## What a PR here must show
 

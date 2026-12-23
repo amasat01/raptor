@@ -144,8 +144,8 @@ fn no_box_is_chosen_for_a_kernel_with_one_axis_or_a_per_sample_input() {
     let context = unsafe { &*c };
     let plain = assign(c, "o", leaf(c, "plane_in", "x", &[]), &[]);
     assert!(choose_box(context, &[plain], 1, 16).unwrap().is_none());
-    let size = assign(c, "p", leaf(c, "mutable", "m", &[]), &[]);
-    assert!(choose_box(context, &[size], 1, 16).unwrap().is_none());
+    let per_sample = assign(c, "p", leaf(c, "mutable", "m", &[]), &[]);
+    assert!(choose_box(context, &[per_sample], 1, 16).unwrap().is_none());
     unsafe { rx_ctx_free(c.cast()) };
 }
 

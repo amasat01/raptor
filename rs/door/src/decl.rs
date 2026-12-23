@@ -128,7 +128,7 @@ pub const RX_KIND_NAMES: c_int = 6;
 pub const RX_KIND_INTS: c_int = 7;
 /// `RX_KIND_OTHER` of raptor_ir_front.h.
 pub const RX_KIND_OTHER: c_int = 8;
-/// A pair of parts, each absent (kind 0), a whole number (kind 1, in number) or a text shorter than RX_TAG_CAP (kind 2, in text): what a tuple of pairs holds, such as the kept lane axes (label, extent). An absent part is the kind, never a text that stands for it.
+/// A pair of parts, each absent (kind 0), a whole number (kind 1, in number) or a text shorter than RX_TAG_CAP (kind 2, in text): what a tuple of pairs holds, such as the kept sample axes (label, extent). An absent part is the kind, never a text that stands for it.
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct rx_pair_part {
@@ -216,7 +216,7 @@ extern "C" {
     pub fn rx_has_feather(ctx: *mut rx_ctx, node: rx_node, name: *const c_char, out: *mut c_int) -> c_int;
     /// Whether the value of a node is one value per run that a whole-run reduction gives (*out is 0 or 1): it reads a reduction over all the samples and otherwise only constants, uniforms, the sample count and parameter-cell reads, through operations and selections. A per-sample leaf, a keyed reduction, a loop, a dispatch or a group below makes it 0; so does a value with no reduction in it.
     pub fn rx_is_per_run(ctx: *mut rx_ctx, node: rx_node, out: *mut c_int) -> c_int;
-    /// The lane axes over which the value of a node is one value per key: it reads at least one reduction over the samples and otherwise only constants, uniforms, the sample count and parameter-cell reads, and every reduction it reads is a plain-sum reduction over some lane axes keeping the same axes (or a whole-run reduction, which keeps none). The kept axes, a label and an extent each when it has one, come by the two-call protocol of rx_field_pairs (*n is the count; none: a value per run, the case rx_is_per_run answers). A value per lane (a per-lane leaf, a keyed reduction over other axes or one that is not a plain sum, a loop, a dispatch, a group, a value with no reduction in it) answers RX_ABSENT.
+    /// The sample axes over which the value of a node is one value per key: it reads at least one reduction over the samples and otherwise only constants, uniforms, the sample count and parameter-cell reads, and every reduction it reads is a plain-sum reduction over some sample axes keeping the same axes (or a whole-run reduction, which keeps none). The kept axes, a label and an extent each when it has one, come by the two-call protocol of rx_field_pairs (*n is the count; none: a value per run, the case rx_is_per_run answers). A value per sample (a per-sample leaf, a keyed reduction over other axes or one that is not a plain sum, a loop, a dispatch, a group, a value with no reduction in it) answers RX_ABSENT.
     pub fn rx_is_per_key(ctx: *mut rx_ctx, node: rx_node, buf: *mut rx_pair, cap: usize, n: *mut usize) -> c_int;
     /// Whether a node reads a parameter cell: an At of a role constant labelled so (*out is 0 or 1).
     pub fn rx_is_param_cell(ctx: *mut rx_ctx, node: rx_node, out: *mut c_int) -> c_int;
@@ -272,7 +272,7 @@ extern "C" {
     pub fn rx_walk_accum_companions(ctx: *mut rx_ctx, walk: rx_walk, buf: *mut rx_pair, cap: usize, n: *mut usize) -> c_int;
     /// The counting planes of the walk as pairs (count plane, the plane it counts), in the order the caller declared them: a Slot record's counts member states which plane a one-element count belongs to (the two-call protocol of rx_field_pairs).
     pub fn rx_walk_counts(ctx: *mut rx_ctx, walk: rx_walk, buf: *mut rx_pair, cap: usize, n: *mut usize) -> c_int;
-    /// The winner planes of the walk as pairs (winner plane, the plane it ranks), in the order the caller declared them: a Slot record's winner_of member states which plane a plane of lanes belongs to; each element of it names the lane whose value a minimum or a maximum kept, as an unsigned lane index, all ones for none (the two-call protocol of rx_field_pairs).
+    /// The winner planes of the walk as pairs (winner plane, the plane it ranks), in the order the caller declared them: a Slot record's winner_of member states which plane a plane of samples belongs to; each element of it names the sample whose value a minimum or a maximum kept, as an unsigned sample index, all ones for none (the two-call protocol of rx_field_pairs).
     pub fn rx_walk_winners(ctx: *mut rx_ctx, walk: rx_walk, buf: *mut rx_pair, cap: usize, n: *mut usize) -> c_int;
     /// The wires of the quantities the walk reaches, in the walk's order, one pair (namespace, slot name of the wire) per wire in declaration order, the pairs of a quantity together; the two-call protocol of rx_field_pairs.
     pub fn rx_walk_quantity_wires(ctx: *mut rx_ctx, walk: rx_walk, buf: *mut rx_pair, cap: usize, n: *mut usize) -> c_int;
@@ -291,17 +291,17 @@ extern "C" {
     pub fn rw_cpu_interchanged_loops(ctx: *mut rx_ctx, walk: rx_walk, unroll_limit: i64, buf: *mut rx_node, cap: usize, n: *mut usize) -> c_int;
     /// Whether the node is a call of a library function (*out is 0 or 1).
     pub fn rw_cost_is_library_call(ctx: *mut rx_ctx, node: rx_node, out: *mut c_int) -> c_int;
-    /// Whether the node is a linear-algebra factorisation, consumer or projection, which branches per lane (*out is 0 or 1).
+    /// Whether the node is a linear-algebra factorisation, consumer or projection, which branches per sample (*out is 0 or 1).
     pub fn rw_linalg_is_linalg(ctx: *mut rx_ctx, node: rx_node, out: *mut c_int) -> c_int;
     /// Whether a dispatch node renders as a switch (*out is 0 or 1).
     pub fn rw_dispatch_switch_form(ctx: *mut rx_ctx, node: rx_node, out: *mut c_int) -> c_int;
     /// Whether the walk promotes the lookup plane of that name to a parameter cell (*out is 0 or 1).
     pub fn rw_ir_param_plane(ctx: *mut rx_ctx, walk: rx_walk, name: *const c_char, out: *mut c_int) -> c_int;
-    /// Whether one trip of the loop is safe to run and discard for a stopped lane (no computed-index read, switch or integer division) (*out is 0 or 1).
+    /// Whether one trip of the loop is safe to run and discard for a stopped sample (no computed-index read, switch or integer division) (*out is 0 or 1).
     pub fn rw_loops_speculative_step(ctx: *mut rx_ctx, r#loop: rx_node, out: *mut c_int) -> c_int;
     /// The nodes and everything inside their loop bodies, in order.
     pub fn rw_loops_flat(ctx: *mut rx_ctx, nodes: *const rx_node, n: usize, buf: *mut rx_node, cap: usize, count: *mut usize) -> c_int;
-    /// The sinks of a boxed entry: each sink once per lane of the box (lanes along lane axis `axis`, `stride` flat lanes apart), as copies made in ctx, whose dialect must declare box_store. buf must hold nsinks * lanes nodes: otherwise RX_TRUNC with *count set and nothing made. A loop result that moves along the axis is refused (it needs the core's loop constructor).
+    /// The sinks of a boxed entry: each sink once per sample of the box (lanes along sample axis `axis`, `stride` flat samples apart), as copies made in ctx, whose dialect must declare box_store. buf must hold nsinks * lanes nodes: otherwise RX_TRUNC with *count set and nothing made. A loop result that moves along the axis is refused (it needs the core's loop constructor).
     pub fn rw_box_boxed_sinks(ctx: *mut rx_ctx, sinks: *const rx_node, nsinks: usize, axis: usize, lanes: usize, stride: i64, buf: *mut rx_node, cap: usize, count: *mut usize) -> c_int;
     /// The sinks with every least-squares node (lstsq, lstsq_gram_solve, lstsq_info) lowered to a Cholesky factor of J^T J and its solve, or to QR when J has more columns than *max_dim; max_dim is NULL when the target states none (refused when a node needs it). *changed is 0 when the sinks come back as given. buf must hold nsinks nodes (else RX_TRUNC, nothing made). A least-squares node inside a loop body is refused (it needs the core's loop constructor). The caller takes the walk again over the result.
     pub fn rw_lstsq_lowered(ctx: *mut rx_ctx, sinks: *const rx_node, nsinks: usize, max_dim: *const i64, buf: *mut rx_node, cap: usize, count: *mut usize, changed: *mut c_int) -> c_int;
@@ -313,7 +313,7 @@ extern "C" {
     pub fn rw_scatter_plan(ctx: *mut rx_ctx, target: *const c_char, buf: *mut c_char, cap: usize, len: *mut usize, count: *mut usize) -> c_int;
     /// The 64-bit floating-point operations of one trip of the walk's one top-level loop (a finishing kernel's step); RX_ABSENT when the walk has no such loop or more than one.
     pub fn rw_step_fp64_ops(ctx: *mut rx_ctx, walk: rx_walk, out: *mut i64) -> c_int;
-    /// The bytes of per-lane storage the kernel of the walk declares for its library results: every linear-algebra node at its own size, each product or reduction site rolled under fold_min and form (as rw_fold_rolled), and each built matrix with more entries than fold_min. fold_min is NULL when the facts name no threshold (refused under form "auto").
+    /// The bytes of per-sample storage the kernel of the walk declares for its library results: every linear-algebra node at its own size, each product or reduction site rolled under fold_min and form (as rw_fold_rolled), and each built matrix with more entries than fold_min. fold_min is NULL when the facts name no threshold (refused under form "auto").
     pub fn rw_working_set_bytes(ctx: *mut rx_ctx, walk: rx_walk, fold_min: *const i64, form: *const c_char, out: *mut i64) -> c_int;
     /// The JSON answers below are the records of the door's declarations crate, written by the text protocol; RX_ABSENT where the answer is that there is none. The cost of each branch of every dispatch group of the walk, in the walk's dispatch listing order: a JSON list of GroupCost records ({"branches": [BranchCost ...], "selector_reads": [[role, name] ...]}).
     pub fn rw_dispatch_costs(ctx: *mut rx_ctx, walk: rx_walk, buf: *mut c_char, cap: usize, len: *mut usize) -> c_int;
@@ -348,7 +348,7 @@ pub struct rw_plane_row {
     /// The member `width` of `rw_plane_row`.
     pub width: i64,
 }
-/// The key run of one keyed sink of the kernel with the given sinks: found is 0 for none; run_max and block_run are the target's lane numbers. A store with several indices (one per axis of the plane written) has a run only when every index is invariant along the run axes, so the samples of a run write one element; its form is always RW_KEY_PROVEN.
+/// The key run of one keyed sink of the kernel with the given sinks: found is 0 for none; run_max and block_run are the target's sample numbers. A store with several indices (one per axis of the plane written) has a run only when every index is invariant along the run axes, so the samples of a run write one element; its form is always RW_KEY_PROVEN.
 pub const RW_KEY_PROVEN: c_int = 1;
 /// `RW_KEY_SORTED` of raptor_wings_front.h.
 pub const RW_KEY_SORTED: c_int = 2;
@@ -432,13 +432,13 @@ extern "C" {
     pub fn rw_group_plane_names(ctx: *mut rx_ctx, group: *const c_char, buf: *mut c_char, cap: usize, len: *mut usize, count: *mut usize) -> c_int;
     /// The canonical walk of a kernel's sinks, a walk number like rx_canonical's: over declared_kt (the key text of a tuple of Slot records), the compensation slot <name>_comp of every summing sample_sum (refused, by name, when a sink already holds a plane of that role and name), the finished-count slot when a sink finishes, and the branch-mix slot <group>_mix of every dispatch group that counts its branch mix; the fused-steps plane is exempt from the access class. force_access is NULL for none.
     pub fn rw_cells_walk(ctx: *mut rx_ctx, sinks: *const rx_node, nsinks: usize, declared_kt: *const c_char, force_access: *const c_char, out: *mut rx_walk) -> c_int;
-    /// The cell sinks that store a reduction over samples to the plane name, in buf: one for a scalar, one per component (planes name_0, name_1, ...) for a vector or matrix, or the keyed accumulates of a reduction over some lane axes.
+    /// The cell sinks that store a reduction over samples to the plane name, in buf: one for a scalar, one per component (planes name_0, name_1, ...) for a vector or matrix, or the keyed accumulates of a reduction over some sample axes.
     pub fn rw_cells_stored(ctx: *mut rx_ctx, reduction: rx_node, name: *const c_char, buf: *mut rx_node, cap: usize, n: *mut usize) -> c_int;
-    /// The sinks with every block-sum write replaced by the per-entry accumulates of its keyed form (an all-lane block is at key 0 of 1), in buf; any other sink stays. The wing kinds must be declared (rw_declare_kinds).
+    /// The sinks with every block-sum write replaced by the per-entry accumulates of its keyed form (an all-sample block is at key 0 of 1), in buf; any other sink stays. The wing kinds must be declared (rw_declare_kinds).
     pub fn rw_blocks_expand_stores(ctx: *mut rx_ctx, sinks: *const rx_node, nsinks: usize, buf: *mut rx_node, cap: usize, n: *mut usize) -> c_int;
     /// The factors of a keyed-sum payload that is a sum over per-row rank-1 products: u and v, in buf (an outer product, a vector times a scalar, or the product of a transposed matrix with itself or with a vector of its rows); no node for any other payload.
     pub fn rw_block_factors(ctx: *mut rx_ctx, payload: rx_node, buf: *mut rx_node, cap: usize, n: *mut usize) -> c_int;
-    /// How many rows a lane holds of a payload that has factors (1 for an outer product or a vector times a scalar); refuses a payload that has none.
+    /// How many rows a sample holds of a payload that has factors (1 for an outer product or a vector times a scalar); refuses a payload that has none.
     pub fn rw_block_factor_rows(ctx: *mut rx_ctx, payload: rx_node, out: *mut i64) -> c_int;
     /// Whether the ordered contract keeps the payload (a floating scalar or vector whose extents are all at most the limit) as one block (*out is 0 or 1). limit holds no entry (any extent) or one (the largest extent).
     pub fn rw_block_ordered_case(ctx: *mut rx_ctx, payload: rx_node, contract: *const c_char, limit: *const i64, nlimit: usize, out: *mut c_int) -> c_int;
@@ -466,11 +466,11 @@ extern "C" {
     pub fn rw_wide_gather(ctx: *mut rx_ctx, node: rx_node, out: *mut rw_gather) -> c_int;
     /// The sinks with each wide value that needs a plane placed in one: a `resident` op over the value and a leaf naming the plane, made in ctx; a vector of scaled reads first becomes a scaled run. A kernel the pass leaves alone (thread_form != 0, no sinks, nothing needing a plane) comes back as given and *changed is 0. The target's facts: runtime_min (nruntime = 5) five numbers (read, slot_read, rotate, write, accum): the widest vector kept in registers when accessed at a run-time index in that pattern, wide_min the widest with only compile-time indices that stays there (the table of the build's scalar width), rolled_min and form (as rw_fold_rolled; rolled_min NULL is refused where a threshold is read), taken the plane names to avoid, one per line. buf must hold nsinks nodes (else RX_TRUNC, nothing made). Loops with placed slots are made again by the core's loop constructor. The caller takes the walk again over the result.
     pub fn rw_wide_place(ctx: *mut rx_ctx, sinks: *const rx_node, nsinks: usize, thread_form: c_int, runtime_min: *const i64, nruntime: usize, wide_min: i64, rolled_min: *const i64, form: *const c_char, taken: *const c_char, buf: *mut rx_node, cap: usize, count: *mut usize, changed: *mut c_int) -> c_int;
-    /// For each of the nodes whether it is proven equal over every aligned run of *warp consecutive lanes in the kernel with the given sinks (flags[i] is 0 or 1; warp is NULL when the target names no run width, so only what needs no run is proven). Proven: a constant, a uniform or nsamples value, a loop index, a read at a proven index, an op (not a random one) of proven operands, and floor(y / d) or y * (1 / d) of a lane form y when d is a multiple of the warp and a run differs only in y's fastest axis, with coefficient 1. Unknown is 0. flags must hold nnodes ints.
+    /// For each of the nodes whether it is proven equal over every aligned run of *warp consecutive lanes in the kernel with the given sinks (flags[i] is 0 or 1; warp is NULL when the target names no run width, so only what needs no run is proven). Proven: a constant, a uniform or nsamples value, a loop index, a read at a proven index, an op (not a random one) of proven operands, and floor(y / d) or y * (1 / d) of a sample form y when d is a multiple of the warp and a run differs only in y's fastest axis, with coefficient 1. Unknown is 0. flags must hold nnodes ints.
     pub fn rw_lanes_warp_uniform(ctx: *mut rx_ctx, sinks: *const rx_node, nsinks: usize, warp: *const i64, nodes: *const rx_node, nnodes: usize, flags: *mut c_int) -> c_int;
     /// Whether n exceeds the fold threshold (*out is 0 or 1); refused when fold_min is NULL, the facts naming no threshold. The rule is the library's: a caller never restates it.
     pub fn rw_fold_exceeds(ctx: *mut rx_ctx, n: i64, fold_min: *const i64, out: *mut c_int) -> c_int;
-    /// The matrix input planes the walk reads only through a gather, sorted, as the names protocol: their column count is the caller's, not the lane count.
+    /// The matrix input planes the walk reads only through a gather, sorted, as the names protocol: their column count is the caller's, not the sample count.
     pub fn rw_walk_gather_mats(ctx: *mut rx_ctx, walk: rx_walk, buf: *mut c_char, cap: usize, len: *mut usize, count: *mut usize) -> c_int;
     /// `rw_split_compensated_target` of raptor_wings_front.h.
     pub fn rw_split_compensated_target(ctx: *mut rx_ctx, sink_id: *const c_char, compensation: *const c_char, returned_slot: *const c_char, output_names: *const c_char, sinks: *const rx_node, nsinks: usize, out: *mut rw_compensated_target, name_buf: *mut c_char, cap: usize, len: *mut usize) -> c_int;

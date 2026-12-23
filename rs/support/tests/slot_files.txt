@@ -1,0 +1,13 @@
+rs/wings/src/lanes/slice.rs	the warp-form slot code: bare lane is a warp lane
+rs/wings/src/lib.rs	the module lanes, the warp-form slot code
+rs/wings/src/boxing.rs	box lanes, the width of a thread box
+rs/wings/src/team.rs	the team Grid's lanes
+rs/wings/src/stages.rs	the team Grid's lanes
+rs/wings/src/door.rs	the team Grid's lanes and the box lanes record
+rs/door/src/records.rs	the team Grid's lanes and the box lanes record
+rs/door/src/decl.rs	box lanes in a declared signature
+rs/support/src/groups.rs	a group's size and rank: group(lanes=N)
+rs/support/tests/groups.rs	a group's size and rank: group(lanes=N)
+rs/wings/include/raptor_wings.h	box lanes in a declared signature
+rs/wings/tests/door.rs	the module path lanes of the warp-form slot code
+rs/wings/tests/lanes.rs	the box record's lanes member

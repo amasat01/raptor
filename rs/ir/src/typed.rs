@@ -515,7 +515,7 @@ pub struct RxPairPart {
     pub text: [c_char; TAG_CAP],
 }
 
-/// A pair, each part possibly absent: what a tuple of pairs such as the kept lane axes (label, extent) holds.
+/// A pair, each part possibly absent: what a tuple of pairs such as the kept sample axes (label, extent) holds.
 #[repr(C)]
 pub struct RxPair {
     /// The first part.

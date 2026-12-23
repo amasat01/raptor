@@ -1,7 +1,7 @@
 //! The split of a kernel at its reductions over samples: a value reduced over samples and read later is a launch boundary, so the
 //! kernel becomes stages run in sequence. Stage `k` holds the sinks whose every reduction is a cell an earlier stage produced; the
 //! stage that makes a reduction stores it as cells (rows of partial sums), and a later stage reads the finished cell as a one-cell
-//! plane. A reduction over some lane axes is a keyed plane instead. A per-sample value a later stage needs is computed again there;
+//! plane. A reduction over some sample axes is a keyed plane instead. A per-sample value a later stage needs is computed again there;
 //! each stage records which values it recomputes.
 use crate::blockteam::{self, Block};
 use crate::cells::{build, cell_read, stored};
@@ -23,14 +23,14 @@ use std::collections::{HashMap, HashSet};
 /// The prefix of a cell made for a reduction the body reads but never stores to an output of its own.
 const CUT_PREFIX: &str = "cut";
 
-/// A keyed plane the runtime owns between stages: `width` payload entries over the kept lane axes.
+/// A keyed plane the runtime owns between stages: `width` payload entries over the kept sample axes.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Keyed {
     /// The plane's name.
     pub name: String,
     /// The entries of one key's payload.
     pub width: i64,
-    /// The kept lane axes, each a label and an extent when it has them.
+    /// The kept sample axes, each a label and an extent when it has them.
     pub kept: Vec<(Option<String>, Option<i64>)>,
     /// The shape of one key's payload.
     pub payload: Vec<i64>,
@@ -72,9 +72,9 @@ pub enum Space {
     /// The samples of the launch: the ordinary stage.
     Samples,
     /// The run, once: every sink of the stage stores a value that is one per run, from the cells the stages before it folded. It
-    /// has no lanes, active set, box or team.
+    /// has no samples, active set, box or team.
     Run,
-    /// The keys of the keyed plane the stage reads, once each, with no lane: every sink stores a value that is one per key over
+    /// The keys of the keyed plane the stage reads, once each, with no sample: every sink stores a value that is one per key over
     /// these kept axes, into a plane with those axes, after the stage that folded the keyed plane.
     Keys(Vec<KeptAxis>),
 }
@@ -84,12 +84,12 @@ pub enum Space {
 pub struct StageFacts {
     /// Whether keyed accumulates take the ordered stages.
     pub routed: bool,
-    /// Whether the target runs the lanes of a launch one after another in lane order, so that an accumulate of the ordered
+    /// Whether the target runs the samples of a launch one after another in sample order, so that an accumulate of the ordered
     /// contract is its plain accumulate and needs no stages of its own.
     pub serial: bool,
     /// The numbers a team plan reads.
     pub team: TeamLimits,
-    /// The most chunks an ordered scatter cuts the lanes into, and the team of each of its stages.
+    /// The most chunks an ordered scatter cuts the samples into, and the team of each of its stages.
     pub scatter: (i64, i64),
     /// Whether a reduction's input that is a bare read of an input plane may be read in place by its team stage (an index-set build
     /// compacts its inputs, so it copies).
@@ -97,13 +97,13 @@ pub struct StageFacts {
     /// Whether the launch runs over an active set (the samples a map lists): the factor scratch of a block sum then starts at
     /// zero every run, so a row no listed sample wrote adds zero.
     pub active_set: bool,
-    /// The winner planes the caller declares, each as (winner plane, the plane it ranks): a minimum or maximum in lane order into
+    /// The winner planes the caller declares, each as (winner plane, the plane it ranks): a minimum or maximum in sample order into
     /// a ranked plane records its winners there.
     pub winners: Vec<(String, String)>,
     /// The companion planes the caller declares, each as (companion plane, the plane it compensates): the correction of a
     /// compensated accumulate lands there.
     pub companions: Vec<(String, String)>,
-    /// The kernel's stated index width: a winner plane holds lane numbers of the dtype that holds a sample number at it.
+    /// The kernel's stated index width: a winner plane holds sample numbers of the dtype that holds a sample number at it.
     pub index_width: IndexWidth,
 }
 
@@ -129,7 +129,7 @@ pub enum Stages {
     Cut(Cut),
     /// An ordered accumulate the log cannot hold, and why; the lowering names the kernel.
     Refused(String),
-    /// A sum over the lanes of a key has a payload whose block stages are not planned.
+    /// A sum over the samples of a key has a payload whose block stages are not planned.
     Unwritten,
 }
 
@@ -540,7 +540,7 @@ fn team_inputs(
     Ok((sinks, out_node))
 }
 
-/// The keyed planes of the reductions over some lane axes by cell name, and the cell each row plane of the other reductions
+/// The keyed planes of the reductions over some sample axes by cell name, and the cell each row plane of the other reductions
 /// belongs to.
 fn cell_planes(
     ctx: &Ctx,
@@ -571,7 +571,7 @@ fn cell_planes(
     Ok((keyed_of, cell_plane))
 }
 
-/// Adds the three stages that add the logs of the ordered scatter into `target`, a lane holding `slots` log slots.
+/// Adds the three stages that add the logs of the ordered scatter into `target`, a sample holding `slots` log slots.
 fn scatter_stages(
     ctx: &mut Ctx,
     (target, slots): (&str, i64),
@@ -685,7 +685,7 @@ fn cut_stages(
             }
         }
         let (new, copy) = copy_stage(ctx, new, &facts.team)?;
-        // the sinks that are not per lane come first: a lane sink of this stage may read the plane they store
+        // the sinks that are not per sample come first: a sample sink of this stage may read the plane they store
         for space in distinct_spaces(&apart, &spaces) {
             let stage = apart_stage(ctx, &space, &apart, (&spaces, &mapping), &settled, k)?;
             out.push(stage);
@@ -764,7 +764,7 @@ fn distinct_spaces(apart: &[u32], spaces: &HashMap<u32, Space>) -> Vec<Space> {
     found
 }
 
-/// The stage of the sinks of `apart` whose space is `space`, a space other than the lanes: their values read the cells the stages
+/// The stage of the sinks of `apart` whose space is `space`, a space other than the samples: their values read the cells the stages
 /// before stage `k` finished, and a keyed cell is read at the stage's own key.
 fn apart_stage(
     ctx: &mut Ctx,
@@ -1042,7 +1042,7 @@ pub fn names_under(ctx: &Ctx, sinks: &[u32]) -> R<Vec<String>> {
 }
 
 /// The stage as it is launched: when it holds nothing but copies of input planes into team scratch and they are large enough for a
-/// block per lane, its stores become copies and its threads copy a lane's slice together.
+/// block per sample, its stores become copies and its threads copy a sample's slice together.
 fn copy_stage(
     ctx: &mut Ctx,
     stage: Vec<u32>,

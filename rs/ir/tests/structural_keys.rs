@@ -37,8 +37,8 @@ fn reduce(c: &mut Ctx, value: u32, key: u32, extra: &str) -> u32 {
     c.new_node("ReduceSamples", &params, &[value, key]).unwrap()
 }
 
-/// The lane index of the sample: a key that reads no plane.
-fn lane(c: &mut Ctx) -> u32 {
+/// The sample index of the sample: a key that reads no plane.
+fn sample(c: &mut Ctx) -> u32 {
     c.make("SampleIndex", "i32", &[], None, &[], "()").unwrap()
 }
 
@@ -107,7 +107,7 @@ fn a_literal_enters_by_its_key_text_so_nan_equals_nan_and_negative_zero_is_not_z
 fn each_single_difference_in_a_reduction_gives_its_own_key() {
     let mut c = Ctx::new().unwrap();
     let x = leaf(&mut c, "f64", "x");
-    let k = lane(&mut c);
+    let k = sample(&mut c);
     let y = leaf(&mut c, "f64", "y");
     let base = reduce(&mut c, x, k, ", ('op', 'sum')");
     let same = reduce(&mut c, x, k, ", ('op', 'sum')");
@@ -172,7 +172,7 @@ fn a_key_or_a_count_that_reads_a_plane_is_refused_by_name() {
     let mut c = Ctx::new().unwrap();
     let x = leaf(&mut c, "f64", "x");
     let (k, j) = (leaf(&mut c, "i32", "k"), leaf(&mut c, "i32", "j"));
-    let (lane, n) = (lane(&mut c), sample_count(&mut c));
+    let (sample, n) = (sample(&mut c), sample_count(&mut c));
     for plane in [k, j] {
         let by_key = keyed_sum(&mut c, x, plane, n).expect("a plane as key is refused");
         assert!(
@@ -183,29 +183,33 @@ fn a_key_or_a_count_that_reads_a_plane_is_refused_by_name() {
             by_key.contains("build the key from sample indices"),
             "{by_key}"
         );
-        let by_count = keyed_sum(&mut c, x, lane, plane).expect("a plane as count is refused");
+        let by_count = keyed_sum(&mut c, x, sample, plane).expect("a plane as count is refused");
         assert!(
             by_count.contains("got a Leaf in the role 'plane_in'"),
             "{by_count}"
         );
     }
-    let read = c.make_op("add", &[lane, k], &Val::None).unwrap();
+    let read = c.make_op("add", &[sample, k], &Val::None).unwrap();
     assert!(
         keyed_sum(&mut c, x, read, n).is_some(),
         "a plane under an operation is reached"
     );
 }
 
-/// Reference: hawk's keys are `lane / stride`, `lane * stride` sums over lane indices and extents (the lane index, constants,
+/// Reference: hawk's keys are `sample / stride`, `sample * stride` sums over sample indices and extents (the sample index, constants,
 /// the sample count and operations over them); each is accepted.
 #[test]
-fn a_key_of_lane_indices_strides_and_extents_is_accepted() {
+fn a_key_of_sample_indices_strides_and_extents_is_accepted() {
     let mut c = Ctx::new().unwrap();
     let x = leaf(&mut c, "f64", "x");
-    let (lane, n, four) = (lane(&mut c), sample_count(&mut c), int_constant(&mut c, 4));
-    let row = c.make_op("div", &[lane, four], &Val::None).unwrap();
+    let (sample, n, four) = (
+        sample(&mut c),
+        sample_count(&mut c),
+        int_constant(&mut c, 4),
+    );
+    let row = c.make_op("div", &[sample, four], &Val::None).unwrap();
     let column = c.make_op("mul", &[row, four], &Val::None).unwrap();
-    let key = c.make_op("add", &[column, lane], &Val::None).unwrap();
+    let key = c.make_op("add", &[column, sample], &Val::None).unwrap();
     let count = c.make_op("div", &[n, four], &Val::None).unwrap();
     assert_eq!(keyed_sum(&mut c, x, key, count), None);
 }

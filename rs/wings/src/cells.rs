@@ -1,5 +1,5 @@
 //! The cells of a reduction over samples: how a reduction is stored to planes (one scalar plane per component of a vector or
-//! matrix, keyed accumulates for a reduction over some lane axes) and how a later launch reads the finished value back.
+//! matrix, keyed accumulates for a reduction over some sample axes) and how a later launch reads the finished value back.
 use crate::planes::type_parts;
 use crate::segment::{strategies, Strategy};
 use crate::{add_fields, is_a, list_out, name_of, R};
@@ -84,7 +84,7 @@ fn entry_index(ctx: &mut Ctx, key: u32, count: u32, k: usize) -> R<u32> {
 }
 
 /// The cell sinks that store the reduction to the plane `name`: one for a scalar and one per component (planes `name_0`,
-/// `name_1`, ...) for a vector or matrix, or the keyed accumulates of a reduction over some lane axes.
+/// `name_1`, ...) for a vector or matrix, or the keyed accumulates of a reduction over some sample axes.
 pub fn stored(ctx: &mut Ctx, reduction: u32, name: &str) -> R<Vec<u32>> {
     stored_over(ctx, reduction, name, None)
 }
@@ -133,7 +133,7 @@ pub fn stored_over(ctx: &mut Ctx, reduction: u32, name: &str, axes: Option<Val>)
     Ok(out)
 }
 
-/// The index of each kept lane axis in `key`, the flat key of the kept axes (the last varies fastest): the quotient of the key by
+/// The index of each kept sample axis in `key`, the flat key of the kept axes (the last varies fastest): the quotient of the key by
 /// the extents of the axes after it, modulo the axis's own extent (the first kept axis may be as long as the run, so it has no
 /// modulo).
 fn kept_indices(ctx: &mut Ctx, key: u32, reduction: u32) -> R<Vec<u32>> {
@@ -162,8 +162,8 @@ fn kept_indices(ctx: &mut Ctx, key: u32, reduction: u32) -> R<Vec<u32>> {
     Ok(out)
 }
 
-/// The accumulates of a reduction over some lane axes: entry `k` of the payload adds into the plane at `key + k * count`, or, for
-/// a plane that states `axes`, at one index per axis: the entry's own, then those of the kept lane axes.
+/// The accumulates of a reduction over some sample axes: entry `k` of the payload adds into the plane at `key + k * count`, or, for
+/// a plane that states `axes`, at one index per axis: the entry's own, then those of the kept sample axes.
 fn stored_keyed(
     ctx: &mut Ctx,
     (reduction, key): (u32, u32),
@@ -267,7 +267,7 @@ pub(crate) fn plane_read(ctx: &mut Ctx, plane: &str, index: u32, dtype: &str) ->
 }
 
 /// The read of the finished cell of a reduction: the one-cell plane `cell` (a vector's column `k` is the plane `cell_k`), or the
-/// plane of a keyed reduction at the lane's own key, or at `key_at` when a stage that has no lane states the key it reads. A value
+/// plane of a keyed reduction at the sample's own key, or at `key_at` when a stage that has no sample states the key it reads. A value
 /// of rank two or more is refused.
 pub(crate) fn cell_read(ctx: &mut Ctx, reduction: u32, cell: &str, key_at: Option<u32>) -> R<u32> {
     let parts = type_parts(ctx, reduction);
@@ -310,7 +310,7 @@ pub(crate) fn cell_read(ctx: &mut Ctx, reduction: u32, cell: &str, key_at: Optio
 }
 
 /// The cell sinks that store the reduction over samples `reduction` to the plane `name`, into `buf`: one for a scalar, one per
-/// component for a vector or matrix, or the keyed accumulates of a reduction over some lane axes.
+/// component for a vector or matrix, or the keyed accumulates of a reduction over some sample axes.
 ///
 /// # Safety
 /// `ctx` is a live context from the IR door, or null (then the call refuses); `name` is a NUL-terminated string; `buf` is valid for
@@ -373,7 +373,7 @@ fn has_position(ctx: &Ctx, nodes: &[u32]) -> R<bool> {
 }
 
 /// Whether the `sample_sum` has a companion plane: a sum has its compensation, and where a position is asked for every minimum,
-/// maximum and position (`paired`) has the rows of the lanes that won, which the fold of its rows pairs with the values.
+/// maximum and position (`paired`) has the rows of the samples that won, which the fold of its rows pairs with the values.
 fn has_companion(ctx: &Ctx, sink: u32, paired: bool) -> R<bool> {
     let op = ctx.str_field(sink, "op")?;
     Ok(op == "sum" || (paired && ["min", "max", "argmin", "argmax"].contains(&op.as_str())))

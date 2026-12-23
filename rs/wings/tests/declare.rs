@@ -139,7 +139,7 @@ fn boxed_sinks_in_a_context_with_only_the_wings_kinds() {
 }
 
 #[test]
-fn no_box_is_chosen_for_a_kernel_with_one_axis_or_a_per_lane_input() {
+fn no_box_is_chosen_for_a_kernel_with_one_axis_or_a_per_sample_input() {
     let c = fresh();
     let context = unsafe { &*c };
     let plain = assign(c, "o", leaf(c, "plane_in", "x", &[]), &[]);

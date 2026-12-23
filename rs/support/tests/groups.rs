@@ -115,7 +115,7 @@ fn the_door_states_the_membership_the_scratch_and_the_phase_of_each_sink() {
 }
 
 #[test]
-fn a_membership_by_axes_states_the_lane_axes_and_the_ones_that_span_a_group() {
+fn a_membership_by_axes_states_the_sample_axes_and_the_ones_that_span_a_group() {
     let c = unsafe { rx_ctx_new() }.cast::<Ctx>();
     let root = load(c, FIXTURES[1].2).1[0];
     let field = |f: &str| {
@@ -580,7 +580,7 @@ fn grouped(m: &Membership, extent: Option<i128>) -> Result<u32, String> {
 }
 
 #[test]
-fn an_axes_membership_names_lane_axes_the_kernel_has() {
+fn an_axes_membership_names_sample_axes_the_kernel_has() {
     let grid = vec![("row", None), ("col", Some(4))];
     let by = |axes: Vec<&'static str>| Membership {
         kind: "axes",
@@ -589,15 +589,15 @@ fn an_axes_membership_names_lane_axes_the_kernel_has() {
         ..Default::default()
     };
     assert!(refused(grouped(&by(vec!["depth"]), None))
-        .contains("names the axis 'depth', which the lanes do not have (lane axes:"));
-    assert!(refused(grouped(&by(vec![]), None)).contains("names no lane axis"));
+        .contains("names the axis 'depth', which the kernel does not have (sample axes:"));
+    assert!(refused(grouped(&by(vec![]), None)).contains("names no sample axis"));
     assert!(refused(grouped(&by(vec!["col", "col"]), None)).contains("is named twice"));
     grouped(&by(vec!["col"]), None).unwrap();
     grouped(&by(vec!["row", "col"]), None).unwrap();
 }
 
 #[test]
-fn a_key_is_one_integer_scalar_per_lane() {
+fn a_key_is_one_integer_scalar_per_sample() {
     let mut c = ctx();
     let real = g::plane_in(&mut c, "k", "f64").unwrap();
     let key = g::plane_in(&mut c, "j", "i32").unwrap();
@@ -610,7 +610,7 @@ fn a_key_is_one_integer_scalar_per_lane() {
     };
     let m = refused(g::group(&mut c, &by(real), &[], &[out]));
     assert!(
-        m.contains("membership 'key' takes one integer scalar per lane as the key, got f64"),
+        m.contains("membership 'key' takes one integer scalar per sample as the key, got f64"),
         "{m}"
     );
     g::group(&mut c, &by(key), &[], &[out]).unwrap();
@@ -788,7 +788,7 @@ fn a_scratch_has_one_axis_named_rank_and_a_group_holds_a_body() {
     let mut c = ctx();
     let m = refused(c_scratch(&mut c, &[("rank", Some(4)), ("k", Some(2))]));
     assert!(m.contains("has one axis, 'rank'"), "{m}");
-    let m = refused(c_scratch(&mut c, &[("lane", Some(4))]));
+    let m = refused(c_scratch(&mut c, &[("sample", Some(4))]));
     assert!(m.contains("has one axis, 'rank'"), "{m}");
     let m = refused(g::group(&mut c, &Membership::count(4), &[], &[]));
     assert!(m.contains("a group commits nothing"), "{m}");
@@ -1225,25 +1225,25 @@ fn an_update_without_a_role_is_the_update_on_plane_out_in_the_dump_and_the_diges
     assert!(dump(&mut c as *mut Ctx, &[bare]).contains("('role', 'plane_out')"));
 }
 
-// an ordinary per-lane output committed from a group body
+// an ordinary per-sample output committed from a group body
 
-/// The reference kernels that commit an ordinary per-lane output, with their stored documents.
-const LANE_FIXTURES: [(&str, Make, &str); 2] = [
+/// The reference kernels that commit an ordinary per-sample output, with their stored documents.
+const SAMPLE_FIXTURES: [(&str, Make, &str); 2] = [
     (
-        "lane_out",
-        g::lane_out,
-        include_str!("data/groups/lane_out.dump"),
+        "sample_out",
+        g::sample_out,
+        include_str!("data/groups/sample_out.dump"),
     ),
     (
-        "lane_vector_out",
-        g::lane_vector_out,
-        include_str!("data/groups/lane_vector_out.dump"),
+        "sample_vector_out",
+        g::sample_vector_out,
+        include_str!("data/groups/sample_vector_out.dump"),
     ),
 ];
 
 #[test]
-fn the_per_lane_output_kernels_equal_their_stored_documents_and_load_again() {
-    for (name, make, stored) in LANE_FIXTURES {
+fn the_per_sample_output_kernels_equal_their_stored_documents_and_load_again() {
+    for (name, make, stored) in SAMPLE_FIXTURES {
         let c = unsafe { rx_ctx_new() }.cast::<Ctx>();
         let fixture = make(unsafe { &mut *c }).unwrap();
         assert_eq!(dump(c, &[fixture.group]), stored, "{name}");
@@ -1262,16 +1262,16 @@ fn the_per_lane_output_kernels_equal_their_stored_documents_and_load_again() {
 }
 
 #[test]
-fn a_per_lane_output_binds_a_mutable_slot_of_the_shape_it_has_outside_a_group() {
+fn a_per_sample_output_binds_a_mutable_slot_of_the_shape_it_has_outside_a_group() {
     // oracle: the role order puts the mutable outputs first, and inside plane_in the planes of rank one or more before scalars
     let want = [
         (
-            "lane_out",
+            "sample_out",
             vec![pair("mutable", "share"), pair("plane_in", "x")],
             vec![],
         ),
         (
-            "lane_vector_out",
+            "sample_vector_out",
             vec![
                 pair("mutable", "scaled"),
                 pair("plane_in", "v"),
@@ -1280,7 +1280,7 @@ fn a_per_lane_output_binds_a_mutable_slot_of_the_shape_it_has_outside_a_group() 
             vec![3],
         ),
     ];
-    for ((name, make, _), (want_name, expected, shape)) in LANE_FIXTURES.into_iter().zip(want) {
+    for ((name, make, _), (want_name, expected, shape)) in SAMPLE_FIXTURES.into_iter().zip(want) {
         assert_eq!(name, want_name);
         let mut c = ctx();
         let group = make(&mut c).unwrap().group;
@@ -1505,7 +1505,7 @@ fn an_ordered_keyed_update_is_refused_in_a_body_by_name() {
 }
 
 #[test]
-fn plain_and_compensated_adds_a_min_without_the_lane_order_and_a_store_under_a_conflict_rule_stay_legal_in_a_body(
+fn plain_and_compensated_adds_a_min_without_the_sample_order_and_a_store_under_a_conflict_rule_stay_legal_in_a_body(
 ) {
     let say = |k: &'static str, v: &str| (k, Val::Str(v.into()));
     let cases: Vec<(&str, Vec<(&str, Val)>)> = vec![

@@ -1,8 +1,8 @@
-//! The winners of a minimum or maximum taken in lane order: for each element, the lowest lane whose value equals the element's
-//! finished value. The finished value is known only after every lane has folded, so the winner is a second launch of the kernel:
-//! each lane that finds its own value in the element does an unsigned minimum of its lane number into the element of the winner
-//! plane. The winner plane starts as all ones, so an element no lane reached keeps that. The minimum of lane numbers is exact and
-//! does not depend on the order lanes arrive in.
+//! The winners of a minimum or maximum taken in sample order: for each element, the lowest sample whose value equals the element's
+//! finished value. The finished value is known only after every sample has folded, so the winner is a second launch of the kernel:
+//! each sample that finds its own value in the element does an unsigned minimum of its sample number into the element of the winner
+//! plane. The winner plane starts as all ones, so an element no sample reached keeps that. The minimum of sample numbers is exact and
+//! does not depend on the order samples arrive in.
 use crate::cells::{build, int_like, plane_read};
 use crate::logs::cell_of;
 use crate::planes::type_parts;
@@ -13,7 +13,7 @@ use raptor_ir::record::{refuse, Ctx};
 use raptor_ir::value::{ttype_val, Val};
 use rcore::integers::IndexWidth;
 
-/// The sinks that record the winners of the keyed minimums and maximums among `sinks` that take the lane order, for the planes
+/// The sinks that record the winners of the keyed minimums and maximums among `sinks` that take the sample order, for the planes
 /// the caller states a winner plane for (`ranked` holds the pairs (winner plane, the plane it ranks)). Each reads the finished
 /// element of the ranked plane, so it belongs to a launch after the one that folds.
 pub(crate) fn sinks(
@@ -40,8 +40,8 @@ pub(crate) fn sinks(
     Ok(out)
 }
 
-/// The sink that records into `winner`, a plane of `lanes`, the lane of each element of the plane that the fold `sink` writes.
-fn winner_sink(ctx: &mut Ctx, sink: u32, winner: &str, lanes: &str) -> R<u32> {
+/// The sink that records into `winner`, a plane of `samples`, the sample of each element of the plane that the fold `sink` writes.
+fn winner_sink(ctx: &mut Ctx, sink: u32, winner: &str, samples: &str) -> R<u32> {
     let value = ctx.nodes[sink as usize].ops[0];
     let kind = type_parts(ctx, value);
     if !kind.shape.is_empty() {
@@ -55,7 +55,7 @@ fn winner_sink(ctx: &mut Ctx, sink: u32, winner: &str, lanes: &str) -> R<u32> {
     let element = cell_of(ctx, sink, &indices)?;
     let finished = plane_read(ctx, &ctx.str_field(sink, "name")?, element, &kind.dtype)?;
     let own = ctx.make_op("eq", &[value, finished], &Val::None)?;
-    // an element the lane did not win is addressed outside the plane, which the zero edge rule drops
+    // an element the sample did not win is addressed outside the plane, which the zero edge rule drops
     let mut places = vec![];
     for &index in &indices {
         let none = int_like(ctx, -1, index)?;
@@ -68,15 +68,15 @@ fn winner_sink(ctx: &mut Ctx, sink: u32, winner: &str, lanes: &str) -> R<u32> {
         ];
         places.push(Val::Node(build(ctx, "Select", given)?));
     }
-    let lane = sample_index(ctx)?;
-    let lane = ctx.make_op("cast", &[lane], &Val::Str(lanes.into()))?;
+    let sample = sample_index(ctx)?;
+    let sample = ctx.make_op("cast", &[sample], &Val::Str(samples.into()))?;
     let given = vec![
         ("name", Val::Str(winner.into())),
-        ("value", Val::Node(lane)),
+        ("value", Val::Node(sample)),
         ("indices", Val::Tuple(places)),
         ("axes", ctx.field(sink, "axes")?),
         ("edge", Val::Str("zero".into())),
-        ("ttype", ttype_val(lanes, &[], None)),
+        ("ttype", ttype_val(samples, &[], None)),
         ("op", Val::Str("min".into())),
     ];
     build(ctx, "Update", given)

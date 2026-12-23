@@ -35,7 +35,7 @@ fn a_leaf_keeps_its_sortedness_its_quantity_and_its_axes_in_the_digest() {
     assert_ne!(base, digest_with("('quantity', None), ('sorted', True)"));
     assert_ne!(
         base,
-        digest_with("('quantity', None), ('sorted', False), ('axes', (('lane', 8),))")
+        digest_with("('quantity', None), ('sorted', False), ('axes', (('sample', 8),))")
     );
     assert_ne!(
         base,

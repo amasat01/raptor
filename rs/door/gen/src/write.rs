@@ -81,7 +81,7 @@ fn section(out: &mut String, header: &str, items: &[Item]) {
         };
         doc(out, "    ", text, name, header);
         let params: Vec<String> = params.iter().map(|(p, ty)| format!("{p}: {ty}")).collect();
-        let ret = ret.as_ref().map(|r| format!(" -> {r}")).unwrap_or_default();
+        let ret = ret.as_ref().map_or_else(String::new, |r| format!(" -> {r}"));
         let _ = writeln!(out, "    pub fn {name}({}){ret};", params.join(", "));
     }
     let _ = writeln!(out, "}}");

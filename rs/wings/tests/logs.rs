@@ -86,7 +86,7 @@ fn read_int(c: *mut Ctx, name: &str) -> u32 {
     make(c, "Leaf", "i64", &[], &[], &fields)
 }
 
-/// The ordered accumulate of `value` into cell `index` of the plane `name`, the gradient of a sum kept over the lane axis `net`.
+/// The ordered accumulate of `value` into cell `index` of the plane `name`, the gradient of a sum kept over the sample axis `net`.
 fn accumulate(c: *mut Ctx, name: &str, (value, index, key): (u32, u32, u32)) -> u32 {
     let fields = format!(
         "((\"name\", \"{name}\"), (\"role\", \"plane_out\"), (\"kept\", ((\"net\", None),)))"
@@ -101,7 +101,7 @@ fn accumulate(c: *mut Ctx, name: &str, (value, index, key): (u32, u32, u32)) -> 
     )
 }
 
-/// Three accumulates, two into `g` and one into `h`: `g` holds two slots per lane and `h` one, each target folds in a stage of its
+/// Three accumulates, two into `g` and one into `h`: `g` holds two slots per sample and `h` one, each target folds in a stage of its
 /// own after the stage that fills the logs, and the stores take the slots in program order.
 #[test]
 fn each_target_is_folded_by_its_own_keyed_stage_after_the_stage_that_fills_its_log() {

@@ -101,7 +101,7 @@ impl From<&Operand> for records::Operand {
             }),
             dense: o.dense,
             refusals: o.refusals.clone(),
-            lane_ops: o.lane_ops.clone(),
+            sample_ops: o.sample_ops.clone(),
             fanin: o.fanin,
         }
     }
@@ -410,7 +410,7 @@ pub unsafe extern "C" fn rw_step_fp64_ops(ctx: *mut Ctx, walk: u32, out: *mut i6
     })
 }
 
-/// The bytes of per-lane storage the walk's kernel declares for its library results; see `raptor_wings.h`.
+/// The bytes of per-sample storage the walk's kernel declares for its library results; see `raptor_wings.h`.
 ///
 /// # Safety
 /// As `rw_names_under`.

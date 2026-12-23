@@ -703,7 +703,7 @@ impl Ev<'_> {
     }
 
     /// Why a store at `indices` into the plane `name` that declares `axes` is refused; a store with no index commits at the
-    /// lane's own cell and states no address.
+    /// sample's own cell and states no address.
     fn store_index_fault(&self, name: &str, axes: &Val, indices: &[u32]) -> R<Option<String>> {
         if indices.is_empty() {
             return Ok(None);

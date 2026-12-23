@@ -23,7 +23,7 @@ fn literal(ctx: &Ctx, node: u32) -> Option<f64> {
     }
 }
 
-/// The proof state for one kernel: the lane evaluation and what each node was found to be.
+/// The proof state for one kernel: the sample evaluation and what each node was found to be.
 struct Proof<'a> {
     /// The lane evaluation of the kernel's indices.
     eval: Eval<'a>,
@@ -49,7 +49,7 @@ impl Proof<'_> {
     }
 
     /// Whether `floor(numerator / divisor)` is the same for the lanes of a run: the divisor is a
-    /// positive integer multiple of the warp, and the numerator is a lane form whose lanes of a run
+    /// positive integer multiple of the warp, and the numerator is a sample form whose lanes of a run
     /// differ only in its fastest axis, with coefficient 1 there.
     fn run_quotient(&mut self, numerator: u32, divisor: f64) -> R<bool> {
         let Some(warp) = self.warp.filter(|&w| w != 0) else {

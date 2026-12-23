@@ -118,7 +118,7 @@ fn an_ordered_matrix_add_is_logged_one_slot_per_entry() {
     assert_eq!(slots, [("acc".to_string(), 4)]);
 }
 
-/// The keys the ordered log of a block sum of a vector of `width` entries, kept over the lane axes `kept`, stores at the key
+/// The keys the ordered log of a block sum of a vector of `width` entries, kept over the sample axes `kept`, stores at the key
 /// `key` of a run of `keys` keys, one per entry, when the block is written into a plane of the axes `axes`.
 fn block_keys(width: i64, (kept, axes): (&str, &str), (key, keys): (i128, i128)) -> Vec<i128> {
     let mut c = Ctx::new().unwrap();
@@ -168,10 +168,10 @@ fn block_keys(width: i64, (kept, axes): (&str, &str), (key, keys): (i128, i128))
         .collect()
 }
 
-/// An ordered block sum kept over a lane axis as long as the run is written into a plane whose first kept axis has no extent:
+/// An ordered block sum kept over a sample axis as long as the run is written into a plane whose first kept axis has no extent:
 /// each entry's cell is the storage position, the entry's index times the run's length plus the key.
 #[test]
-fn the_cells_of_an_ordered_block_sum_over_a_lane_axis_as_long_as_the_run_are_storage_positions() {
+fn the_cells_of_an_ordered_block_sum_over_a_sample_axis_as_long_as_the_run_are_storage_positions() {
     let axes = "(('component', 4), ('key', None))";
     for (key, keys) in [(0, 7), (3, 7), (6, 7), (0, 1)] {
         let got = block_keys(4, ("(('key', None),)", axes), (key, keys));

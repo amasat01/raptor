@@ -1,4 +1,4 @@
-//! The per-lane storage a kernel declares for its library results: the figure a device backend reads a compiled kernel's local
+//! The per-sample storage a kernel declares for its library results: the figure a device backend reads a compiled kernel's local
 //! memory against. It is decided here, with the same rolled-site test the lowering uses (`fold_rolled`), so the figure cannot
 //! disagree with the form the lowering chose.
 use crate::plan::exceeds;
@@ -41,7 +41,7 @@ fn linalg_bytes(c: &Ctx, h: u32, kind: &str) -> R<i64> {
     })
 }
 
-/// Bytes of per-lane storage the kernel whose canonical walk is `order` declares for its library results: every linear-algebra node with a shape
+/// Bytes of per-sample storage the kernel whose canonical walk is `order` declares for its library results: every linear-algebra node with a shape
 /// at its own size, and each product or reduction site rolled under `fold_min` and `form` (see `fold_rolled`), and each built
 /// matrix with more entries than `fold_min`, as the item it is written into. Values the kernel keeps in registers are not counted, and neither are the nodes inside a loop's body (they are not in
 /// `order`, which lists a loop once).

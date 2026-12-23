@@ -1,5 +1,5 @@
 //! The split wing's question about a kernel whose sink commits through a compensated sum: which
-//! output the correction belongs to, and whether that output is the lane's own column.
+//! output the correction belongs to, and whether that output is the sample's own column.
 use crate::{is_a, is_update_of, name_of, text_out};
 use raptor_ir::door::guard;
 use raptor_ir::record::{refuse, Ctx, Fault};
@@ -29,7 +29,7 @@ fn sink_names(ctx: &Ctx, sinks: &[u32]) -> Outcome<Vec<String>> {
     Ok(names)
 }
 
-/// Whether a sink commits straight into the lane's own column: an assignment, or an
+/// Whether a sink commits straight into the sample's own column: an assignment, or an
 /// accumulate without an index.
 fn writes_own_column(ctx: &Ctx, sink: u32) -> Outcome<bool> {
     if is_a(ctx, sink, "Assign") {

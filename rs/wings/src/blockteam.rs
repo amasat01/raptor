@@ -1,7 +1,7 @@
-//! The team stage of a block sum: the sum over the lanes of a key of per-row rank-1 products into one dense block per key. The
-//! per-lane stage before it stores the factors of every row into scratch, and the team stage adds the rows of each key in lane
+//! The team stage of a block sum: the sum over the samples of a key of per-row rank-1 products into one dense block per key. The
+//! per-sample stage before it stores the factors of every row into scratch, and the team stage adds the rows of each key in sample
 //! order (one block per key), into the plane the sum is stored to, or into a block of its own that a later stage reads at the
-//! lane's own key.
+//! sample's own key.
 use crate::blocks::factors;
 use crate::stages::Keyed;
 use crate::team::{
@@ -43,7 +43,7 @@ fn last(ctx: &Ctx, node: u32) -> i64 {
     ctx.nodes[node as usize].shape.last().copied().unwrap_or(1)
 }
 
-/// The width of the first factor, of the second, and the rows a lane holds.
+/// The width of the first factor, of the second, and the rows a sample holds.
 fn widths(ctx: &Ctx, block: u32) -> (i64, i64, i64) {
     let (u, v, rows) = factors_of(ctx, block);
     let Some(v) = v else {
@@ -55,7 +55,7 @@ fn widths(ctx: &Ctx, block: u32) -> (i64, i64, i64) {
 }
 
 /// The factors of a stored sum of scalars that are a bare read of an input plane, which its stage reads in place instead of from
-/// a copy in scratch (the lane's slice is one element).
+/// a copy in scratch (the sample's slice is one element).
 fn plane_reads(
     ctx: &Ctx,
     block: u32,
@@ -142,7 +142,7 @@ pub fn keyed(ctx: &Ctx, block: &Block) -> R<Keyed> {
     })
 }
 
-/// The scratch of a block: the factors (`rows * p` and `rows * q` per lane, starting at zero over an active set) and, when the body reads the sum back, the block `g`.
+/// The scratch of a block: the factors (`rows * p` and `rows * q` per sample, starting at zero over an active set) and, when the body reads the sum back, the block `g`.
 fn planes(ctx: &Ctx, block: &Block, with_g: bool) -> Vec<Plane> {
     let (p, q, rows) = widths(ctx, block.node);
     let (u, v, _) = factors_of(ctx, block.node);
@@ -171,13 +171,13 @@ fn planes(ctx: &Ctx, block: &Block, with_g: bool) -> Vec<Plane> {
     out
 }
 
-/// The value of a block at the lane's own key: the block of the key in the plane `g` of its team stage.
+/// The value of a block at the sample's own key: the block of the key in the plane `g` of its team stage.
 pub fn block_read(ctx: &mut Ctx, block: &Block) -> R<u32> {
     let key = ctx.nodes[block.node as usize].ops[1];
     read(ctx, &plane_name(block, "g"), (block.node, Some(key)))
 }
 
-/// The stores of a block's factors into their scratch planes by the per-lane stage (none for a factor read in place).
+/// The stores of a block's factors into their scratch planes by the per-sample stage (none for a factor read in place).
 pub fn factor_stores(ctx: &mut Ctx, block: &Block) -> R<Vec<u32>> {
     let (u, v, _) = factors_of(ctx, block.node);
     let mut stores = vec![("u", u)];
@@ -232,7 +232,7 @@ pub fn block_spec(ctx: &Ctx, block: &Block, limits: &TeamLimits) -> R<Vec<TeamSp
         })
     };
     let reads: Vec<u32> = block.in_place.iter().map(|(_, leaf)| *leaf).collect();
-    // the stages that read the lanes find a key's rows by the strides when its lanes are not one contiguous range
+    // the stages that read the samples find a key's rows by the strides when its samples are not one contiguous range
     let key_axes = crate::key_run::key_axes(ctx, block.node)?;
     if direct && p * q == 1 && rows <= 1 {
         let part = Plane {

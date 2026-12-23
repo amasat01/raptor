@@ -60,7 +60,7 @@ enum {
 int rx_field_kind(rx_ctx* ctx, rx_node node, const char* name, int* out);
 
 /* A pair of parts, each absent (kind 0), a whole number (kind 1, in number) or a text shorter than RX_TAG_CAP (kind 2, in text): what a tuple of
-   pairs holds, such as the kept lane axes (label, extent). An absent part is the kind, never a text that stands for it. */
+   pairs holds, such as the kept sample axes (label, extent). An absent part is the kind, never a text that stands for it. */
 typedef struct {
   int kind;
   int64_t number;

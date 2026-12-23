@@ -1,4 +1,4 @@
-//! The affine form of an integer index expression in an index variable, over exact rationals: how a lane's index moves with
+//! The affine form of an integer index expression in an index variable, over exact rationals: how a sample's index moves with
 //! the loop index or the sample index. Owns the C door `rx_index_form`.
 use crate::door::{guard, put};
 use crate::record::{Ctx, Fault};

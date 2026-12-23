@@ -1,6 +1,6 @@
 //! The lowering of the least-squares kinds (`lstsq`, `lstsq_gram_solve`, `lstsq_info`): a node
 //! becomes the normal equations (a Cholesky factor of `J^T J`) or Householder QR, by the largest
-//! dimension one lane factors alone. The nodes are made in the caller's context.
+//! dimension one sample factors alone. The nodes are made in the caller's context.
 use crate::construct::refs;
 use crate::{list_out, op_kind};
 use raptor_ir::build::LoopParts;
@@ -135,7 +135,7 @@ fn loop_over(ctx: &mut Ctx, node: u32, memo: &HashMap<u32, u32>) -> Outcome<u32>
 }
 
 /// The sinks with every least-squares node lowered; the same sinks when there is none. `max_dim`
-/// is the largest dimension one lane factors alone (refused when the target states none).
+/// is the largest dimension one sample factors alone (refused when the target states none).
 fn lowered_sinks(ctx: &mut Ctx, sinks: &[u32], max_dim: Option<i64>) -> Outcome<Vec<u32>> {
     let mut memo: HashMap<u32, u32> = HashMap::new();
     let mut stack: Vec<u32> = sinks.to_vec();

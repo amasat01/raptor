@@ -122,9 +122,9 @@ fn a_uint64_plane_value_meets_the_sample_index_only_through_a_cast() {
             "{index}: {refusal}"
         );
     }
-    let lane = cast("i64", "uint64").unwrap();
+    let sample = cast("i64", "uint64").unwrap();
     assert_eq!(
-        compute("eq", &[scalar(&lane), scalar("uint64")], &Val::None)
+        compute("eq", &[scalar(&sample), scalar("uint64")], &Val::None)
             .unwrap()
             .dtype,
         "bool"

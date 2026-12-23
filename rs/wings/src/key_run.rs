@@ -80,20 +80,20 @@ impl Frac {
 
 /// The form of an index that does not move along an axis.
 pub const INVARIANT: &str = "invariant";
-/// The form of an index that is a whole-number multiple of the lane.
+/// The form of an index that is a whole-number multiple of the sample.
 const AFFINE: &str = "affine";
-/// The form of an index that is a fraction of the lane, floored.
+/// The form of an index that is a fraction of the sample, floored.
 const QUOTIENT: &str = "quotient";
 /// The form of an index that depends on loaded data.
 const DATA_DEPENDENT: &str = "data_dependent";
 /// The form of an index that is none of the others.
 const NON_AFFINE: &str = "non_affine";
 
-/// An axis: its extent (None for the runtime first axis) and the flat-lane distance of one step.
+/// An axis: its extent (None for the runtime first axis) and the flat-sample distance of one step.
 pub(crate) struct Axis {
     /// How many steps the axis has; none for the run-time first axis.
     pub(crate) extent: Option<i128>,
-    /// The flat-lane distance of one step.
+    /// The flat-sample distance of one step.
     pub(crate) stride: i128,
 }
 
@@ -141,11 +141,11 @@ impl V {
     }
 }
 
-/// The evaluation of nodes as values over the lane axes, with what it found so far.
+/// The evaluation of nodes as values over the sample axes, with what it found so far.
 pub(crate) struct Eval<'a> {
     /// The context the nodes are read from.
     pub(crate) c: &'a Ctx,
-    /// The axes the lanes run along.
+    /// The axes the samples run along.
     pub(crate) axes: Vec<Axis>,
     /// The value already found for a node.
     pub(crate) memo: HashMap<u32, V>,
@@ -204,8 +204,8 @@ impl<'a> Eval<'a> {
     fn is_int_dtype(&self, h: u32) -> bool {
         matches!(self.dtype(h), "i32" | "i64")
     }
-    /// The value of the lane number itself.
-    fn lane(&self) -> V {
+    /// The value of the sample number itself.
+    fn sample(&self) -> V {
         mk(
             self.axes
                 .iter()
@@ -256,7 +256,7 @@ impl<'a> Eval<'a> {
     fn eval(&self, n: u32) -> R<V> {
         let c = self.c;
         if self.is_a(n, "SampleIndex") {
-            return Ok(self.lane());
+            return Ok(self.sample());
         }
         if self.is_a(n, "Const") {
             if self.is_int_dtype(n) {
@@ -617,16 +617,16 @@ fn axis_forms(v: &V, n: usize) -> Vec<Form> {
         .collect()
 }
 
-/// How a keyed sink's key moves over runs of consecutive lanes: `form` is "proven", "sorted" or "tested".
+/// How a keyed sink's key moves over runs of consecutive samples: `form` is "proven", "sorted" or "tested".
 #[derive(Debug, PartialEq)]
 pub struct KeyRun {
     /// How the key moves: proven, sorted or tested.
     pub form: &'static str,
-    /// How many consecutive lanes the run covers.
+    /// How many consecutive samples the run covers.
     pub width: i128,
     /// How the key moves along each axis.
     pub forms: Vec<Form>,
-    /// Whether the key is constant over a whole block of lanes.
+    /// Whether the key is constant over a whole block of samples.
     pub block: bool,
 }
 
@@ -663,7 +663,7 @@ pub(crate) fn reachable(c: &Ctx, sinks: &[u32]) -> R<Vec<u32>> {
     Ok(found)
 }
 
-/// The nodes of the kernel whose value may differ between lanes that differ only in lane axis `axis` (unknown means it may).
+/// The nodes of the kernel whose value may differ between samples that differ only in sample axis `axis` (unknown means it may).
 pub fn varying_nodes(c: &Ctx, sinks: &[u32], axis: usize) -> R<std::collections::HashSet<u32>> {
     let axes = axes_of(c, sinks)?;
     let n = axes.len();
@@ -682,7 +682,7 @@ pub fn varying_nodes(c: &Ctx, sinks: &[u32], axis: usize) -> R<std::collections:
     Ok(varying)
 }
 
-/// The axes of the lane space from the kernel's `lane / k` divisors: a chain of divisors gives one axis each, anything else one flat axis.
+/// The axes of the sample space from the kernel's `sample / k` divisors: a chain of divisors gives one axis each, anything else one flat axis.
 pub(crate) fn axes_of(c: &Ctx, sinks: &[u32]) -> R<Vec<Axis>> {
     let mut ks: Vec<i128> = vec![];
     for n in reachable(c, sinks)? {
@@ -726,21 +726,21 @@ pub(crate) fn axes_of(c: &Ctx, sinks: &[u32]) -> R<Vec<Axis>> {
         .collect())
 }
 
-/// One lane axis of a keyed reduction: its extent (none for the run-time first axis), the flat-lane distance of one step, and whether
+/// One sample axis of a keyed reduction: its extent (none for the run-time first axis), the flat-sample distance of one step, and whether
 /// the reduction keeps it (its key moves along it) or sums over it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct KeyAxis {
     /// How many steps the axis has; none for the run-time first axis.
     pub extent: Option<i64>,
-    /// The flat-lane distance of one step.
+    /// The flat-sample distance of one step.
     pub stride: i64,
     /// Whether the key of the reduction moves along the axis.
     pub kept: bool,
 }
 
-/// The lane axes of the keyed reduction `block` when the lanes of one key are not one contiguous range: the axes the key moves along
-/// are not the slowest ones, so the lane of a (key, row) follows from the strides. None when the kept axes are the leading ones (a
-/// key's lanes are then `key * rows ..`) or when the lane space is one flat axis.
+/// The sample axes of the keyed reduction `block` when the samples of one key are not one contiguous range: the axes the key moves along
+/// are not the slowest ones, so the sample of a (key, row) follows from the strides. None when the kept axes are the leading ones (a
+/// key's samples are then `key * rows ..`) or when the sample space is one flat axis.
 pub fn key_axes(c: &Ctx, block: u32) -> R<Option<Vec<KeyAxis>>> {
     let key = c.nodes[block as usize].ops[1];
     let axes = axes_of(c, &[block])?;
@@ -762,14 +762,14 @@ pub fn key_axes(c: &Ctx, block: u32) -> R<Option<Vec<KeyAxis>>> {
     Ok(found[leading..].iter().any(|a| a.kept).then_some(found))
 }
 
-/// A lane axis along which some plane is read at the same place by lanes that differ only in that axis, so one thread can serve
+/// A sample axis along which some plane is read at the same place by samples that differ only in that axis, so one thread can serve
 /// several of them from one read.
 pub(crate) struct BoxCandidate {
-    /// The axis's position among the lane axes.
+    /// The axis's position among the sample axes.
     pub(crate) axis: usize,
     /// How many steps the axis has; none for the run-time first axis.
     pub(crate) extent: Option<i128>,
-    /// The flat-lane distance of one step.
+    /// The flat-sample distance of one step.
     pub(crate) stride: i128,
 }
 
@@ -789,7 +789,7 @@ pub(crate) fn box_candidate(c: &Ctx, sinks: &[u32]) -> R<Option<BoxCandidate>> {
         if !c.table.is_a(c.nodes[node as usize].class, "At") {
             continue;
         }
-        // A read is invariant along a lane axis when every one of its index operands is.
+        // A read is invariant along a sample axis when every one of its index operands is.
         let mut held = vec![true; n];
         for &index in &c.nodes[node as usize].ops[1..] {
             for (axis, form) in axis_forms(&ev.value(ev.peel(index))?, n).iter().enumerate() {
@@ -815,9 +815,9 @@ pub(crate) fn box_candidate(c: &Ctx, sinks: &[u32]) -> R<Option<BoxCandidate>> {
 
 /// The key run of one keyed sink of the kernel whose sinks are `sinks`; None for an own-column sink or a key with no run.
 ///
-/// A sink with one index, or a sum over some lane axes that states its key on its `reduced` edge, has the run of that flat key.
-/// A scattered store with several indices (one per axis of the plane written, no `reduced` edge) has a run along a lane axis
-/// exactly when EVERY index is invariant along it, so that the lanes of the run write one element. Each index is read by the
+/// A sink with one index, or a sum over some sample axes that states its key on its `reduced` edge, has the run of that flat key.
+/// A scattered store with several indices (one per axis of the plane written, no `reduced` edge) has a run along a sample axis
+/// exactly when EVERY index is invariant along it, so that the samples of the run write one element. Each index is read by the
 /// same per-axis forms as a flat key; the forms of the store are the forms of its indices combined (an axis is invariant only when
 /// every index is, otherwise it takes the form of the first index that moves), and the run is the flat key's proof over those
 /// combined forms: the width is the largest the run axes allow, which is the smallest any one index allows. Only the `proven`
@@ -907,21 +907,21 @@ pub fn key_run(
 
 #[cfg(test)]
 mod tests {
-    //! The axes, the forms and the sorted-key test of the lane algebra, each on a small hand-made kernel over `lane`.
-    //! A split of the lane by `n` is `lane / n` for the slow part and `lane - (lane / n) * n` for the fast part.
+    //! The axes, the forms and the sorted-key test of the sample algebra, each on a small hand-made kernel over `sample`.
+    //! A split of the sample by `n` is `sample / n` for the slow part and `sample - (sample / n) * n` for the fast part.
     use super::*;
 
     /// A context and the node builders the kernels below share.
     struct Kernel {
         c: Ctx,
-        lane: u32,
+        sample: u32,
     }
 
     impl Kernel {
         fn new() -> Kernel {
             let mut c = Ctx::new().unwrap();
-            let lane = c.make("SampleIndex", "i32", &[], None, &[], "()").unwrap();
-            Kernel { c, lane }
+            let sample = c.make("SampleIndex", "i32", &[], None, &[], "()").unwrap();
+            Kernel { c, sample }
         }
 
         fn int(&mut self, n: i64) -> u32 {
@@ -946,7 +946,7 @@ mod tests {
 
         fn quotient(&mut self, n: i64) -> u32 {
             let n = self.int(n);
-            self.op("div", &[self.lane, n])
+            self.op("div", &[self.sample, n])
         }
 
         /// A sink that stores a read of a plane at `index`.
@@ -991,13 +991,13 @@ mod tests {
     fn a_kernel_with_no_divisor_has_one_run_time_axis_of_stride_one() {
         let mut k = Kernel::new();
         let one = k.int(1);
-        let index = k.op("add", &[k.lane, one]);
+        let index = k.op("add", &[k.sample, one]);
         let sink = k.read_at(index);
         assert_eq!(k.axes(&[sink]), [(None, 1)]);
     }
 
     #[test]
-    fn a_split_by_n_makes_a_run_time_slow_axis_and_a_fast_axis_of_n_lanes() {
+    fn a_split_by_n_makes_a_run_time_slow_axis_and_a_fast_axis_of_n_samples() {
         let mut k = Kernel::new();
         let slow = k.quotient(256);
         let sink = k.read_at(slow);
@@ -1024,7 +1024,7 @@ mod tests {
     }
 
     #[test]
-    fn a_lane_divided_by_a_lone_divisor_is_affine_along_the_slow_axis_and_invariant_along_the_fast_one(
+    fn a_sample_divided_by_a_lone_divisor_is_affine_along_the_slow_axis_and_invariant_along_the_fast_one(
     ) {
         let mut k = Kernel::new();
         let index = k.quotient(4);
@@ -1034,8 +1034,8 @@ mod tests {
     }
 
     #[test]
-    fn a_fraction_of_the_flat_lane_is_a_quotient_with_that_coefficient() {
-        // lane / 4 and lane / 6 do not form a chain, so each is read along the one flat axis with its own fraction
+    fn a_fraction_of_the_flat_sample_is_a_quotient_with_that_coefficient() {
+        // sample / 4 and sample / 6 do not form a chain, so each is read along the one flat axis with its own fraction
         let mut k = Kernel::new();
         let (by_four, by_six) = (k.quotient(4), k.quotient(6));
         let both = k.op("add", &[by_four, by_six]);
@@ -1051,18 +1051,18 @@ mod tests {
     }
 
     #[test]
-    fn a_product_of_lane_terms_is_non_affine() {
+    fn a_product_of_sample_terms_is_non_affine() {
         let mut k = Kernel::new();
-        let square = k.op("mul", &[k.lane, k.lane]);
+        let square = k.op("mul", &[k.sample, k.sample]);
         let sink = k.read_at(square);
         assert_eq!(k.forms(&[sink], square), [(NON_AFFINE, None)]);
     }
 
     #[test]
-    fn a_lane_shifted_by_a_constant_is_affine_with_the_lane_coefficient() {
+    fn a_sample_shifted_by_a_constant_is_affine_with_the_sample_coefficient() {
         let mut k = Kernel::new();
         let one = k.int(1);
-        let (up, down) = (k.op("add", &[k.lane, one]), k.op("sub", &[k.lane, one]));
+        let (up, down) = (k.op("add", &[k.sample, one]), k.op("sub", &[k.sample, one]));
         let sink = k.read_at(up);
         let coefficient = Some(Frac::int(1));
         assert_eq!(k.forms(&[sink], up), [(AFFINE, coefficient)]);
@@ -1112,13 +1112,13 @@ mod tests {
     }
 
     #[test]
-    fn a_sorted_plane_plus_a_lane_term_is_not_a_sorted_key() {
+    fn a_sorted_plane_plus_a_sample_term_is_not_a_sorted_key() {
         let mut k = Kernel::new();
         let plane = k.leaf("key", true);
         let fast = {
             let (q, n) = (k.quotient(8192), k.int(8192));
             let rows = k.op("mul", &[q, n]);
-            k.op("sub", &[k.lane, rows])
+            k.op("sub", &[k.sample, rows])
         };
         let key = k.op("add", &[plane, fast]);
         assert!(!sorted(&mut k, key));

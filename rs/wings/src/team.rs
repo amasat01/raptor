@@ -1,8 +1,8 @@
-//! Team-form linear algebra: what a kernel is cut at when a matrix is too large for one lane, and the scratch planes between its
-//! stages. A factorisation of a matrix above the lane's limit (or any size when the build asks for teams) is worked by a team of
-//! threads, one team per lane, on a matrix that lives in scratch the runtime owns. That makes it a launch boundary: the stage
-//! before it stores the operands into planes of `lanes x size` elements, the team stage factors the matrix in place and runs every
-//! solve of it, and the stages after it read each result at the lane's own slice. A solve, a determinant or a field of the factor
+//! Team-form linear algebra: what a kernel is cut at when a matrix is too large for one sample, and the scratch planes between its
+//! stages. A factorisation of a matrix above the sample's limit (or any size when the build asks for teams) is worked by a team of
+//! threads, one team per sample, on a matrix that lives in scratch the runtime owns. That makes it a launch boundary: the stage
+//! before it stores the operands into planes of `samples x size` elements, the team stage factors the matrix in place and runs every
+//! solve of it, and the stages after it read each result at the sample's own slice. A solve, a determinant or a field of the factor
 //! is a member of the group its factorisation makes, so one factorisation runs once however many results are read.
 use crate::blocks::LinalgForm;
 use crate::cells::build;
@@ -42,7 +42,7 @@ const PROJECTIONS: [&str; 8] = [
 /// The kinds of the QR least-squares family, which exists only as a team stage.
 const QR_OPS: [&str; 4] = ["qr", "qr_solve", "qr_gram_solve", "qr_info"];
 
-/// A factorisation the device works with one warp per lane instead of a team: its kind, order, the scalar type name it is stated for
+/// A factorisation the device works with one warp per sample instead of a team: its kind, order, the scalar type name it is stated for
 /// and the outputs read (`v` for the vectors; none for the values only).
 #[derive(Debug, Clone, PartialEq)]
 pub struct WarpEntry {
@@ -59,9 +59,9 @@ pub struct WarpEntry {
 /// The numbers a team plan reads: the build's settings and the target's limits.
 #[derive(Debug, Clone)]
 pub struct TeamLimits {
-    /// How the build holds the linear algebra of a lane.
+    /// How the build holds the linear algebra of a sample.
     pub form: LinalgForm,
-    /// The largest dimension one lane factors alone.
+    /// The largest dimension one sample factors alone.
     pub max_dim: i64,
     /// The largest dimension a team of threads works on.
     pub team_max_dim: i64,
@@ -75,13 +75,13 @@ pub struct TeamLimits {
     pub forced: i64,
     /// The lanes of a warp, the team size of a stage that holds only warp steps; none for a target without warps.
     pub warp_threads: Option<i64>,
-    /// The factorisations a warp takes per lane in this build (kind, order, outputs read), already narrowed by the caller to the
+    /// The factorisations a warp takes per sample in this build (kind, order, outputs read), already narrowed by the caller to the
     /// scalar type of the build, to a build whose every target is a device, and, for a double row, to a device whose FP64 rate is
     /// high; empty for any other build.
     pub warp_eigh: Vec<WarpEntry>,
 }
 
-/// What one lane's slice of a scratch plane stands for.
+/// What one sample's slice of a scratch plane stands for.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Unit {
     /// A sample.
@@ -110,7 +110,7 @@ pub struct Plane {
 }
 
 impl Plane {
-    /// A plane of one unit per lane.
+    /// A plane of one unit per sample.
     pub(crate) fn per_sample(name: String, dtype: &'static str, size: i64) -> Plane {
         Plane {
             name,
@@ -133,9 +133,9 @@ pub struct Step {
     pub k: i64,
     /// The rows of a tall factor.
     pub m: i64,
-    /// The most chunks an ordered scatter's first stage cuts the lanes into (0 for any other call).
+    /// The most chunks an ordered scatter's first stage cuts the samples into (0 for any other call).
     pub max_chunks: i64,
-    /// The lane axes of a keyed sum whose keys do not own contiguous lane ranges, none when they do.
+    /// The sample axes of a keyed sum whose keys do not own contiguous sample ranges, none when they do.
     pub key_axes: Option<Vec<crate::key_run::KeyAxis>>,
     /// The scratch planes the call works on, as (role, plane name).
     pub planes: Vec<(String, String)>,
@@ -144,7 +144,7 @@ pub struct Step {
 /// What one block of a team stage's launch is.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Grid {
-    /// A lane: the launch's grid is the lane count.
+    /// The grid of the team's lanes: the launch's grid is the lane count.
     Lanes,
     /// A key of a block sum: the grid is the key count, in `groups` blocks per key.
     Keys {
@@ -153,7 +153,7 @@ pub enum Grid {
         /// The blocks of a key.
         groups: i64,
     },
-    /// A chunk of lanes of an ordered scatter into the plane `target`.
+    /// A chunk of samples of an ordered scatter into the plane `target`.
     Chunks {
         /// The plane the scatter adds into.
         target: String,
@@ -201,7 +201,7 @@ pub struct Group {
     pub member_planes: HashMap<u32, Plane>,
     /// The plane each member's right-hand side is stored in and solved in place.
     pub rhs_planes: HashMap<u32, Plane>,
-    /// Whether one warp per lane works the factorisation (eigenvalues of an order-32 matrix) in place of a team.
+    /// Whether one warp per sample works the factorisation (eigenvalues of an order-32 matrix) in place of a team.
     pub warp: bool,
 }
 
@@ -238,12 +238,12 @@ fn dimension(ctx: &Ctx, node: u32) -> i64 {
     ctx.nodes[first as usize].shape.last().copied().unwrap_or(1)
 }
 
-/// The elements of one lane's slice of a node's value.
+/// The elements of one sample's slice of a node's value.
 pub(crate) fn size_of(ctx: &Ctx, node: u32) -> i64 {
     ctx.nodes[node as usize].shape.iter().product()
 }
 
-/// Whether a team of threads works on the node (else one lane holds its matrix), refused by name when the build forbids it.
+/// Whether a team of threads works on the node (else one sample holds its matrix), refused by name when the build forbids it.
 fn is_team(ctx: &Ctx, node: u32, limits: &TeamLimits) -> R<bool> {
     let kind = kind(ctx, node)?;
     let n = dimension(ctx, node);
@@ -257,7 +257,7 @@ fn is_team(ctx: &Ctx, node: u32, limits: &TeamLimits) -> R<bool> {
     }
     if limits.form == LinalgForm::Thread && n > limits.max_dim {
         return refuse(format!(
-            "op {kind:?} at n={n}: linalg_form='thread' keeps the matrix in one lane, which holds n <= {}; build with linalg_form='auto' or 'team'",
+            "op {kind:?} at n={n}: linalg_form='thread' keeps the matrix in one sample, which holds n <= {}; build with linalg_form='auto' or 'team'",
             limits.max_dim
         ));
     }
@@ -535,7 +535,7 @@ fn name_planes(ctx: &Ctx, group: &mut Group) -> R<()> {
     Ok(())
 }
 
-/// The read of a team result held in plane `plane`, at the lane's own slice or at slice `at`: a scalar is a plain read of the lane's element, a vector or matrix a team read.
+/// The read of a team result held in plane `plane`, at the sample's own slice or at slice `at`: a scalar is a plain read of the sample's element, a vector or matrix a team read.
 pub(crate) fn read(ctx: &mut Ctx, plane: &str, (like, at): (u32, Option<u32>)) -> R<u32> {
     let parts = type_parts(ctx, like);
     let scalar = ttype_val(&parts.dtype, &[], None);
@@ -584,7 +584,7 @@ pub(crate) fn read(ctx: &mut Ctx, plane: &str, (like, at): (u32, Option<u32>)) -
     )
 }
 
-/// The lane's own index into a scratch plane (64-bit, since `lanes x size` passes 2^31).
+/// The sample's own index into a scratch plane (64-bit, since `samples x size` passes 2^31).
 pub(crate) fn sample_index(ctx: &mut Ctx) -> R<u32> {
     build(
         ctx,
@@ -610,7 +610,7 @@ pub fn output(ctx: &mut Ctx, group: &Group, member: u32) -> R<u32> {
     read(ctx, &plane, (member, None))
 }
 
-/// The values the per-lane stages store for a group, as (node, plane name): the operand and each right-hand side that is not the
+/// The values the per-sample stages store for a group, as (node, plane name): the operand and each right-hand side that is not the
 /// identity.
 pub fn stores(ctx: &Ctx, group: &Group) -> Vec<(u32, String)> {
     let mut out = vec![(
@@ -625,7 +625,7 @@ pub fn stores(ctx: &Ctx, group: &Group) -> Vec<(u32, String)> {
     out
 }
 
-/// The store of a value into the lane's own slice of the scratch plane `name`.
+/// The store of a value into the sample's own slice of the scratch plane `name`.
 pub fn team_store(ctx: &mut Ctx, name: &str, value: u32) -> R<u32> {
     let index = sample_index(ctx)?;
     let operands = Val::Tuple(vec![Val::Node(value), Val::Node(index)]);
@@ -789,7 +789,7 @@ pub fn spec_of(
         }
         steps.extend(calls);
     }
-    // a warp per lane is a team of exactly one warp
+    // a warp per sample is a team of exactly one warp
     let warp_only = steps.iter().all(|s: &Step| s.op == "eigh_warp");
     let spec = TeamSpec {
         threads: match limits.warp_threads {

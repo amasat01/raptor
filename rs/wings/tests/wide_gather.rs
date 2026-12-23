@@ -9,7 +9,7 @@ fn int(c: &mut Ctx, n: i64) -> u32 {
     c.make("Const", "i32", &[], None, &[], &fields).unwrap()
 }
 
-/// The plane `t` of two axes (4 rows of 8), and the lane's row index `r` (a per-sample read).
+/// The plane `t` of two axes (4 rows of 8), and the sample's row index `r` (a per-sample read).
 fn plane_and_row(c: &mut Ctx) -> (u32, u32) {
     let plane = "(('kind', 'table_read'), ('role', 'lookup'), ('name', 't'), ('axes', (('a', 4), ('b', 8))))";
     let plane = c.make("Leaf", "f64", &[], None, &[], plane).unwrap();

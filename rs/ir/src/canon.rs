@@ -85,7 +85,7 @@ impl Tt {
 
     /// Whether this type, stated without axes, is the type of the plane `bound` holds: the same element type and tag, and
     /// the shape of `bound` (the payload) followed by the fixed extents of its leading axes, one or more, in order. A
-    /// plane's components are its leading axes; the axes after them (lanes, keys) are not part of its type.
+    /// plane's components are its leading axes; the axes after them (samples, keys) are not part of its type.
     fn is_type_of(&self, bound: &Tt) -> bool {
         let Some(components) = self.shape.strip_prefix(bound.shape.as_slice()) else {
             return false;
@@ -220,8 +220,8 @@ pub struct Declared {
 
 /// The declared slots: a tuple of Slot records. A record may state `zeroed=True` for a written plane no sink of the walk writes
 /// by accumulating (a companion plane the runtime folds), `counts='<plane>'` for a one-element plane that counts the
-/// appends into `<plane>`, `winner_of='<plane>'` for a plane that records, per element of `<plane>`, the lane whose value a
-/// minimum or maximum kept, and `companion_of='<plane>'` for a plane that holds the compensation (or the lanes) of `<plane>`, a sum
+/// appends into `<plane>`, `winner_of='<plane>'` for a plane that records, per element of `<plane>`, the sample whose value a
+/// minimum or maximum kept, and `companion_of='<plane>'` for a plane that holds the compensation (or the samples) of `<plane>`, a sum
 /// over samples or a compensated accumulate by key (every such accumulate needs one: the walk refuses it without). The tuple
 /// holds exactly one `IndexWidth(bits=<n>)` record, the kernel's stated index width; no text is a walk over no declaration.
 pub fn declared_slots(text: Option<&str>) -> Result<Declared, Fault> {
@@ -310,7 +310,7 @@ fn check_counts(counts: &[(String, String)], slots: &[(Key, Tt)]) -> Result<(), 
     Ok(())
 }
 /// Refuses a winner plane that ranks a plane the walk does not bind, that is not a written scalar plane of the dtype that holds a
-/// sample number at the stated index width, or that ranks a plane of vectors (a winner is one lane per element).
+/// sample number at the stated index width, or that ranks a plane of vectors (a winner is one sample per element).
 fn check_winners(
     winners: &[(String, String)],
     slots: &[(Key, Tt)],
@@ -334,10 +334,10 @@ fn check_winners(
                 "winner_of: {winner:?} records samples, and the declaration states no index width"
             ));
         };
-        let lanes = width.sample_plane_dtype();
-        if key.0 != "plane_out" || tt.dtype != lanes || !tt.shape.is_empty() {
+        let samples = width.sample_plane_dtype();
+        if key.0 != "plane_out" || tt.dtype != samples || !tt.shape.is_empty() {
             return refuse(format!(
-                "winner_of: {winner:?} records samples, which the runtime writes: at the stated index width of {} bits a written scalar {lanes} plane, not {:?} {}",
+                "winner_of: {winner:?} records samples, which the runtime writes: at the stated index width of {} bits a written scalar {samples} plane, not {:?} {}",
                 width.bits(),
                 key.0,
                 tt.text()

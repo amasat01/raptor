@@ -1,6 +1,6 @@
 //! A declared slot names the plane the body binds under its (role, name). Reference: a plane's type is its payload
 //! followed by its leading components, one per dimension beyond the payload, taken from its leading axes; the axes after
-//! those (lanes, keys) are not part of the type. So a plane bound with the element type `()` and the axes (row=71, col=71)
+//! those (samples, keys) are not part of the type. So a plane bound with the element type `()` and the axes (row=71, col=71)
 //! is named by a declaration of (71, 71) or (71,); any other type is a second meaning of one key and stays refused.
 use raptor_ir::canon::declared_slots;
 use raptor_ir::record::{Ctx, Fault};

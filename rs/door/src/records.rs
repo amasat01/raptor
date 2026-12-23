@@ -391,9 +391,9 @@ record! {
         pub dense: bool,
         /// Why not, one sentence per reason.
         pub refusals: Vec<String>,
-        /// The kinds of the operations the reads' indices apply directly to the lane index, sorted.
-        pub lane_ops: Vec<String>,
-        /// The lanes that read one slot of this operand, when its address states it.
+        /// The kinds of the operations the reads' indices apply directly to the sample index, sorted.
+        pub sample_ops: Vec<String>,
+        /// The samples that read one slot of this operand, when its address states it.
         pub fanin: Option<i64>,
     }
 }
@@ -421,7 +421,7 @@ record! {
         pub dense: bool,
         /// The operands' refusals, in operand order.
         pub refusals: Vec<String>,
-        /// For each staged operand, the lanes that read one of its slots, when the address states it.
+        /// For each staged operand, the samples that read one of its slots, when the address states it.
         pub staged_fanin: Vec<(String, Option<i64>)>,
     }
 }
@@ -478,7 +478,7 @@ record! {
 }
 
 record! {
-    /// The product of a unit (`rw_gemm_plan`): its call and the lanes that share one slot of the plane counted by the launch.
+    /// The product of a unit (`rw_gemm_plan`): its call and the samples that share one slot of the plane counted by the launch.
     pub struct GemmPlan {
         /// The forward product.
         pub forward: GemmCall,
@@ -490,13 +490,13 @@ record! {
 }
 
 record! {
-    /// The box a kernel is written in (`rw_choose_box`): `lanes` lanes along lane axis `axis`, `stride` flat lanes apart.
+    /// The box a kernel is written in (`rw_choose_box`): `lanes` lanes along sample axis `axis`, `stride` flat samples apart.
     pub struct ChosenBox {
-        /// The lane axis the box runs along.
+        /// The sample axis the box runs along.
         pub axis: usize,
         /// How many lanes the box holds.
         pub lanes: i64,
-        /// How many flat lanes apart two neighbouring box lanes are.
+        /// How many flat samples apart two neighbouring box lanes are.
         pub stride: i64,
     }
 }
@@ -553,7 +553,7 @@ fn member<T: Record>(out: &mut String, name: &str, value: &T) -> Result<(), Stri
 }
 
 words! {
-    /// How a build holds the linear algebra of a lane.
+    /// How a build holds the linear algebra of a sample.
     pub enum LinalgForm {
         /// A block is kept for a team when it is large.
         Auto = "auto",
@@ -565,7 +565,7 @@ words! {
 }
 
 record! {
-    /// A card row: a factorisation the device works with one warp per lane instead of a team.
+    /// A card row: a factorisation the device works with one warp per sample instead of a team.
     pub struct WarpEntry {
         /// The factorisation's kind (`eigh`).
         pub kind: String,
@@ -581,9 +581,9 @@ record! {
 record! {
     /// The numbers a team plan reads: the build's settings and the target's limits.
     pub struct TeamLimits {
-        /// How the build holds the linear algebra of a lane.
+        /// How the build holds the linear algebra of a sample.
         pub form: LinalgForm,
-        /// The largest dimension one lane factors alone.
+        /// The largest dimension one sample factors alone.
         pub max_dim: i64,
         /// The largest dimension a team of threads works on.
         pub team_max_dim: i64,
@@ -597,7 +597,7 @@ record! {
         pub forced: i64,
         /// The lanes of a warp; none for a target without warps.
         pub warp_threads: Option<i64>,
-        /// The factorisations a warp takes per lane in this build, already narrowed by the caller.
+        /// The factorisations a warp takes per sample in this build, already narrowed by the caller.
         pub warp_eigh: Vec<WarpEntry>,
     }
 }
@@ -607,11 +607,11 @@ record! {
     pub struct StageFacts {
         /// Whether keyed accumulates take the ordered stages.
         pub routed: bool,
-        /// Whether the target runs the lanes of a launch one after another in lane order.
+        /// Whether the target runs the samples of a launch one after another in sample order.
         pub serial: bool,
         /// The numbers a team plan reads.
         pub team: TeamLimits,
-        /// The most chunks an ordered scatter cuts the lanes into, and the team of each of its stages.
+        /// The most chunks an ordered scatter cuts the samples into, and the team of each of its stages.
         pub scatter: (i64, i64),
         /// Whether a reduction's input that is a bare read of an input plane may be read in place by its team stage.
         pub in_place: bool,
@@ -627,13 +627,13 @@ record! {
 }
 
 record! {
-    /// A keyed plane the runtime owns between stages: `width` payload entries over the kept lane axes.
+    /// A keyed plane the runtime owns between stages: `width` payload entries over the kept sample axes.
     pub struct Keyed {
         /// The plane's name.
         pub name: String,
         /// The entries of one key's payload.
         pub width: i64,
-        /// The kept lane axes, each a label and an extent when it has them.
+        /// The kept sample axes, each a label and an extent when it has them.
         pub kept: Vec<(Option<String>, Option<i64>)>,
         /// The shape of one key's payload.
         pub payload: Vec<i64>,
@@ -686,11 +686,11 @@ record! {
 }
 
 record! {
-    /// A lane axis of a keyed sum whose keys do not own contiguous lane ranges.
+    /// A sample axis of a keyed sum whose keys do not own contiguous sample ranges.
     pub struct KeyAxis {
         /// How many steps the axis has; none for the run-time first axis.
         pub extent: Option<i64>,
-        /// The flat-lane distance of one step.
+        /// The flat-sample distance of one step.
         pub stride: i64,
         /// Whether the key of the reduction moves along the axis.
         pub kept: bool,
@@ -708,9 +708,9 @@ record! {
         pub k: i64,
         /// The rows of a tall factor.
         pub m: i64,
-        /// The most chunks an ordered scatter's first stage cuts the lanes into (0 for any other call).
+        /// The most chunks an ordered scatter's first stage cuts the samples into (0 for any other call).
         pub max_chunks: i64,
-        /// The lane axes of a keyed sum whose keys do not own contiguous lane ranges, none when they do.
+        /// The sample axes of a keyed sum whose keys do not own contiguous sample ranges, none when they do.
         pub key_axes: Option<Vec<KeyAxis>>,
         /// The scratch planes the call works on, as (role, plane name).
         pub planes: Vec<(String, String)>,
@@ -730,7 +730,7 @@ pub enum Grid {
         /// The blocks of a key.
         groups: i64,
     },
-    /// A chunk of lanes of an ordered scatter into the plane `target`.
+    /// A chunk of samples of an ordered scatter into the plane `target`.
     Chunks {
         /// The plane the scatter adds into.
         target: String,
@@ -887,7 +887,7 @@ pub enum Stages {
     Cut(Cut),
     /// An ordered accumulate the log cannot hold, and why.
     Refused(String),
-    /// A sum over the lanes of a key has a payload whose block stages are not planned.
+    /// A sum over the samples of a key has a payload whose block stages are not planned.
     Unwritten,
 }
 
@@ -974,6 +974,18 @@ mod tests {
         assert!(from_text::<Space>(r#"{"kind":"run","kept":[]}"#)
             .unwrap_err()
             .contains("no member"));
+    }
+
+    /// The kind word `lanes` names the team Grid of lanes and no stage Space, whose kind for the ordinary stage is `samples`.
+    #[test]
+    fn the_kind_lanes_is_a_grid_and_not_a_space() {
+        let space = from_text::<Space>(r#"{"kind":"lanes"}"#).unwrap_err();
+        assert!(space.contains("lanes"), "{space}");
+        assert_eq!(from_text::<Grid>(r#"{"kind":"lanes"}"#), Ok(Grid::Lanes));
+        assert_eq!(
+            from_text::<Space>(r#"{"kind":"samples"}"#),
+            Ok(Space::Samples)
+        );
     }
 
     /// Each form of a record of several forms reads back as itself.

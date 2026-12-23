@@ -1,8 +1,8 @@
-//! The lane space of a kernel: its axes, the key run of a keyed accumulate and the thread box.
+//! The sample space of a kernel: its axes, the key run of a keyed accumulate and the thread box.
 //!
-//! Each kernel is a hand-made graph over `lane = SampleIndex`. A split of the lane by `n` is `j = lane / n` and
-//! `s = lane - j * n`, so the divisor `n` makes two axes of strides `[n, 1]`. The expected answers are derived in each test
-//! from the key's form along those axes; the number of forms in a key run is the number of lane axes.
+//! Each kernel is a hand-made graph over `sample = SampleIndex`. A split of the sample by `n` is `j = sample / n` and
+//! `s = sample - j * n`, so the divisor `n` makes two axes of strides `[n, 1]`. The expected answers are derived in each test
+//! from the key's form along those axes; the number of forms in a key run is the number of sample axes.
 use raptor_ir::record::Ctx;
 use raptor_wings::boxing::choose_box;
 use raptor_wings::key_run::{key_run, varying_nodes, KeyRun};
@@ -10,14 +10,14 @@ use raptor_wings::key_run::{key_run, varying_nodes, KeyRun};
 /// A context and the node builders the kernels below share.
 struct Kernel {
     c: Ctx,
-    lane: u32,
+    sample: u32,
 }
 
 impl Kernel {
     fn new() -> Kernel {
         let mut c = Ctx::new().unwrap();
-        let lane = c.make("SampleIndex", "i32", &[], None, &[], "()").unwrap();
-        Kernel { c, lane }
+        let sample = c.make("SampleIndex", "i32", &[], None, &[], "()").unwrap();
+        Kernel { c, sample }
     }
 
     fn int(&mut self, n: i64) -> u32 {
@@ -40,20 +40,20 @@ impl Kernel {
         self.c.make("Leaf", "i32", &[], None, &[], &fields).unwrap()
     }
 
-    /// `lane / n`.
+    /// `sample / n`.
     fn quotient(&mut self, n: i64) -> u32 {
         let n = self.int(n);
-        self.op("div", &[self.lane, n])
+        self.op("div", &[self.sample, n])
     }
 
-    /// `lane - (lane / n) * n`: the position inside a row of `n` lanes.
+    /// `sample - (sample / n) * n`: the position inside a row of `n` samples.
     fn remainder(&mut self, n: i64) -> u32 {
         let (q, k) = (self.quotient(n), self.int(n));
         let rows = self.op("mul", &[q, k]);
-        self.op("sub", &[self.lane, rows])
+        self.op("sub", &[self.sample, rows])
     }
 
-    /// An accumulate into plane `acc` at `key` of a value that also divides the lane by `divisors`, as the real kernels'
+    /// An accumulate into plane `acc` at `key` of a value that also divides the sample by `divisors`, as the real kernels'
     /// bodies do; it keeps those divisors in the kernel without touching the key.
     fn accumulate(&mut self, key: u32, divisors: &[i64]) -> u32 {
         let value = self.addend(divisors);
@@ -73,7 +73,7 @@ impl Kernel {
             .unwrap()
     }
 
-    /// The value a kernel adds: one that also divides the lane by each of `divisors`.
+    /// The value a kernel adds: one that also divides the sample by each of `divisors`.
     fn addend(&mut self, divisors: &[i64]) -> u32 {
         let mut value = self
             .c
@@ -101,13 +101,13 @@ impl Kernel {
         value.unwrap()
     }
 
-    /// The key run of `sink` with a run of up to 32 lanes, the width of a warp.
+    /// The key run of `sink` with a run of up to 32 samples, the width of a warp.
     fn run(&self, sink: u32) -> Option<KeyRun> {
         key_run(&self.c, &[sink], sink, 32, 8).unwrap()
     }
 }
 
-/// A key `lane / n` of a lane split by `n`: the key is constant along the fastest axis.
+/// A key `sample / n` of a sample split by `n`: the key is constant along the fastest axis.
 fn quotient_key_run(n: i64) -> Option<KeyRun> {
     let mut k = Kernel::new();
     let key = k.quotient(n);
@@ -124,14 +124,14 @@ fn a_key_constant_along_the_fastest_axis_has_a_proven_run_of_the_warp_width() {
 
 #[test]
 fn a_run_shortens_to_the_largest_power_of_two_that_divides_the_row_length() {
-    // rows of 48 lanes: a warp of 32 straddles two keys; 16 divides 48, so a run of 16 never does
+    // rows of 48 samples: a warp of 32 straddles two keys; 16 divides 48, so a run of 16 never does
     let run = quotient_key_run(48).unwrap();
     assert_eq!((run.form, run.width), ("proven", 16));
 }
 
 #[test]
-fn a_key_that_changes_with_the_lane_inside_a_row_has_no_run() {
-    // the key is the position inside a row: it moves along the fastest axis, so no two lanes share it
+fn a_key_that_changes_with_the_sample_inside_a_row_has_no_run() {
+    // the key is the position inside a row: it moves along the fastest axis, so no two samples share it
     let mut k = Kernel::new();
     let key = k.remainder(64);
     let sink = k.accumulate(key, &[]);
@@ -148,7 +148,7 @@ fn a_key_read_from_a_plane_has_no_run() {
 
 #[test]
 fn a_key_scaled_by_the_launch_sample_count_still_holds_one_value_along_the_fastest_axis() {
-    // the sample count is the same for every lane, so `j * n_samples + 3` varies only with the slow axis
+    // the sample count is the same for every sample, so `j * n_samples + 3` varies only with the slow axis
     let mut k = Kernel::new();
     let (j, count, three) = (k.quotient(8192), k.leaf("n", "nsamples", false), k.int(3));
     let scaled = k.op("mul", &[j, count]);
@@ -160,7 +160,7 @@ fn a_key_scaled_by_the_launch_sample_count_still_holds_one_value_along_the_faste
 
 #[test]
 fn a_quotient_key_over_divisors_that_are_not_a_chain_is_tested_at_run_time() {
-    // 64 and 6 do not divide each other: one flat axis, on which `lane / 64` is a quotient, not an affine step
+    // 64 and 6 do not divide each other: one flat axis, on which `sample / 64` is a quotient, not an affine step
     let mut k = Kernel::new();
     let key = k.quotient(64);
     let sink = k.accumulate(key, &[6]);
@@ -209,8 +209,8 @@ fn a_sorted_plane_scaled_or_reversed_is_not_known_to_be_sorted() {
 }
 
 #[test]
-fn a_sorted_plane_plus_a_lane_term_is_not_known_to_be_sorted() {
-    // the added term moves with a lane axis, so the key is no longer the plane's order
+fn a_sorted_plane_plus_a_sample_term_is_not_known_to_be_sorted() {
+    // the added term moves with a sample axis, so the key is no longer the plane's order
     let mut k = Kernel::new();
     let plane = k.leaf("key", "plane_in", true);
     let s = k.remainder(8192);
@@ -231,7 +231,7 @@ fn a_sink_with_no_key_has_no_run() {
 }
 
 #[test]
-fn a_lone_divisor_is_a_two_axis_lane_space() {
+fn a_lone_divisor_is_a_two_axis_sample_space() {
     let run = quotient_key_run(4).unwrap();
     assert_eq!(run.forms.len(), 2);
 }
@@ -246,7 +246,7 @@ fn divisors_that_are_not_a_chain_fall_back_to_one_flat_axis() {
 
 #[test]
 fn a_chain_of_divisors_gives_one_axis_each() {
-    // 32 and 8 divide each other: rows of 32 lanes made of groups of 8, so three axes
+    // 32 and 8 divide each other: rows of 32 samples made of groups of 8, so three axes
     let mut k = Kernel::new();
     let key = k.quotient(32);
     let sink = k.accumulate(key, &[8]);
@@ -255,7 +255,7 @@ fn a_chain_of_divisors_gives_one_axis_each() {
 
 #[test]
 fn a_node_varies_along_an_axis_only_when_its_value_depends_on_it() {
-    // the key `lane / 8192` moves with the slow axis (0) and is the same along the fast one (1); the lane moves with both
+    // the key `sample / 8192` moves with the slow axis (0) and is the same along the fast one (1); the sample moves with both
     let mut k = Kernel::new();
     let key = k.quotient(8192);
     let sink = k.accumulate(key, &[]);
@@ -264,10 +264,10 @@ fn a_node_varies_along_an_axis_only_when_its_value_depends_on_it() {
         varying_nodes(&k.c, &[sink], 1).unwrap(),
     );
     assert!(along_slow.contains(&key) && !along_fast.contains(&key));
-    assert!(along_slow.contains(&k.lane) && along_fast.contains(&k.lane));
+    assert!(along_slow.contains(&k.sample) && along_fast.contains(&k.sample));
 }
 
-/// `out = feat[position inside a row of 8]`: every lane of a row reads a different cell, and every row reads the same cells.
+/// `out = feat[position inside a row of 8]`: every sample of a row reads a different cell, and every row reads the same cells.
 fn row_reader() -> (Kernel, u32) {
     let mut k = Kernel::new();
     let feat = k.leaf("feat", "lookup", false);
@@ -291,12 +291,12 @@ fn a_plane_read_the_same_in_every_row_is_boxed_along_the_row_axis() {
 }
 
 #[test]
-fn a_kernel_with_one_lane_axis_has_no_box() {
-    // `feat[lane + 1]` has no axis but the fastest
+fn a_kernel_with_one_sample_axis_has_no_box() {
+    // `feat[sample + 1]` has no axis but the fastest
     let mut k = Kernel::new();
     let feat = k.leaf("feat", "lookup", false);
     let one = k.int(1);
-    let index = k.op("add", &[k.lane, one]);
+    let index = k.op("add", &[k.sample, one]);
     let read =
         k.c.make("At", "i32", &[], None, &[feat, index], "()")
             .unwrap();
@@ -309,7 +309,7 @@ fn a_kernel_with_one_lane_axis_has_no_box() {
 
 // a store with several indices has the run its indices share
 
-/// The two-index store `acc[net_at, p_at]` of a lane space of rows of `row` lanes (the divisor keeps the axes in the kernel).
+/// The two-index store `acc[net_at, p_at]` of a sample space of rows of `row` samples (the divisor keeps the axes in the kernel).
 fn scattered_run(
     row: i64,
     net_at: impl Fn(&mut Kernel) -> u32,
@@ -323,7 +323,7 @@ fn scattered_run(
 
 #[test]
 fn a_store_whose_indices_are_all_constant_along_the_samples_has_the_run_of_its_net_alone() {
-    // lane = net * 64 + sample, a warp of 32 stays inside one net; the reference is the flat key `net` of the same geometry
+    // sample number = net * 64 + position in the net, a warp of 32 stays inside one net; the reference is the flat key `net` of the same geometry
     let reference = quotient_key_run(64).unwrap();
     let run = scattered_run(64, |k| k.quotient(64), |k| k.int(3)).unwrap();
     assert_eq!((reference.form, reference.width), ("proven", 32));
@@ -347,7 +347,7 @@ fn a_store_with_an_index_that_moves_along_the_samples_has_no_run() {
 
 #[test]
 fn a_store_aligned_only_to_sixteen_has_the_run_the_flat_key_of_that_geometry_has() {
-    // rows of 48 lanes: a warp of 32 straddles two nets, 16 divides 48
+    // rows of 48 samples: a warp of 32 straddles two nets, 16 divides 48
     let reference = quotient_key_run(48).unwrap();
     let run = scattered_run(48, |k| k.quotient(48), |k| k.int(3)).unwrap();
     assert_eq!((reference.form, reference.width), ("proven", 16));

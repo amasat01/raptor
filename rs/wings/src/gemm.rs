@@ -1,7 +1,7 @@
 //! The matrix product a recognised contraction is, as the door's `eg_unit_gemm` states it: which operand is A and which B, the
-//! orientation of each, the stored shapes of the three planes, and the lanes that share one slot of the operand counted by the
+//! orientation of each, the stored shapes of the three planes, and the samples that share one slot of the operand counted by the
 //! launch. It is the old route's planning read off the recogniser's strides and
-//! the lane split, with no declaration of the planes: a shape the strides do not state is not derived, and the unit has no product.
+//! the sample split, with no declaration of the planes: a shape the strides do not state is not derived, and the unit has no product.
 use crate::contraction::{Contraction, Operand, OperandRole, Stride, TermForm};
 
 /// An extent of a stored plane.
@@ -34,7 +34,7 @@ pub struct GemmCall {
     pub shapes: [(Extent, Extent); 3],
 }
 
-/// The product of a unit: its call and the lanes that share one slot of the plane counted by the launch.
+/// The product of a unit: its call and the samples that share one slot of the plane counted by the launch.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GemmPlan {
     /// The forward product.
@@ -42,7 +42,7 @@ pub struct GemmPlan {
     /// The adjoint's two products, in order: the first operand's gradient, then the second's; each accumulates into a gradient
     /// plane named `<operand>_bar` from the cotangent `<output>_bar`.
     pub adjoint: [GemmCall; 2],
-    /// The other operand's free extent: a `PerSample` extent is the lane count over it; 0 when no extent is `PerSample`.
+    /// The other operand's free extent: a `PerSample` extent is the sample count over it; 0 when no extent is `PerSample`.
     pub sample_fanin: i64,
 }
 
@@ -75,14 +75,14 @@ fn matrix(op: &Operand) -> Option<Matrix> {
     }
 }
 
-/// Whether the operand is read by the major half of the lane split: only through a division of the lane index.
+/// Whether the operand is read by the major half of the sample split: only through a division of the sample index.
 fn is_major(op: &Operand) -> bool {
-    op.lane_ops == ["div"]
+    op.sample_ops == ["div"]
 }
 
-/// Whether the operand is read by the minor half: the lane minus its division times the divisor.
+/// Whether the operand is read by the minor half: the sample minus its division times the divisor.
 fn is_minor(op: &Operand) -> bool {
-    op.lane_ops.len() > 1 && op.lane_ops.iter().any(|k| k == "div")
+    op.sample_ops.len() > 1 && op.sample_ops.iter().any(|k| k == "div")
 }
 
 /// The forward product of a contraction and its adjoint, or none when the old route did not take it or the strides do not state a shape.
@@ -99,7 +99,7 @@ pub fn gemm_plan(found: &Contraction) -> Option<GemmPlan> {
         return None;
     }
     let (ma, mb) = (matrix(a)?, matrix(b)?);
-    // the lanes are the product in row-major order: one operand is read by the major half of the split, the other by the minor
+    // the samples are the product in row-major order: one operand is read by the major half of the split, the other by the minor
     // half, and both halves divide by the same number
     let a_major = is_major(a) && is_minor(b);
     if !(a_major || (is_major(b) && is_minor(a))) || a.fanin.is_none() || a.fanin != b.fanin {
@@ -131,8 +131,8 @@ pub fn gemm_plan(found: &Contraction) -> Option<GemmPlan> {
             (free, k)
         }
     };
-    let lane_flat = !a_major;
-    let ((first, first_matrix, first_free), (second, second_matrix, second_free)) = if lane_flat {
+    let sample_flat = !a_major;
+    let ((first, first_matrix, first_free), (second, second_matrix, second_free)) = if sample_flat {
         ((b, &mb, free_b), (a, &ma, free_a))
     } else {
         ((a, &ma, free_a), (b, &mb, free_b))
@@ -179,8 +179,8 @@ pub fn gemm_plan(found: &Contraction) -> Option<GemmPlan> {
     Some(GemmPlan {
         forward,
         adjoint: [
-            gradient(a, b, lane_flat, mb.axis, ma.axis, [shape_b, shape_a]),
-            gradient(b, a, !lane_flat, ma.axis, mb.axis, [shape_a, shape_b]),
+            gradient(a, b, sample_flat, mb.axis, ma.axis, [shape_b, shape_a]),
+            gradient(b, a, !sample_flat, ma.axis, mb.axis, [shape_a, shape_b]),
         ],
         sample_fanin: if per_sample { m } else { 0 },
     })

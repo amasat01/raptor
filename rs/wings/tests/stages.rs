@@ -438,8 +438,8 @@ fn the_values_of_an_order_32_eigh_are_one_warp_stage() {
     );
 }
 
-/// Oracle: the same removed test's neighbours: every other build keeps the form it had (no stage in the per-lane form, an `eigh` team
-/// stage when the build asks for teams or the order is above the lane's limit).
+/// Oracle: the same removed test's neighbours: every other build keeps the form it had (no stage in the per-sample form, an `eigh` team
+/// stage when the build asks for teams or the order is above the sample's limit).
 #[test]
 fn every_other_build_keeps_the_form_it_had() {
     let row = || vec![warp_row()];
@@ -459,12 +459,12 @@ fn every_other_build_keeps_the_form_it_had() {
         false,
         &warp_facts(LinalgForm::Team, row())
     )));
-    // the vectors are read: the row is for the values only, so the per-lane form stays
+    // the vectors are read: the row is for the values only, so the per-sample form stays
     assert_eq!(
         eigh_steps(32, true, false, &warp_facts(LinalgForm::Auto, row())),
         []
     );
-    // order 31 has no row and stays per lane; order 33 is above the lane's limit and is a team stage
+    // order 31 has no row and stays per sample; order 33 is above the sample's limit and is a team stage
     assert_eq!(
         eigh_steps(31, false, false, &warp_facts(LinalgForm::Auto, row())),
         []
@@ -483,9 +483,9 @@ fn every_other_build_keeps_the_form_it_had() {
 }
 
 /// An order-32 `eigh` whose values a loop stores each iteration is in the loop body, which a launch of its own cannot be: the
-/// warp row does not apply and the per-lane form stays.
+/// warp row does not apply and the per-sample form stays.
 #[test]
-fn an_eigh_in_a_loop_body_keeps_the_per_lane_form() {
+fn an_eigh_in_a_loop_body_keeps_the_per_sample_form() {
     let c = fresh();
     let leaf = |name: &str| {
         let fields = format!(
@@ -547,7 +547,7 @@ fn an_eigh_in_a_loop_body_keeps_the_per_lane_form() {
     unsafe { rx_ctx_free(c.cast()) };
 }
 
-/// Oracle: the design written by hand: a minimum in lane order into a plane that states a winner plane is one launch that folds
+/// Oracle: the design written by hand: a minimum in sample order into a plane that states a winner plane is one launch that folds
 /// and a second that records the winners; the same minimum under any order, or without a stated winner plane, is one launch.
 #[test]
 fn a_minimum_in_sample_order_with_a_winner_plane_is_followed_by_a_launch_that_records_its_winners()
@@ -629,11 +629,11 @@ fn every_update_order_of_the_manifest_reaches_its_arm_of_the_winner_record() {
     }
 }
 
-/// Oracle: the integer table's rows: the launch that records the winners writes lane numbers of the unsigned plane of the stated
-/// index width's bits, cast from the lane.
+/// Oracle: the integer table's rows: the launch that records the winners writes sample numbers of the unsigned plane of the stated
+/// index width's bits, cast from the sample.
 #[test]
 fn the_winners_are_recorded_in_the_unsigned_plane_of_the_stated_index_width() {
-    for (bits, lanes) in [(32, "uint32"), (64, "uint64")] {
+    for (bits, samples) in [(32, "uint32"), (64, "uint64")] {
         let c = fresh();
         let x = read(c, "x");
         let key = make(
@@ -660,15 +660,15 @@ fn the_winners_are_recorded_in_the_unsigned_plane_of_the_stated_index_width() {
         };
         let ctx = unsafe { &*c };
         let record = &ctx.nodes[cut.stages[1].sinks[0] as usize];
-        let lane = &ctx.nodes[record.ops[0] as usize];
-        assert_eq!(record.dtype, lanes, "{bits}: the winner plane's dtype");
-        assert_eq!(lane.dtype, lanes, "{bits}: the lane number's dtype");
+        let sample = &ctx.nodes[record.ops[0] as usize];
+        assert_eq!(record.dtype, samples, "{bits}: the winner plane's dtype");
+        assert_eq!(sample.dtype, samples, "{bits}: the sample number's dtype");
         unsafe { rx_ctx_free(c.cast()) };
     }
 }
 
 /// Oracle: the design written by hand: a kernel that stores into a plane, records the winners of that plane's elements itself and
-/// reads them is four launches: the store of the values with the reset of the winners, the fold of the lane numbers, and the read.
+/// reads them is four launches: the store of the values with the reset of the winners, the fold of the sample numbers, and the read.
 #[test]
 fn a_winner_plane_a_kernel_writes_and_reads_is_written_in_the_launches_before_its_readers() {
     let c = fresh();
@@ -725,7 +725,7 @@ fn a_winner_plane_a_kernel_writes_and_reads_is_written_in_the_launches_before_it
     unsafe { rx_ctx_free(c.cast()) };
 }
 
-/// Oracle: the ordered keyed add `acc[key] += x` written by hand. A target that runs its lanes in lane order keeps it as one kernel;
+/// Oracle: the ordered keyed add `acc[key] += x` written by hand. A target that runs its samples in sample order keeps it as one kernel;
 /// any other target cuts it into the stages of the ordered scatter.
 #[test]
 fn an_ordered_keyed_add_is_one_kernel_where_the_samples_run_in_sample_order() {
@@ -756,19 +756,19 @@ fn an_ordered_keyed_add_is_one_kernel_where_the_samples_run_in_sample_order() {
     unsafe { rx_ctx_free(c.cast()) };
 }
 
-/// A sum of `x` over the lanes of a key that keeps the axes `kept` (a text of pairs), the key being the lane index.
+/// A sum of `x` over the samples of a key that keeps the axes `kept` (a text of pairs), the key being the sample index.
 fn keyed_sum(c: *mut Ctx, x: u32, kept: &str) -> u32 {
-    let lane = make(c, "SampleIndex", "i32", &[], &[], "()");
+    let sample = make(c, "SampleIndex", "i32", &[], &[], "()");
     let count = make(c, "Const", "i32", &[], &[], "((\"literal\", 6),)");
     let fields = format!(
         "((\"op\", \"sum\"), (\"value\", #0), (\"key\", #1), (\"count\", #2), (\"contract\", \"auto\"), (\"kept\", {kept}), (\"grid\", {kept}))"
     );
     unsafe { &mut *c }
-        .new_node("ReduceSamples", &fields, &[x, lane, count])
+        .new_node("ReduceSamples", &fields, &[x, sample, count])
         .unwrap()
 }
 
-/// The store of `value` into the plane `v` with the kept axes `axes` (a text of pairs) at the lane index.
+/// The store of `value` into the plane `v` with the kept axes `axes` (a text of pairs) at the sample index.
 fn store_by_key(c: *mut Ctx, value: u32, axes: &str, coordinates: &[u32]) -> u32 {
     let fields = format!(
         "((\"kind\", \"update\"), (\"name\", \"v\"), (\"role\", \"plane_out\"), (\"op\", \"store\"), (\"edge\", \"unchecked\"), (\"axes\", {axes}))"
@@ -779,7 +779,7 @@ fn store_by_key(c: *mut Ctx, value: u32, axes: &str, coordinates: &[u32]) -> u32
 }
 
 /// A store of a value around a keyed sum, at the kept coordinate of the plane, is a stage over the keys after the stage that folds
-/// the sum; its sinks read the keyed plane at the stage's own index and no lane.
+/// the sum; its sinks read the keyed plane at the stage's own index and no sample.
 #[test]
 fn a_per_key_store_is_a_stage_over_the_keys_after_the_keyed_fold() {
     let c = fresh();
@@ -795,8 +795,8 @@ fn a_per_key_store_is_a_stage_over_the_keys_after_the_keyed_fold() {
         &[sum, one],
         "((\"kind\", \"add\"), (\"literal\", None))",
     );
-    let lane = make(c, "SampleIndex", "i32", &[], &[], "()");
-    let store = store_by_key(c, shifted, kept, &[lane]);
+    let sample = make(c, "SampleIndex", "i32", &[], &[], "()");
+    let store = store_by_key(c, shifted, kept, &[sample]);
     let Stages::Cut(cut) = stages(unsafe { &mut *c }, &[store], &facts()).unwrap() else {
         panic!("not cut")
     };
@@ -814,14 +814,14 @@ fn a_per_key_store_is_a_stage_over_the_keys_after_the_keyed_fold() {
     unsafe { rx_ctx_free(c.cast()) };
 }
 
-/// A store of a value that reads a keyed sum and a per-lane leaf is per lane, and so is one whose plane keeps other axes than the
+/// A store of a value that reads a keyed sum and a per-sample leaf is per sample, and so is one whose plane keeps other axes than the
 /// sum: no stage over the keys.
 #[test]
 fn a_store_that_is_not_per_key_over_the_planes_axes_is_no_keys_stage() {
     let c = fresh();
     let x = read(c, "x");
     let sum = keyed_sum(c, x, "((\"a\", 3),)");
-    let lane = make(c, "SampleIndex", "i32", &[], &[], "()");
+    let sample = make(c, "SampleIndex", "i32", &[], &[], "()");
     let mixed = make(
         c,
         "Op",
@@ -830,8 +830,8 @@ fn a_store_that_is_not_per_key_over_the_planes_axes_is_no_keys_stage() {
         &[sum, x],
         "((\"kind\", \"mul\"), (\"literal\", None))",
     );
-    let size = store_by_key(c, mixed, "((\"a\", 3),)", &[lane]);
-    let other_axes = store_by_key(c, sum, "((\"b\", 3),)", &[lane]);
+    let size = store_by_key(c, mixed, "((\"a\", 3),)", &[sample]);
+    let other_axes = store_by_key(c, sum, "((\"b\", 3),)", &[sample]);
     for sink in [size, other_axes] {
         let Stages::Cut(cut) = stages(unsafe { &mut *c }, &[sink], &facts()).unwrap() else {
             panic!("not cut")

@@ -75,7 +75,7 @@ pub fn address_bits_for(max_elements: u64) -> u32 {
     }
 }
 
-/// A kernel's stated index width: the bits of its sample index and of the planes that hold a sample number (the winner lane of
+/// A kernel's stated index width: the bits of its sample index and of the planes that hold a sample number (the winner sample of
 /// an element, the count of finished samples). Every derivative kernel states its parent's width.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct IndexWidth {

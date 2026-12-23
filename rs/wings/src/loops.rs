@@ -8,7 +8,7 @@ use std::ffi::c_int;
 /// The result of an analysis: its answer, or the refusal that stopped it.
 type Outcome<T> = Result<T, Fault>;
 
-/// Integer division and remainders: not safe to run for a lane that has stopped.
+/// Integer division and remainders: not safe to run for a sample that has stopped.
 const INTEGER_DIVISIONS: [&str; 5] = ["div", "fmod", "remainder", "floordiv", "mod"];
 
 /// The nodes held by a loop field that is a list of nodes (empty when the field is empty).
@@ -25,7 +25,7 @@ fn node_list(ctx: &Ctx, loop_node: u32, field: &str) -> Outcome<Vec<u32>> {
     }
 }
 
-/// Whether the node makes a trip unsafe to run and discard for a stopped lane: an indexed read,
+/// Whether the node makes a trip unsafe to run and discard for a stopped sample: an indexed read,
 /// a rendered switch or an integer division.
 fn blocks_speculation(ctx: &Ctx, node: u32) -> Outcome<bool> {
     if is_a(ctx, node, "At") || is_a(ctx, node, "TapeRead") {
@@ -44,7 +44,7 @@ fn kind_is(ctx: &Ctx, node: u32, test: impl Fn(&str) -> bool) -> Outcome<bool> {
     in_kinds(ctx, node, test)
 }
 
-/// Whether one trip of the loop is safe to run and discard for a stopped lane: nothing in its body,
+/// Whether one trip of the loop is safe to run and discard for a stopped sample: nothing in its body,
 /// its carried values or its break condition reads at a computed index, switches, holds a raw
 /// block or divides integers.
 fn speculative_step(ctx: &Ctx, loop_node: u32) -> Outcome<bool> {

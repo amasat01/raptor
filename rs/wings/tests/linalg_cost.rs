@@ -1,5 +1,5 @@
 //! The cost of the linear-algebra ops: operation counts by the documented formulas, the class of the working width, and the
-//! bytes of per-lane storage each kind holds.
+//! bytes of per-sample storage each kind holds.
 //!
 //! Formulas (the library's own): `lu` n^3/3, `chol` n^3/6, `eigh` S(n) n(n-1)/2 (6n+10) with S the sweep count, a solve n^2 k,
 //! a triangular half n^2 k / 2; the determinant of an LU factor n multiplies; the other reads of a factor (status, fields) cost nothing. Bytes, for an element of `w` bytes: `lu` n^2 w + 4n + 4, `chol` n^2 w + 4,
@@ -206,7 +206,7 @@ fn the_stack_of_a_kernel_is_the_sum_over_its_nodes() {
 
 #[test]
 fn a_scalar_result_of_a_factorisation_adds_nothing_to_the_working_set() {
-    // the working set counts the nodes that hold storage per lane: a determinant and a status word are registers
+    // the working set counts the nodes that hold storage per sample: a determinant and a status word are registers
     let mut g = Graph::new();
     let lu = g.factor("lu", "f64", 6);
     let det = g.op("lu_det", "f64", &[], &[lu]);

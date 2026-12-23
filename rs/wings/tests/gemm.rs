@@ -1,7 +1,7 @@
 //! The matrix product of a contraction against what the old route planned.
 //!
 //! Oracle: `tests/data/gemm_oracle.json`, frozen: recorded once from `eagle.gemm._route._Route` (the
-//! old route's own planning, now deleted) on each kernel for two lane counts; there is no recorder to rerun. Each case holds the kernel's IR dump, its sinks, its staged planes and
+//! old route's own planning, now deleted) on each kernel for two sample counts; there is no recorder to rerun. Each case holds the kernel's IR dump, its sinks, its staged planes and
 //! the plans (null: the old route did not take the kernel).
 use codec::json::{parse, J};
 use raptor_door::decl::{rx_ctx_free, rx_ctx_new, rx_last_error, rx_load, RX_OK};
@@ -14,7 +14,7 @@ use std::ffi::CStr;
 const ORACLE: &str = include_str!("data/gemm_oracle.json");
 
 /// The kernels the old route took that the strides alone do not let the library state: the free extent of the operand read
-/// by the major half of the lane split is declared on a plane whose contracted axis is the minor one.
+/// by the major half of the sample split is declared on a plane whose contracted axis is the minor one.
 const FREE_EXTENT_NOT_STATED: [&str; 2] = ["both_minor", "f_minor"];
 
 /// Loads a case's dump into a fresh context: the context and the handle of each dump position.
@@ -56,11 +56,11 @@ fn recorded_shape(plan: &J, name: &str) -> (i64, i64) {
     (n(0), n(1))
 }
 
-/// A stored extent made a number for `lanes` lanes sharing slots in groups of `fanin`.
-fn resolved(extent: Extent, lanes: i64, fanin: i64) -> i64 {
+/// A stored extent made a number for `samples` samples sharing slots in groups of `fanin`.
+fn resolved(extent: Extent, samples: i64, fanin: i64) -> i64 {
     match extent {
         Extent::Fixed(n) => n,
-        Extent::PerSample => lanes / fanin,
+        Extent::PerSample => samples / fanin,
     }
 }
 
@@ -108,7 +108,7 @@ fn the_forward_product_of_every_recorded_kernel_is_the_one_the_old_route_planned
             let plan = plan.unwrap_or_else(|| panic!("{name}: the old route took it"));
             stated += 1;
             for recorded in case.get("plans").unwrap().arr() {
-                let lanes = if let Some(J::Num(n)) = recorded.get("n") {
+                let samples = if let Some(J::Num(n)) = recorded.get("n") {
                     *n as i64
                 } else {
                     panic!("n")
@@ -149,16 +149,16 @@ fn the_forward_product_of_every_recorded_kernel_is_the_one_the_old_route_planned
                     );
                     for (shape, who) in call.shapes.iter().zip([&call.a, &call.b, &call.c]) {
                         let got = (
-                            resolved(shape.0, lanes, fanin),
-                            resolved(shape.1, lanes, fanin),
+                            resolved(shape.0, samples, fanin),
+                            resolved(shape.1, samples, fanin),
                         );
                         assert_eq!(got, recorded_shape(recorded, who), "{name}/{who}");
                     }
                 }
                 for (shape, who) in call.shapes.iter().zip([&call.a, &call.b, &call.c]) {
                     let got = (
-                        resolved(shape.0, lanes, fanin),
-                        resolved(shape.1, lanes, fanin),
+                        resolved(shape.0, samples, fanin),
+                        resolved(shape.1, samples, fanin),
                     );
                     assert_eq!(got, recorded_shape(recorded, who), "{name}/{who}");
                 }

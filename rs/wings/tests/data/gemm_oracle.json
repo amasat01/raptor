@@ -40,7 +40,7 @@
       "f": 5,
       "w": 6
      },
-     "lane_flat": true,
+     "sample_flat": true,
      "n": 30,
      "shapes": {
       "f": [
@@ -115,7 +115,7 @@
       "f": 5,
       "w": 6
      },
-     "lane_flat": true,
+     "sample_flat": true,
      "n": 30,
      "shapes": {
       "f": [
@@ -190,7 +190,7 @@
       "feat": null,
       "w": 6
      },
-     "lane_flat": true,
+     "sample_flat": true,
      "n": 30,
      "shapes": {
       "feat": [
@@ -252,7 +252,7 @@
       "feat": null,
       "w": 6
      },
-     "lane_flat": true,
+     "sample_flat": true,
      "n": 60,
      "shapes": {
       "feat": [
@@ -329,7 +329,7 @@
       "f": 5,
       "w": 6
      },
-     "lane_flat": true,
+     "sample_flat": true,
      "n": 30,
      "shapes": {
       "f": [
@@ -404,7 +404,7 @@
       "f": 5,
       "w": 6
      },
-     "lane_flat": false,
+     "sample_flat": false,
      "n": 30,
      "shapes": {
       "f": [
@@ -479,7 +479,7 @@
       "feat": null,
       "w": 6
      },
-     "lane_flat": false,
+     "sample_flat": false,
      "n": 30,
      "shapes": {
       "feat": [
@@ -541,7 +541,7 @@
       "feat": null,
       "w": 6
      },
-     "lane_flat": false,
+     "sample_flat": false,
      "n": 60,
      "shapes": {
       "feat": [
@@ -631,7 +631,7 @@
       "f": 5,
       "w": 6
      },
-     "lane_flat": false,
+     "sample_flat": false,
      "n": 30,
      "shapes": {
       "f": [
@@ -706,7 +706,7 @@
       "f": 5,
       "w": 6
      },
-     "lane_flat": true,
+     "sample_flat": true,
      "n": 30,
      "shapes": {
       "f": [

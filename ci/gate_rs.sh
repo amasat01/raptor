@@ -103,7 +103,7 @@ leg_nopython() {
   [ -z "$hits" ] || { echo "$hits"; echo "RED: a python crate is in the compiled path"; return 1; }
 }
 
-# The IR core and its door name no vendor, instruction set or device model. Lane, team and launch are IR vocabulary and are
+# The IR core and its door name no vendor, instruction set or device model. Sample, team and launch are IR vocabulary and are
 # not on the list.
 leg_hardware() {
   files=$(git ls-files rs/core rs/ir rs/support | grep -E '\.(rs|json|h)$'); n=$(echo "$files" | grep -c .)

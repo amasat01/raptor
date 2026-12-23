@@ -837,7 +837,7 @@ pub fn step_fp64_ops(ctx: RxCtxPtr, walk: rx_walk) -> Result<Option<i64>, DoorEr
     Ok(found.then_some(out))
 }
 
-/// The bytes of per-lane storage the walk's kernel declares for its library results.
+/// The bytes of per-sample storage the walk's kernel declares for its library results.
 ///
 /// # Errors
 /// As `walk_order`, or a refusal of the form or the threshold.
@@ -946,7 +946,7 @@ pub fn choose_box(
     ctx: RxCtxPtr,
     sinks: &[rx_node],
     group: i64,
-    card_lanes: i64,
+    card_samples: i64,
 ) -> Result<Option<ChosenBox>, DoorError> {
     // SAFETY: the context is live; the sinks outlive the call; the buffer and length come from `text`.
     record(ctx, |b, c, l| unsafe {
@@ -955,7 +955,7 @@ pub fn choose_box(
             sinks.as_ptr(),
             sinks.len(),
             group,
-            card_lanes,
+            card_samples,
             b,
             c,
             l,

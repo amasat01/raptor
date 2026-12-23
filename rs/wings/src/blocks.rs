@@ -1,6 +1,6 @@
-//! Block sums made plain: the sum over the lanes of a key of a block-shaped payload is kept as one block for a team of threads when
+//! Block sums made plain: the sum over the samples of a key of a block-shaped payload is kept as one block for a team of threads when
 //! the build asks for it and the block is big enough, and is otherwise written as the plain sum of its payload (the per-entry
-//! accumulates of the keyed sum, or the cells of the all-lane sum).
+//! accumulates of the keyed sum, or the cells of the all-sample sum).
 use crate::cells::{build, stored_over};
 use crate::place::Graph;
 use crate::{flag_out, is_a, list_out, name_of, R};
@@ -10,7 +10,7 @@ use raptor_ir::value::Val;
 use std::collections::HashMap;
 use std::ffi::{c_char, c_int};
 
-/// How a build holds the linear algebra of a lane.
+/// How a build holds the linear algebra of a sample.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub enum LinalgForm {
     /// A block is kept for a team when it is large.
@@ -54,7 +54,7 @@ fn op_kind(ctx: &Ctx, node: u32) -> Option<String> {
 }
 
 /// The factors of a payload that is a sum over per-row rank-1 products, as (u, v, rows): an outer product, a vector times a scalar,
-/// or the product of a transposed matrix with itself or with a vector of its rows (`rows` is how many rows a lane holds).
+/// or the product of a transposed matrix with itself or with a vector of its rows (`rows` is how many rows a sample holds).
 pub fn factors(ctx: &Ctx, payload: u32) -> Option<(u32, u32, i64)> {
     let kind = op_kind(ctx, payload)?;
     let ops = ctx.nodes[payload as usize].ops.clone();
@@ -131,7 +131,7 @@ fn block_chosen(
             && (form == LinalgForm::Team || size(ctx, payload) > limits.rolled_fold_min))
 }
 
-/// The plain sum of a block: the unkeyed sum for an all-lane block, the keyed one otherwise.
+/// The plain sum of a block: the unkeyed sum for an all-sample block, the keyed one otherwise.
 fn plain_sum(ctx: &mut Ctx, block: u32) -> R<u32> {
     let ops = ctx.nodes[block as usize].ops.clone();
     let contract = ctx.str_field(block, "contract")?;
@@ -236,7 +236,7 @@ pub unsafe extern "C" fn rw_block_factors(
     })
 }
 
-/// The number of rows a lane holds of a payload that has factors; refuses a payload that has none.
+/// The number of rows a sample holds of a payload that has factors; refuses a payload that has none.
 ///
 /// # Safety
 /// `ctx` is a live context from the IR door, or null (then the call refuses); `out` is valid for one write.
@@ -306,7 +306,7 @@ pub unsafe extern "C" fn rw_block_shaped(
     })
 }
 
-/// The reduction over samples that is the keyed form of a block sum: its key and count (an all-lane block is at key 0 of 1).
+/// The reduction over samples that is the keyed form of a block sum: its key and count (an all-sample block is at key 0 of 1).
 fn keyed_reduction(ctx: &mut Ctx, block: u32) -> R<u32> {
     let ops = ctx.nodes[block as usize].ops.clone();
     let given = vec![

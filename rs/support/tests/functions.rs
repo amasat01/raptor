@@ -43,7 +43,7 @@ fn refused<T>(built: Result<T, String>) -> String {
     }
 }
 
-/// `weighted(x, y) = x * y` over `dtype`, a traced lane function.
+/// `weighted(x, y) = x * y` over `dtype`, a traced sample function.
 fn product(c: &mut Ctx, name: &str, dtype: &str) -> Result<(u32, u32, u32), String> {
     let (x, y) = (f::param(c, "x", dtype)?, f::param(c, "y", dtype)?);
     let body = g::apply(c, "mul", &[x, y])?;
@@ -349,7 +349,7 @@ fn a_sample_function_calling_a_group_function_is_refused_by_name() {
     let m = refused(f::declare(
         &mut c,
         &Declaration {
-            name: "lane_user",
+            name: "sample_user",
             params: &[x],
             returns: "f64",
             body: Some(inner),
@@ -357,13 +357,13 @@ fn a_sample_function_calling_a_group_function_is_refused_by_name() {
         },
     ));
     assert!(
-        m.contains("function 'lane_user': a traced body is pure"),
+        m.contains("function 'sample_user': a traced body is pure"),
         "{m}"
     );
     assert!(m.contains("a call of the group function 'bump'"), "{m}");
 }
 
-/// The refusal of a traced lane function `impure(x)` whose body is the node `body`.
+/// The refusal of a traced sample function `impure(x)` whose body is the node `body`.
 fn impure(c: &mut Ctx, x: u32, body: u32, returns: &str) -> String {
     refused(f::declare(
         c,

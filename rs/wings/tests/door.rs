@@ -192,11 +192,11 @@ fn wide_place_wraps_a_stored_value_in_its_plane() {
     unsafe { rx_ctx_free(c.cast()) };
 }
 
-/// A lane index is not uniform; a constant, and a lane divided by a multiple of the warp, are.
+/// A sample index is not uniform; a constant, and a sample divided by a multiple of the warp, are.
 #[test]
 fn warp_uniform_answers_per_node() {
     let c = unsafe { rx_ctx_new() }.cast::<Ctx>();
-    let lane = make(c, "SampleIndex", "i32", &[], &[], "()");
+    let sample = make(c, "SampleIndex", "i32", &[], &[], "()");
     let literal = |n: i64| {
         make(
             c,
@@ -218,7 +218,7 @@ fn warp_uniform_answers_per_node() {
             "((\"kind\", \"div\"), (\"literal\", None))",
         )
     };
-    let (block, same) = (divide(lane, sixty_four), divide(lane, one));
+    let (block, same) = (divide(sample, sixty_four), divide(sample, one));
     let sink = make(
         c,
         "Assign",
@@ -227,7 +227,7 @@ fn warp_uniform_answers_per_node() {
         &[block],
         "((\"kind\", \"assign\"), (\"name\", \"o\"), (\"role\", \"mutable\"))",
     );
-    let (nodes, warp, mut flags) = ([lane, one, block, same], 32i64, [9; 4]);
+    let (nodes, warp, mut flags) = ([sample, one, block, same], 32i64, [9; 4]);
     let st = unsafe {
         raptor_wings::lanes::warp::rw_lanes_warp_uniform(
             c,
@@ -329,7 +329,7 @@ fn class_of(c: *mut Ctx, node: u32) -> String {
 }
 
 /// A wide input held sliced: its product with itself is a vector of the slice's width stored by a warp store, and a sum of it is a
-/// sum over the lanes of the warp.
+/// sum over the samples of the warp.
 #[test]
 fn slice_sinks_holds_a_wide_value_across_the_warp() {
     let c = unsafe { rx_ctx_new() }.cast::<Ctx>();

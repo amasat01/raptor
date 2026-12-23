@@ -57,17 +57,17 @@ int rw_group_plane_names(rx_ctx* ctx, const char* group, char* buf, size_t cap, 
 int rw_cells_walk(rx_ctx* ctx, const rx_node* sinks, size_t nsinks, const char* declared_kt, const char* force_access /* NULL */, rx_walk* out);
 
 /* The cell sinks that store a reduction over samples to the plane name, in buf: one for a scalar, one per component (planes name_0, name_1, ...)
-   for a vector or matrix, or the keyed accumulates of a reduction over some lane axes. */
+   for a vector or matrix, or the keyed accumulates of a reduction over some sample axes. */
 int rw_cells_stored(rx_ctx* ctx, rx_node reduction, const char* name, rx_node* buf, size_t cap, size_t* n);
 
-/* The sinks with every block-sum write replaced by the per-entry accumulates of its keyed form (an all-lane block is at key 0 of 1), in buf; any
+/* The sinks with every block-sum write replaced by the per-entry accumulates of its keyed form (an all-sample block is at key 0 of 1), in buf; any
    other sink stays. The wing kinds must be declared (rw_declare_kinds). */
 int rw_blocks_expand_stores(rx_ctx* ctx, const rx_node* sinks, size_t nsinks, rx_node* buf, size_t cap, size_t* n);
 
 /* The factors of a keyed-sum payload that is a sum over per-row rank-1 products: u and v, in buf (an outer product, a vector times a
    scalar, or the product of a transposed matrix with itself or with a vector of its rows); no node for any other payload. */
 int rw_block_factors(rx_ctx* ctx, rx_node payload, rx_node* buf, size_t cap, size_t* n);
-/* How many rows a lane holds of a payload that has factors (1 for an outer product or a vector times a scalar); refuses a payload that has none. */
+/* How many rows a sample holds of a payload that has factors (1 for an outer product or a vector times a scalar); refuses a payload that has none. */
 int rw_block_factor_rows(rx_ctx* ctx, rx_node payload, int64_t* out);
 /* Whether the ordered contract keeps the payload (a floating scalar or vector whose extents are all at most the limit) as one block (*out is 0 or 1).
    limit holds no entry (any extent) or one (the largest extent). */
@@ -92,7 +92,7 @@ typedef struct { rx_node plane; int layout; int64_t width; } rw_plane_row;
 int rw_wide_record(rx_ctx* ctx, const rx_node* order, size_t n, rw_plane_row* rows, size_t cap, size_t* count);
 /* Whether the node is spelled as its runtime twin; fold_min is NULL when the facts name no threshold, form is "auto", "rolled" or "static" (*out is 0 or 1). */
 int rw_fold_rolled(rx_ctx* ctx, rx_node node, const int64_t* fold_min /* NULL */, const char* form, int* out);
-/* The key run of one keyed sink of the kernel with the given sinks: found is 0 for none; run_max and block_run are the target's lane numbers.
+/* The key run of one keyed sink of the kernel with the given sinks: found is 0 for none; run_max and block_run are the target's sample numbers.
    A store with several indices (one per axis of the plane written) has a run only when every index is invariant along the run axes, so the samples of a run write one element; its form is always RW_KEY_PROVEN. */
 enum { RW_KEY_PROVEN = 1, RW_KEY_SORTED = 2, RW_KEY_TESTED = 3 };
 typedef struct { int found; int form; int64_t width; int block; } rw_key_run;
@@ -121,7 +121,7 @@ int rw_wide_place(rx_ctx* ctx, const rx_node* sinks, size_t nsinks, int thread_f
 /* For each of the nodes whether it is proven equal over every aligned run of *warp consecutive lanes in the kernel with the given
    sinks (flags[i] is 0 or 1; warp is NULL when the target names no run width, so only what needs no run is proven). Proven: a
    constant, a uniform or nsamples value, a loop index, a read at a proven index, an op (not a random one) of proven operands, and
-   floor(y / d) or y * (1 / d) of a lane form y when d is a multiple of the warp and a run differs only in y's fastest axis, with
+   floor(y / d) or y * (1 / d) of a sample form y when d is a multiple of the warp and a run differs only in y's fastest axis, with
    coefficient 1. Unknown is 0. flags must hold nnodes ints. */
 int rw_lanes_warp_uniform(rx_ctx* ctx, const rx_node* sinks, size_t nsinks, const int64_t* warp /* NULL */, const rx_node* nodes, size_t nnodes,
                           int* flags);
@@ -129,7 +129,7 @@ int rw_lanes_warp_uniform(rx_ctx* ctx, const rx_node* sinks, size_t nsinks, cons
    library's: a caller never restates it. */
 int rw_fold_exceeds(rx_ctx* ctx, int64_t n, const int64_t* fold_min /* NULL */, int* out);
 /* The matrix input planes the walk reads only through a gather, sorted, as the names protocol: their column count is the caller's, not
-   the lane count. */
+   the sample count. */
 int rw_walk_gather_mats(rx_ctx* ctx, rx_walk walk, char* buf, size_t cap, size_t* len, size_t* count);
 
 /* The target of a compensated sink: found is 0 when sink_id is not "compensated" (the name is then

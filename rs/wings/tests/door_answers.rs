@@ -304,14 +304,14 @@ fn the_box_is_the_analysis_box() {
     let (mut seen, mut boxed) = (0, 0);
     for kernel in kernels() {
         let (c, sinks) = load(&kernel);
-        for (group, lanes) in [(1, 16), (4, 8)] {
-            let want = choose_box(unsafe { &*c }, &sinks, group, lanes)
+        for (group, samples) in [(1, 16), (4, 8)] {
+            let want = choose_box(unsafe { &*c }, &sinks, group, samples)
                 .unwrap()
                 .as_ref()
                 .map(records::ChosenBox::from);
             boxed += usize::from(want.is_some());
             assert_eq!(
-                safe::choose_box(door(c), &sinks, group, lanes),
+                safe::choose_box(door(c), &sinks, group, samples),
                 Ok(want),
                 "{}",
                 kernel.name
@@ -358,7 +358,7 @@ fn read(c: *mut Ctx, name: &str) -> u32 {
     make(c, "Leaf", "f64", &[], &fields)
 }
 
-/// A kernel that writes the block sum over all lanes of `u * r` (or `u` alone) to the plane `out`: its one sink.
+/// A kernel that writes the block sum over all samples of `u * r` (or `u` alone) to the plane `out`: its one sink.
 fn block_kernel(c: *mut Ctx, product: bool) -> u32 {
     let u = read(c, "u");
     let payload = if product {

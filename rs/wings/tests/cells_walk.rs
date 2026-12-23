@@ -483,10 +483,10 @@ fn a_stated_companion_is_paired_by_the_fact_not_by_its_name() {
     let mut c = Ctx::new().unwrap();
     let x = leaf(&mut c, ("plane_in", "vocab_read"), "x", "f64");
     let sinks = vec![sample_sum(&mut c, "s", x, "sum")];
-    let declared = "(IndexWidth(bits=32), Slot(role='plane_out', name='lanes', ttype=TensorType(shape=(), dtype='f64', tag=None), zeroed=True, companion_of='s'),)";
+    let declared = "(IndexWidth(bits=32), Slot(role='plane_out', name='samples', ttype=TensorType(shape=(), dtype='f64', tag=None), zeroed=True, companion_of='s'),)";
     assert_eq!(
         companions_of(&mut c, &sinks, declared),
-        [(Some("s".into()), Some("lanes".into()))]
+        [(Some("s".into()), Some("samples".into()))]
     );
 }
 
@@ -508,7 +508,7 @@ fn a_stated_companion_of_an_unbound_plane_is_refused() {
     let mut c = Ctx::new().unwrap();
     let x = leaf(&mut c, ("plane_in", "vocab_read"), "x", "f64");
     let sinks = vec![sink(&mut c, "Assign", "o", x)];
-    let declared = "(IndexWidth(bits=32), Slot(role='plane_out', name='lanes', ttype=TensorType(shape=(), dtype='f64', tag=None), companion_of='nowhere'),)";
+    let declared = "(IndexWidth(bits=32), Slot(role='plane_out', name='samples', ttype=TensorType(shape=(), dtype='f64', tag=None), companion_of='nowhere'),)";
     let got = kernel_walk(
         &mut c,
         &sinks,

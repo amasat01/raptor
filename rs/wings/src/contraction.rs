@@ -1,6 +1,6 @@
 //! Whether the sinks of a kernel commit a dense contraction: one loop folding sums of products of reads of one or two operands.
 //! The answer is the old code generator's recogniser (`recognize`) over the context's nodes: the loop's header, how each operand
-//! walks the reduce axis, the shape of the terms, and the lanes that share one slot of a staged operand. The caller tells the
+//! walks the reduce axis, the shape of the terms, and the samples that share one slot of a staged operand. The caller tells the
 //! names of the staged planes, which the nodes do not carry.
 use crate::place::one_index;
 use crate::{is_a, is_update_of};
@@ -57,10 +57,10 @@ pub struct Operand {
     pub dense: bool,
     /// Why not, one sentence per reason.
     pub refusals: Vec<String>,
-    /// The kinds of the operations the reads' indices apply directly to the lane index, sorted: a lone `div` is the major half
-    /// of a lane split, `div`, `mul` and `sub` together its minor half.
-    pub lane_ops: Vec<String>,
-    /// The lanes that read one slot of this operand, when its address states it (see `staged_fanin`).
+    /// The kinds of the operations the reads' indices apply directly to the sample index, sorted: a lone `div` is the major half
+    /// of a sample split, `div`, `mul` and `sub` together its minor half.
+    pub sample_ops: Vec<String>,
+    /// The samples that read one slot of this operand, when its address states it (see `staged_fanin`).
     pub fanin: Option<i64>,
 }
 
@@ -87,7 +87,7 @@ pub struct Contraction {
     pub dense: bool,
     /// The operands' refusals, in operand order.
     pub refusals: Vec<String>,
-    /// For each staged operand, the lanes that read one of its slots, when the address states it.
+    /// For each staged operand, the samples that read one of its slots, when the address states it.
     pub staged_fanin: Vec<(String, Option<i64>)>,
 }
 
@@ -364,7 +364,7 @@ fn describe(
     Ok((stride, refusals))
 }
 
-/// How many lanes read one slot of a plane, when the address states it: every use of the lane index is the dividend of a
+/// How many samples read one slot of a plane, when the address states it: every use of the sample index is the dividend of a
 /// division by one compile-time number, which is that number.
 fn fanin(ctx: &Ctx, indices: &[u32]) -> R<Option<i64>> {
     let (mut divisors, mut covered, mut reached) = (HashSet::new(), HashSet::new(), HashSet::new());
@@ -396,8 +396,8 @@ fn fanin(ctx: &Ctx, indices: &[u32]) -> R<Option<i64>> {
         .flatten())
 }
 
-/// The kinds of the operations the indices apply directly to the lane index, sorted and without repeats.
-fn lane_ops(ctx: &Ctx, indices: &[u32]) -> R<Vec<String>> {
+/// The kinds of the operations the indices apply directly to the sample index, sorted and without repeats.
+fn sample_ops(ctx: &Ctx, indices: &[u32]) -> R<Vec<String>> {
     let mut kinds = std::collections::BTreeSet::new();
     for &index in indices {
         for n in subtree(ctx, index)? {
@@ -603,7 +603,7 @@ pub fn recognize(ctx: &mut Ctx, sinks: &[u32], staged: &[String]) -> R<Option<Co
             reduce_stride: stride,
             dense: refusals.is_empty(),
             refusals,
-            lane_ops: lane_ops(ctx, &flat_indices(&per_plane[name]))?,
+            sample_ops: sample_ops(ctx, &flat_indices(&per_plane[name]))?,
             fanin: fanin(ctx, &flat_indices(&per_plane[name]))?,
         });
     }

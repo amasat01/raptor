@@ -73,11 +73,11 @@ int rx_has_feather(rx_ctx* ctx, rx_node node, const char* name, int* out);
    reduction in it. */
 int rx_is_per_run(rx_ctx* ctx, rx_node node, int* out);
 
-/* The lane axes over which the value of a node is one value per key: it reads at least one reduction over the samples and otherwise
+/* The sample axes over which the value of a node is one value per key: it reads at least one reduction over the samples and otherwise
    only constants, uniforms, the sample count and parameter-cell reads, and every reduction it reads is a plain-sum reduction over some
-   lane axes keeping the same axes (or a whole-run reduction, which keeps none). The kept axes, a label and an extent each when it has
+   sample axes keeping the same axes (or a whole-run reduction, which keeps none). The kept axes, a label and an extent each when it has
    one, come by the two-call protocol of rx_field_pairs (*n is the count; none: a value per run, the case rx_is_per_run answers).
-   A value per lane (a per-lane leaf, a keyed reduction over other axes or one that is not a plain sum, a loop, a dispatch, a group, a
+   A value per sample (a per-sample leaf, a keyed reduction over other axes or one that is not a plain sum, a loop, a dispatch, a group, a
    value with no reduction in it) answers RX_ABSENT. */
 int rx_is_per_key(rx_ctx* ctx, rx_node node, rx_pair* buf, size_t cap, size_t* n);
 
@@ -194,8 +194,8 @@ int rx_walk_accum_companions(rx_ctx* ctx, rx_walk walk, rx_pair* buf, size_t cap
    counts member states which plane a one-element count belongs to (the two-call protocol of rx_field_pairs). */
 int rx_walk_counts(rx_ctx* ctx, rx_walk walk, rx_pair* buf, size_t cap, size_t* n);
 /* The winner planes of the walk as pairs (winner plane, the plane it ranks), in the order the caller declared them: a Slot record's
-   winner_of member states which plane a plane of lanes belongs to; each element of it names the lane whose value a minimum or a
-   maximum kept, as an unsigned lane index, all ones for none (the two-call protocol of rx_field_pairs). */
+   winner_of member states which plane a plane of samples belongs to; each element of it names the sample whose value a minimum or a
+   maximum kept, as an unsigned sample index, all ones for none (the two-call protocol of rx_field_pairs). */
 int rx_walk_winners(rx_ctx* ctx, rx_walk walk, rx_pair* buf, size_t cap, size_t* n);
 /* The wires of the quantities the walk reaches, in the walk's order, one pair (namespace, slot name of the wire) per wire in declaration
    order, the pairs of a quantity together; the two-call protocol of rx_field_pairs. */

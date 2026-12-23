@@ -56,10 +56,10 @@ fn every_operation_builds_on_the_types_it_admits() {
     );
 }
 
-/// Oracle: the forms section 10 lists: a min and a max take the lane order, which fixes their winner; the other operations
+/// Oracle: the forms section 10 lists: a min and a max take the sample order, which fixes their winner; the other operations
 /// that are not an add refuse it by name.
 #[test]
-fn the_lane_order_is_admitted_for_an_add_a_min_and_a_max_only() {
+fn the_sample_order_is_admitted_for_an_add_a_min_and_a_max_only() {
     let c = unsafe { rx_ctx_new() }.cast::<Ctx>();
     let (real, word) = (leaf(c, "f64", "x", 0), leaf(c, "uint32", "u", 3));
     for op in ["add", "min", "max"] {
@@ -85,7 +85,7 @@ fn the_lane_order_is_admitted_for_an_add_a_min_and_a_max_only() {
                 &mut out,
             )
         };
-        assert_ne!(status, RX_OK, "{op} took the lane order");
+        assert_ne!(status, RX_OK, "{op} took the sample order");
         assert!(
             err(c).contains(&format!(
                 "is written for an add, a min or a max, not for '{op}'"
@@ -120,7 +120,7 @@ fn try_update(c: *mut Ctx, dtype: &str, operand: u32, op: &str, extra: &str) -> 
 }
 
 /// Oracle: the integer table's rows: the bit operations act on every integer row and the ordered ones on every integer or
-/// real row, so a 64-bit unsigned plane takes both (a winner keeps the lowest lane by a minimum in lane order); a real
+/// real row, so a 64-bit unsigned plane takes both (a winner keeps the lowest sample by a minimum in sample order); a real
 /// still refuses the bit operations by name.
 #[test]
 fn a_uint64_plane_takes_the_bit_and_ordered_updates_and_a_real_still_refuses_the_bits() {

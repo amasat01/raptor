@@ -20,7 +20,7 @@ const FREE: [&str; 10] = [
     "as_vec3",
     "quat_conj",
 ];
-/// The operations of one lane of the ray ops, by kind.
+/// The operations of one sample of the ray ops, by kind.
 const RAYS: [(&str, f64); 3] = [("ray_tri", 70.0), ("ray_aabb", 60.0), ("ray_sphere", 45.0)];
 /// The operations of the quaternion ops, by kind.
 const QUATS: [(&str, f64); 3] = [
@@ -619,14 +619,14 @@ mod tests {
 
     #[test]
     fn a_gather_waits_for_its_index_and_is_one_step_of_its_own_width() {
-        // table.at(lane + 1): the path is the 32-bit index add, then the read as one step of its own 64-bit width; the plane,
+        // table.at(sample + 1): the path is the 32-bit index add, then the read as one step of its own 64-bit width; the plane,
         // a leaf, adds nothing (the recorded model gives a lone gather branch a 64-bit chain of 1 and one gather)
         let mut g = Graph::new();
-        let lane =
+        let sample =
             g.c.make("SampleIndex", "i32", &[], None, &[], "()")
                 .unwrap();
         let (one, table) = (g.constant("1", "i32"), g.plane("table", "f64"));
-        let index = g.op("add", "i32", &[lane, one]);
+        let index = g.op("add", "i32", &[sample, one]);
         let read =
             g.c.make("At", "f64", &[], None, &[table, index], "()")
                 .unwrap();

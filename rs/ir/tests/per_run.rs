@@ -95,12 +95,12 @@ fn keyed(c: &mut Ctx, value: u32, kept: &str, contract: &str) -> u32 {
 }
 
 /// Reference: the rule written out by hand. A value is per key over the axes K when it reads keyed plain sums keeping K and
-/// otherwise constants and run-wide leaves; whole-run reductions join with any keys, other axes, a per-lane leaf and a reduction
-/// that is not a plain sum make it per lane, and a value with no reduction in it is no result of a run.
+/// otherwise constants and run-wide leaves; whole-run reductions join with any keys, other axes, a per-sample leaf and a reduction
+/// that is not a plain sum make it per sample, and a value with no reduction in it is no result of a run.
 #[test]
 fn a_value_is_per_key_over_the_axes_of_the_plain_sums_it_reads() {
     let mut c = Ctx::new().unwrap();
-    let (per_lane, uniform) = (
+    let (per_sample, uniform) = (
         leaf(&mut c, "vocab_read", "plane_in"),
         leaf(&mut c, "uniform", "uniform"),
     );
@@ -108,16 +108,16 @@ fn a_value_is_per_key_over_the_axes_of_the_plain_sums_it_reads() {
         .make("Const", "f64", &[], None, &[], "(('literal', 1.0),)")
         .unwrap();
     let a = "(('a', 3),)";
-    let by_a = keyed(&mut c, per_lane, a, "auto");
+    let by_a = keyed(&mut c, per_sample, a, "auto");
     let by_a_again = keyed(&mut c, uniform, a, "auto");
-    let by_b = keyed(&mut c, per_lane, "(('b', 2),)", "auto");
-    let by_ab = keyed(&mut c, per_lane, "(('a', 3), ('b', 2))", "auto");
-    let ordered = keyed(&mut c, per_lane, a, "ordered");
+    let by_b = keyed(&mut c, per_sample, "(('b', 2),)", "auto");
+    let by_ab = keyed(&mut c, per_sample, "(('a', 3), ('b', 2))", "auto");
+    let ordered = keyed(&mut c, per_sample, a, "ordered");
     let total = c
         .new_node(
             "ReduceSamples",
             "(('op', 'sum'), ('value', #0))",
-            &[per_lane],
+            &[per_sample],
         )
         .unwrap();
     let none = Val::None;
@@ -126,7 +126,7 @@ fn a_value_is_per_key_over_the_axes_of_the_plain_sums_it_reads() {
     let over_run = c.make_op("div", &[by_a, total], &none).unwrap();
     let scaled = c.make_op("mul", &[uniform, by_a], &none).unwrap();
     let two_axes = c.make_op("add", &[by_a, by_b], &none).unwrap();
-    let with_lane = c.make_op("add", &[by_a, per_lane], &none).unwrap();
+    let with_sample = c.make_op("add", &[by_a, per_sample], &none).unwrap();
     let above = c.make_op("gt", &[by_a, one], &none).unwrap();
     let chosen = c
         .make("Select", "f64", &[], None, &[above, by_a, one], "()")
@@ -159,7 +159,7 @@ fn a_value_is_per_key_over_the_axes_of_the_plain_sums_it_reads() {
             "two kept axes, in order",
         ),
         (two_axes, None, "keyed sums over different axes"),
-        (with_lane, None, "a keyed sum plus a per-lane leaf"),
+        (with_sample, None, "a keyed sum plus a per-sample leaf"),
         (ordered, None, "a keyed sum of the ordered contract"),
         (one, None, "a constant reads no reduction"),
     ];

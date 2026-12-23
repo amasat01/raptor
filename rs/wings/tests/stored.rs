@@ -224,7 +224,7 @@ fn the_cell_sinks_are_the_recorded_ones() {
         let value = build(&mut c, &leaf("x", &shape, "f64"), &mut leaves);
         let op = case.get("op").and_then(J::str).unwrap();
         let reduction = if matches!(case.get("keyed"), Some(J::Bool(true))) {
-            // a key holds only lane indices and the count only extents: the sample count is one
+            // a key holds only sample indices and the count only extents: the sample count is one
             let key = c.make("SampleIndex", "i32", &[], None, &[], "()").unwrap();
             let count = c.make("Leaf", "i32", &[], None, &[], "(('kind', 'nsamples'), ('role', 'nsamples'), ('name', 'n'), ('quantity', None), ('wire_index', 0), ('sorted', False))").unwrap();
             let contract = case.get("contract").and_then(J::str).unwrap();
@@ -282,9 +282,9 @@ fn stored_pair(c: &mut Ctx, low_op: &str, at_op: &str) -> Vec<u32> {
     sinks
 }
 
-/// A kernel that asks for a position gives each minimum and position the rows of the lanes that won; one that does not, none.
+/// A kernel that asks for a position gives each minimum and position the rows of the samples that won; one that does not, none.
 #[test]
-fn a_position_gives_the_minimum_and_itself_a_companion_for_the_winning_lanes() {
+fn a_position_gives_the_minimum_and_itself_a_companion_for_the_winning_samples() {
     let mut c = Ctx::new().unwrap();
     let sinks = stored_pair(&mut c, "min", "argmin");
     let names: Vec<String> = companion_slots(&c, &sinks, &[])
@@ -335,7 +335,7 @@ fn a_stored_sum_over_every_sample_carries_its_contract() {
     }
 }
 
-/// The dtypes of the indices a keyed sum of a scalar stores at, for lane axes of the stated extents (the first is the run).
+/// The dtypes of the indices a keyed sum of a scalar stores at, for sample axes of the stated extents (the first is the run).
 fn kept_index_dtypes(extents: &[i64]) -> Vec<String> {
     let mut c = Ctx::new().unwrap();
     let mut leaves = HashMap::new();

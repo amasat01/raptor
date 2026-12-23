@@ -1,4 +1,4 @@
-//! The winner plane a slot states: which plane a plane of lanes ranks is a fact of the declaration, never read off a name.
+//! The winner plane a slot states: which plane a plane of samples ranks is a fact of the declaration, never read off a name.
 use raptor_ir::record::Ctx;
 mod common;
 use common::*;
@@ -18,7 +18,7 @@ fn text(part: &raptor_ir::typed::RxPairPart) -> String {
     String::from_utf8(bytes).unwrap()
 }
 
-/// The walk over a real plane `best` that a minimum in lane order updates, the slots declared as `declared`; the status of the
+/// The walk over a real plane `best` that a minimum in sample order updates, the slots declared as `declared`; the status of the
 /// canonical call and the walk.
 fn walk_of(declared: &str) -> (i32, *mut raptor_ir::record::Ctx, u32) {
     let c = unsafe { rx_ctx_new() }.cast::<Ctx>();
@@ -100,19 +100,20 @@ fn at_width(width: &str, dtype: &str) -> String {
     slots(dtype, ", winner_of='best'").replacen("IndexWidth(bits=32), ", width, 1)
 }
 
-/// Oracle: the integer table's rows: lanes are held in the unsigned plane of the stated index width's bits; the other width, a
+/// Oracle: the integer table's rows: samples are held in the unsigned plane of the stated index width's bits; the other width, a
 /// signed integer and the index dtypes are refused by name.
 #[test]
 fn a_winner_is_the_unsigned_plane_of_the_stated_index_width_and_any_other_dtype_is_refused() {
-    for (bits, lanes, other) in [(32, "uint32", "uint64"), (64, "uint64", "uint32")] {
+    for (bits, samples, other) in [(32, "uint32", "uint64"), (64, "uint64", "uint32")] {
         let width = format!("IndexWidth(bits={bits}), ");
-        let (status, c, _) = walk_of(&at_width(&width, lanes));
+        let (status, c, _) = walk_of(&at_width(&width, samples));
         assert_eq!(status, RX_OK, "{bits}: {}", err(c));
         for dtype in [other, "int32", "i64", "i32"] {
             let (status, c, _) = walk_of(&at_width(&width, dtype));
             assert_ne!(status, RX_OK, "{bits}: {dtype}");
-            let want =
-                format!("at the stated index width of {bits} bits a written scalar {lanes} plane");
+            let want = format!(
+                "at the stated index width of {bits} bits a written scalar {samples} plane"
+            );
             assert!(err(c).contains(&want), "{bits}: {dtype}: {}", err(c));
         }
     }

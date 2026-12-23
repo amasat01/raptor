@@ -4,14 +4,14 @@
 //! Member `j`'s read of a name binds to the latest value an earlier member committed to that name, else the name is an input of
 //! the chain. A name no later member reads is an output; a name several members update in turn (each reading it first) binds in
 //! order and its last value is the output. The binding is a substitution in the IR: the composed body holds each intermediate as
-//! one value and stores none of them. A cut chain passes a value from one piece to the next in a plane the runtime makes per lane.
+//! one value and stores none of them. A cut chain passes a value from one piece to the next in a plane the runtime makes per sample.
 use crate::planes::type_parts;
 use crate::{is_a, walk_order, R};
 use raptor_ir::record::{refuse, Ctx, Fault};
 use raptor_ir::value::{ttype_val, Val};
 use std::collections::{HashMap, HashSet};
 
-/// The roles a member may read an intermediate as: its own lane's element.
+/// The roles a member may read an intermediate as: its own sample's element.
 const BOUND_LEAF_ROLES: [&str; 2] = ["plane_in", "mutable"];
 /// The roles an intermediate may be committed as.
 const BOUND_SINK_ROLES: [&str; 2] = ["mutable", "out"];
@@ -141,7 +141,7 @@ impl Binding {
     }
 
     /// The value to read in place of a leaf that reads a name an earlier member committed, or a refusal when the read is not the
-    /// lane's own element of it.
+    /// sample's own element of it.
     fn bound_value(
         &self,
         ctx: &Ctx,
@@ -161,10 +161,10 @@ impl Binding {
         }
         let role = ctx.str_field(leaf, "role")?;
         let sink_role = ctx.str_field(sink, "role")?;
-        let off_lane = ctx.nodes[sink as usize].ops.len() > 1;
+        let off_sample = ctx.nodes[sink as usize].ops.len() > 1;
         if !BOUND_LEAF_ROLES.contains(&role.as_str())
             || gathered.contains(&leaf)
-            || off_lane
+            || off_sample
             || !BOUND_SINK_ROLES.contains(&sink_role.as_str())
         {
             return refuse(format!(
@@ -376,8 +376,8 @@ fn make(ctx: &mut Ctx, class: &str, given: Vec<(&str, Val)>) -> R<u32> {
 }
 
 /// The pieces of `members` cut before each member index in `cuts`. A value one piece computes and a later one reads crosses in a
-/// plane the runtime makes per lane, shaped as a caller's plane of its width: the writer commits the value there and the reader
-/// reads its own lane's.
+/// plane the runtime makes per sample, shaped as a caller's plane of its width: the writer commits the value there and the reader
+/// reads its own sample's.
 pub fn pieces(ctx: &mut Ctx, members: &[Member], cuts: &[usize]) -> R<Vec<Piece>> {
     let bounds: Vec<usize> = [0]
         .iter()

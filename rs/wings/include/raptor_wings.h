@@ -15,18 +15,18 @@ int rw_cpu_lane_form_access(rx_ctx* ctx, rx_walk walk, int* out);
 int rw_cpu_interchanged_loops(rx_ctx* ctx, rx_walk walk, int64_t unroll_limit, rx_node* buf, size_t cap, size_t* n);
 /* Whether the node is a call of a library function (*out is 0 or 1). */
 int rw_cost_is_library_call(rx_ctx* ctx, rx_node node, int* out);
-/* Whether the node is a linear-algebra factorisation, consumer or projection, which branches per lane (*out is 0 or 1). */
+/* Whether the node is a linear-algebra factorisation, consumer or projection, which branches per sample (*out is 0 or 1). */
 int rw_linalg_is_linalg(rx_ctx* ctx, rx_node node, int* out);
 /* Whether a dispatch node renders as a switch (*out is 0 or 1). */
 int rw_dispatch_switch_form(rx_ctx* ctx, rx_node node, int* out);
 /* Whether the walk promotes the lookup plane of that name to a parameter cell (*out is 0 or 1). */
 int rw_ir_param_plane(rx_ctx* ctx, rx_walk walk, const char* name, int* out);
-/* Whether one trip of the loop is safe to run and discard for a stopped lane (no computed-index read, switch or integer division) (*out is 0 or 1). */
+/* Whether one trip of the loop is safe to run and discard for a stopped sample (no computed-index read, switch or integer division) (*out is 0 or 1). */
 int rw_loops_speculative_step(rx_ctx* ctx, rx_node loop, int* out);
 
 /* The nodes and everything inside their loop bodies, in order. */
 int rw_loops_flat(rx_ctx* ctx, const rx_node* nodes, size_t n, rx_node* buf, size_t cap, size_t* count);
-/* The sinks of a boxed entry: each sink once per lane of the box (lanes along lane axis `axis`, `stride` flat lanes apart), as
+/* The sinks of a boxed entry: each sink once per sample of the box (lanes along sample axis `axis`, `stride` flat samples apart), as
    copies made in ctx, whose dialect must declare box_store. buf must hold nsinks * lanes nodes: otherwise RX_TRUNC with *count set
    and nothing made. A loop result that moves along the axis is refused (it needs the core's loop constructor). */
 int rw_box_boxed_sinks(rx_ctx* ctx, const rx_node* sinks, size_t nsinks, size_t axis, size_t lanes, int64_t stride,
@@ -56,7 +56,7 @@ int rw_scatter_plan(rx_ctx* ctx, const char* target, char* buf, size_t cap, size
 /* The 64-bit floating-point operations of one trip of the walk's one top-level loop (a finishing kernel's step); RX_ABSENT when
    the walk has no such loop or more than one. */
 int rw_step_fp64_ops(rx_ctx* ctx, rx_walk walk, int64_t* out);
-/* The bytes of per-lane storage the kernel of the walk declares for its library results: every linear-algebra node at its own
+/* The bytes of per-sample storage the kernel of the walk declares for its library results: every linear-algebra node at its own
    size, each product or reduction site rolled under fold_min and form (as rw_fold_rolled), and each built matrix with more
    entries than fold_min. fold_min is NULL when the facts name no threshold (refused under form "auto"). */
 int rw_working_set_bytes(rx_ctx* ctx, rx_walk walk, const int64_t* fold_min /* NULL */, const char* form, int64_t* out);

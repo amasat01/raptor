@@ -1,9 +1,9 @@
 //! The ordered gradient: the reverse of an ordered keyed sum states each accumulate of a table's gradient as an ordered accumulate
-//! of the lane's contribution into a cell. Each such accumulate becomes the stores of its contribution and of its cell into the
-//! lane's next slots of two log planes, and one team stage then folds the log of a target: for each slot it adds the contributions
-//! of a key in lane order and stores the sum at the cell the slot names. No atomics: the same bits on every launch.
+//! of the sample's contribution into a cell. Each such accumulate becomes the stores of its contribution and of its cell into the
+//! sample's next slots of two log planes, and one team stage then folds the log of a target: for each slot it adds the contributions
+//! of a key in sample order and stores the sum at the cell the slot names. No atomics: the same bits on every launch.
 //!
-//! The values plane holds `width` slots per lane. The cells plane holds `width` slots per key, written by every lane of the key
+//! The values plane holds `width` slots per sample. The cells plane holds `width` slots per key, written by every sample of the key
 //! with the same cell (the slot's cell depends on the key and the slot only), which is why the fold can read it at the key.
 use crate::cells::build;
 use crate::construct::refs;
@@ -20,14 +20,14 @@ use raptor_ir::value::Val;
 use std::collections::HashSet;
 use std::ffi::c_int;
 
-/// The log of one target: the slots each lane holds and the lane axes the keyed sum kept.
+/// The log of one target: the slots each sample holds and the sample axes the keyed sum kept.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Log {
     /// The plane the gradient is stored into.
     pub target: String,
     /// The accumulates of the target, one slot each.
     pub width: i64,
-    /// The kept lane axes of the keyed sum, each a label and an extent when it has them.
+    /// The kept sample axes of the keyed sum, each a label and an extent when it has them.
     pub kept: Vec<(Option<String>, Option<i64>)>,
 }
 
@@ -141,7 +141,7 @@ fn not_scalar(ctx: &Ctx, sink: u32) -> R<Option<String>> {
     )))
 }
 
-/// The accumulates of each target in `sinks`, in the order the targets are first added to, with the slots each holds per lane: one per
+/// The accumulates of each target in `sinks`, in the order the targets are first added to, with the slots each holds per sample: one per
 /// site at the top level, one per iteration for a site in a loop; or the reason one cannot be held.
 fn widths(ctx: &Ctx, sinks: &[u32]) -> R<Result<Vec<Log>, String>> {
     if nested_site(ctx, sinks)? {
@@ -186,7 +186,7 @@ fn widths(ctx: &Ctx, sinks: &[u32]) -> R<Result<Vec<Log>, String>> {
     Ok(Ok(logs))
 }
 
-/// The offset of a site's slot in the values plane (added to the lane's `lane * width`) and in the cells plane (added to the key's
+/// The offset of a site's slot in the values plane (added to the sample's `sample * width`) and in the cells plane (added to the key's
 /// `key * width`). A slot inside a loop is a 32-bit expression of the loop's index, shared by both planes.
 fn offsets(ctx: &mut Ctx, slot: &Slot) -> R<(u32, u32)> {
     match *slot {
@@ -201,8 +201,8 @@ fn offsets(ctx: &mut Ctx, slot: &Slot) -> R<(u32, u32)> {
     }
 }
 
-/// The two log stores of the ordered accumulate `sink` at `slot` of a log of `width` slots: its value into the lane's slice of the
-/// values plane, and its cell into the key's slice of the cells plane, so every lane of a key states the same cell.
+/// The two log stores of the ordered accumulate `sink` at `slot` of a log of `width` slots: its value into the sample's slice of the
+/// values plane, and its cell into the key's slice of the cells plane, so every sample of a key states the same cell.
 fn stores(ctx: &mut Ctx, sink: u32, (width, slot): (i64, &Slot)) -> R<[u32; 2]> {
     let target = ctx.str_field(sink, "name")?;
     let kept = ctx.field(sink, "kept")?;
@@ -212,8 +212,8 @@ fn stores(ctx: &mut Ctx, sink: u32, (width, slot): (i64, &Slot)) -> R<[u32; 2]> 
         (ops[0], ops[1..ops.len() - 1].to_vec(), ops[ops.len() - 1])
     };
     let (value_offset, cell_offset) = offsets(ctx, slot)?;
-    let (lane, stride) = (sample_index(ctx)?, constant(ctx, width, "i64")?);
-    let scaled = ctx.make_op("mul", &[lane, stride], &Val::None)?;
+    let (sample, stride) = (sample_index(ctx)?, constant(ctx, width, "i64")?);
+    let scaled = ctx.make_op("mul", &[sample, stride], &Val::None)?;
     let value_at = ctx.make_op("add", &[scaled, value_offset], &Val::None)?;
     let key = ctx.make_op("cast", &[key], &Val::Str("i32".into()))?;
     let stride = constant(ctx, width, "i32")?;
@@ -320,7 +320,7 @@ fn with_body(ctx: &mut Ctx, lp: u32, body: &[u32]) -> R<u32> {
     ctx.build_loop(&parts)
 }
 
-/// The sinks with each ordered accumulate replaced by the stores of its log slot, and the log of each target. A lane's accumulates of
+/// The sinks with each ordered accumulate replaced by the stores of its log slot, and the log of each target. A sample's accumulates of
 /// a target take its slots in program order; a site in a loop takes one slot per iteration, `base + (index - start)`.
 pub fn ordered(ctx: &mut Ctx, sinks: &[u32]) -> R<Logged> {
     let logs = match widths(ctx, sinks)? {
@@ -367,8 +367,8 @@ pub fn ordered(ctx: &mut Ctx, sinks: &[u32]) -> R<Logged> {
     Ok(Logged::Done(out, logs))
 }
 
-/// The team stage that folds the log of `log.target`: each key's lanes are contiguous, and for each of the `log.width` slots the
-/// key's contributions are added in lane order into the cell the slot names. The gradient plane is stored, not accumulated into.
+/// The team stage that folds the log of `log.target`: each key's samples are contiguous, and for each of the `log.width` slots the
+/// key's contributions are added in sample order into the cell the slot names. The gradient plane is stored, not accumulated into.
 pub fn fold_spec(log: &Log, limits: &TeamLimits) -> TeamSpec {
     let [values, cells] = names(&log.target);
     let planes = vec![

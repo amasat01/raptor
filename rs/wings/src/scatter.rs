@@ -1,6 +1,6 @@
 //! The ordered scatter: each `scatter(target, contract="ordered")[key] += value` becomes the stores of its key and value into the
-//! lane's next slots of two log planes (one slot per add, in program order), and three team stages then add the logs into the
-//! target: one block per cell zeroes the cell's partial sums, one per chunk of consecutive lanes adds its lanes' slots in order into
+//! sample's next slots of two log planes (one slot per add, in program order), and three team stages then add the logs into the
+//! target: one block per cell zeroes the cell's partial sums, one per chunk of consecutive samples adds its samples' slots in order into
 //! its own partial sum of each key, and one block per cell adds the cell's partial sums in chunk order. No atomics and no sort: the
 //! same bits on every launch.
 use crate::blocks::{block_shaped, ordered_case};
@@ -14,10 +14,10 @@ use raptor_ir::canon::accum_companion;
 use raptor_ir::record::{refuse, Ctx};
 use raptor_ir::value::{ttype_val, Val};
 
-/// The log slots each scatter target holds per lane, in the order the targets are first added to.
+/// The log slots each scatter target holds per sample, in the order the targets are first added to.
 pub type Slots = Vec<(String, i64)>;
 
-/// The key a lane's log slot holds when the lane added nothing there; a chunk pass skips a negative key.
+/// The key a sample's log slot holds when the sample added nothing there; a chunk pass skips a negative key.
 const NO_KEY: i64 = -1;
 
 /// The scratch planes of the ordered scatter into `target`: the keys, the values, the partial sums and the status.
@@ -50,7 +50,7 @@ fn log_store(ctx: &mut Ctx, (plane, target): (&str, &str), (value, at): (u32, u3
 
 /// What a routed keyed accumulate becomes.
 enum Routed {
-    /// It stays as it is (it is no sum over the lanes of a key, or its payload is too large for a team).
+    /// It stays as it is (it is no sum over the samples of a key, or its payload is too large for a team).
     Keep,
     /// The write of the block sum of its payload.
     Block(u32),
@@ -58,8 +58,8 @@ enum Routed {
     Unwritten,
 }
 
-/// What the keyed accumulate `sink` becomes when the build routes accumulates to the ordered stages: a sum over the lanes of a key
-/// is then one block sum of its payload, which the team stages of a block add in lane order.
+/// What the keyed accumulate `sink` becomes when the build routes accumulates to the ordered stages: a sum over the samples of a key
+/// is then one block sum of its payload, which the team stages of a block add in sample order.
 fn route(ctx: &mut Ctx, sink: u32, max_dim: i64) -> R<Routed> {
     if !is_update_of(ctx, sink, "add")? || ctx.nodes[sink as usize].ops.len() < 2 {
         return Ok(Routed::Keep);
@@ -138,7 +138,7 @@ fn payload_axes(declared: &[Val], shape: &[i64]) -> Vec<Val> {
 
 /// One scalar add per component of the value-shaped keyed add `sink`, at the component's coordinates followed by the key's, into
 /// the plane whose axes are the value's then the sink's. The log and the block stages of the ordered lowering hold scalar terms, so
-/// a value in lane order is summed component by component, each component in lane order.
+/// a value in sample order is summed component by component, each component in sample order.
 fn split_value(ctx: &mut Ctx, sink: u32) -> R<Vec<u32>> {
     if ctx.field(sink, "reduced")? != Val::None {
         return refuse(
@@ -187,9 +187,9 @@ fn split_value(ctx: &mut Ctx, sink: u32) -> R<Vec<u32>> {
 }
 
 /// The sinks with each ordered accumulate replaced by the stores of its key and value into its log slots, and the slots each target
-/// holds per lane, in the order the targets are first added to, or none when a payload's block stages are not planned. When the
+/// holds per sample, in the order the targets are first added to, or none when a payload's block stages are not planned. When the
 /// build routes accumulates to the ordered stages the accumulator carries its own compensation, so no residual plane is kept, and
-/// a sum over the lanes of a key is a block sum. `companions` are the companion planes the caller declares, each with the plane it
+/// a sum over the samples of a key is a block sum. `companions` are the companion planes the caller declares, each with the plane it
 /// compensates.
 pub fn logged(
     ctx: &mut Ctx,
@@ -260,12 +260,12 @@ pub fn logged(
         }
         let size = width.iter().find(|w| w.0 == target).map_or(1, |w| w.1);
         let (keys, values) = (names(&target)[0].clone(), names(&target)[1].clone());
-        let (lane, stride, offset) = (
+        let (sample, stride, offset) = (
             sample_index(ctx)?,
             constant(ctx, size, "i64")?,
             constant(ctx, slot, "i64")?,
         );
-        let scaled = ctx.make_op("mul", &[lane, stride], &Val::None)?;
+        let scaled = ctx.make_op("mul", &[sample, stride], &Val::None)?;
         let at = ctx.make_op("add", &[scaled, offset], &Val::None)?;
         let (value, indices) = {
             let ops = &ctx.nodes[sink as usize].ops;
@@ -282,7 +282,7 @@ pub fn logged(
     Ok(Some((out, width)))
 }
 
-/// The three team stages that add the logs of the scatter into `target`, a lane holding `width` log slots.
+/// The three team stages that add the logs of the scatter into `target`, a sample holding `width` log slots.
 pub fn stage_specs(target: &str, width: i64, (max_chunks, threads): (i64, i64)) -> Vec<TeamSpec> {
     let [keys, values, parts, status] = names(target);
     let logs = [

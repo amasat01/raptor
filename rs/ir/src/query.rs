@@ -10,15 +10,15 @@ use crate::value::Val;
 use std::collections::HashMap;
 use std::ffi::{c_char, c_int};
 
-/// A lane axis a keyed value keeps: its label and its extent, each when it has one.
+/// A sample axis a keyed value keeps: its label and its extent, each when it has one.
 pub type KeptAxis = (Option<String>, Option<i64>);
 
-/// What a value that is the same in every lane spans.
+/// What a value that is the same in every sample spans.
 #[derive(Clone, PartialEq)]
 enum Span {
     /// A constant or a run-wide leaf: it reads no reduction, so it spans whatever it is combined with.
     Free,
-    /// It reads reductions over the samples that keep these lane axes (none: whole-run reductions).
+    /// It reads reductions over the samples that keep these sample axes (none: whole-run reductions).
     Reads(Vec<KeptAxis>),
 }
 
@@ -91,12 +91,12 @@ impl Ctx {
         Ok(self.field(index, "label")? == Val::Str(label.trim_matches('"').to_string()))
     }
 
-    /// The lane axes over which the value of `node` is one value per key, when it is: `Some(kept)` when the value reads at
+    /// The sample axes over which the value of `node` is one value per key, when it is: `Some(kept)` when the value reads at
     /// least one reduction over the samples and otherwise only constants, run-wide leaves (a uniform, the sample count),
     /// parameter-cell reads and plain-sum keyed reductions keeping exactly the axes `kept`, through operations and selections.
-    /// No kept axis is the value of a whole-run reduction (one value per run). `None` is a value per lane: a per-lane leaf, a
+    /// No kept axis is the value of a whole-run reduction (one value per run). `None` is a value per sample: a per-sample leaf, a
     /// keyed reduction that is not a plain sum, a keyed reduction over other axes, a loop, a dispatch or a group anywhere below,
-    /// and a value that reads no reduction (the same in every lane without being the result of a run).
+    /// and a value that reads no reduction (the same in every sample without being the result of a run).
     pub fn is_per_key(&self, node: Node) -> Fallible<Option<Vec<KeptAxis>>> {
         self.node(node)?;
         Ok(match self.span_memo(node, &mut HashMap::new())? {
@@ -110,7 +110,7 @@ impl Ctx {
         Ok(self.is_per_key(node)?.is_some_and(|kept| kept.is_empty()))
     }
 
-    /// The lane axes the field `field` of `node` states as (label, extent) pairs (the `kept` of a reduction over samples, the
+    /// The sample axes the field `field` of `node` states as (label, extent) pairs (the `kept` of a reduction over samples, the
     /// `axes` of a sink); none when it states none.
     pub fn axes_in(&self, node: Node, field: &str) -> Fallible<Vec<KeptAxis>> {
         let Val::Tuple(axes) = self.field(node, field)? else {
@@ -132,7 +132,7 @@ impl Ctx {
         Ok(axes.iter().map(one).collect())
     }
 
-    /// For `is_per_key`: none when the value of `node` varies with the lane, else what it spans. `seen` keeps a shared
+    /// For `is_per_key`: none when the value of `node` varies with the sample, else what it spans. `seen` keeps a shared
     /// subexpression from being asked once per path.
     fn span_memo(
         &self,
@@ -151,7 +151,7 @@ impl Ctx {
         } else if self.is_a(node, "ReduceSamples") {
             self.reduction_span(node)?
         } else if self.is_a(node, "BlockSum") {
-            // a block sum keeps the lane axes its `kept` field names: none means all the samples; a keyed block is a team
+            // a block sum keeps the sample axes its `kept` field names: none means all the samples; a keyed block is a team
             // stage's product that is not read back as a value
             matches!(self.field(node, "kept")?, Val::Tuple(kept) if kept.is_empty())
                 .then_some(Span::Reads(vec![]))
@@ -172,7 +172,7 @@ impl Ctx {
     }
 
     /// What a reduction over samples spans: the run when it keeps no key, its kept axes when it is a plain unordered sum
-    /// over some lane axes, nothing else.
+    /// over some sample axes, nothing else.
     fn reduction_span(&self, node: Node) -> Fallible<Option<Span>> {
         if !matches!(self.field(node, "key")?, Val::Node(_)) {
             return Ok(Some(Span::Reads(vec![])));
@@ -347,7 +347,7 @@ pub unsafe extern "C" fn rx_is_per_run(ctx: *mut Ctx, node: Node, out: *mut c_in
 }
 
 /// The kept axes of a node whose value is one value per key (`Ctx::is_per_key`) by the two-call protocol of pairs: `*n` is their
-/// count, none for a value per run. A value per lane is RX_ABSENT.
+/// count, none for a value per run. A value per sample is RX_ABSENT.
 ///
 /// # Safety
 /// `buf` must be valid for `cap` pairs and `n` for one write, as the header states.

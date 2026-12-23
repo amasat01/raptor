@@ -12,12 +12,12 @@ pub fn param(ctx: &mut Ctx, name: &str, dtype: &str) -> Result<u32, String> {
     build(ctx, "Param", given)
 }
 
-/// The facts of a function declaration; `Declaration::default()` states a lane function with no body and no text.
+/// The facts of a function declaration; `Declaration::default()` states a sample function with no body and no text.
 #[derive(Default, Clone)]
 pub struct Declaration<'a> {
     /// The name the table and the calls know it by.
     pub name: &'a str,
-    /// `lane` (the default when empty) or `group`.
+    /// `sample` (the default when empty) or `group`.
     pub scope: &'a str,
     /// The `Param` nodes.
     pub params: &'a [u32],
@@ -92,7 +92,7 @@ pub struct Fixture {
     pub function: u32,
 }
 
-/// `twice`: the traced lane function `weighted(x, y) = x * x + y`, called twice by a kernel that assigns `out = weighted(a, b) +
+/// `twice`: the traced sample function `weighted(x, y) = x * x + y`, called twice by a kernel that assigns `out = weighted(a, b) +
 /// weighted(b, a)`. The two calls name one function; the document holds it once.
 pub fn twice(ctx: &mut Ctx) -> Result<Fixture, String> {
     let (x, y) = (param(ctx, "x", "f64")?, param(ctx, "y", "f64")?);
@@ -119,7 +119,7 @@ pub fn twice(ctx: &mut Ctx) -> Result<Fixture, String> {
     })
 }
 
-/// `native_with_rules`: the native lane function `product(x, y)` with a text for each of the targets `t1` and `t2`, a forward
+/// `native_with_rules`: the native sample function `product(x, y)` with a text for each of the targets `t1` and `t2`, a forward
 /// rule `y * dx + x * dy` and one reverse rule per read, `y * bar` for `x` and `x * bar` for `y`, all traced functions of the
 /// same table.
 pub fn native_with_rules(ctx: &mut Ctx) -> Result<Fixture, String> {

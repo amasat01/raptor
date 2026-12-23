@@ -16,9 +16,9 @@ fn plane(c: &mut Ctx, name: &str) -> u32 {
 
 /// An accumulate into `acc` of `x` at the sample index, written with `summation`.
 fn add(c: &mut Ctx, x: u32, summation: &str) -> u32 {
-    let lane = c.make("SampleIndex", "i32", &[], None, &[], "()").unwrap();
+    let sample = c.make("SampleIndex", "i32", &[], None, &[], "()").unwrap();
     let params = format!("(('name', 'acc'), ('value', #0), ('indices', (#1,)), ('op', 'add'), ('summation', '{summation}'))");
-    c.new_node("Update", &params, &[x, lane]).unwrap()
+    c.new_node("Update", &params, &[x, sample]).unwrap()
 }
 
 /// An accumulate written plainly and one written by the automatic summation are built differently (a slot add against the

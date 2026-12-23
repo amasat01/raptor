@@ -46,12 +46,12 @@ pub(crate) fn type_of(ctx: &Ctx, node: u32) -> Val {
     ttype_val(&n.dtype, &n.shape, n.tag.as_deref())
 }
 
-/// A per-lane input plane `name` of element type `dtype`.
+/// A per-sample input plane `name` of element type `dtype`.
 pub fn plane_in(ctx: &mut Ctx, name: &str, dtype: &str) -> Result<u32, String> {
     plane_in_shaped(ctx, name, dtype, &[])
 }
 
-/// A per-lane input plane `name` whose value per lane has the shape `shape`.
+/// A per-sample input plane `name` whose value per sample has the shape `shape`.
 pub fn plane_in_shaped(
     ctx: &mut Ctx,
     name: &str,
@@ -136,7 +136,7 @@ pub fn store(
     build(ctx, "Update", given)
 }
 
-/// An ordinary per-lane output: an `Assign` of `value` to the plane `name` (role `mutable`), one value per lane, element-major.
+/// An ordinary per-sample output: an `Assign` of `value` to the plane `name` (role `mutable`), one value per sample, element-major.
 /// This is how a kernel commits a result outside a group, and so how the body of a group does.
 pub fn commit(ctx: &mut Ctx, name: &str, value: u32) -> Result<u32, String> {
     build(
@@ -146,7 +146,7 @@ pub fn commit(ctx: &mut Ctx, name: &str, value: u32) -> Result<u32, String> {
     )
 }
 
-/// A store of `value` into the lane's own element of the wide output plane `name` (an `Update` on the role `plane_out`, laid out
+/// A store of `value` into the sample's own element of the wide output plane `name` (an `Update` on the role `plane_out`, laid out
 /// component-major for a value of rank above zero).
 pub fn commit_wide(ctx: &mut Ctx, name: &str, value: u32) -> Result<u32, String> {
     build(
@@ -188,15 +188,15 @@ pub struct Membership {
     pub kind: &'static str,
     /// The lanes of a `count` group.
     pub count: Option<i128>,
-    /// The lane axes of the kernel (an `axes` group states them).
+    /// The sample axes of the kernel (an `axes` group states them).
     pub grid: Vec<(&'static str, Option<i128>)>,
-    /// The lane axes that span one group.
+    /// The sample axes that span one group.
     pub axes: Vec<&'static str>,
     /// The largest group a `key` group holds.
     pub max_size: Option<i128>,
     /// The bound of the keys of a `key` group.
     pub keys: Option<i128>,
-    /// The per-lane key of a `key` group.
+    /// The per-sample key of a `key` group.
     pub key: Option<u32>,
 }
 
@@ -232,7 +232,7 @@ pub fn group(ctx: &mut Ctx, m: &Membership, scratch: &[u32], body: &[u32]) -> Re
 pub struct Fixture {
     /// The Group node, the root of the document.
     pub group: u32,
-    /// The names of the per-lane input planes.
+    /// The names of the per-sample input planes.
     pub inputs: &'static [&'static str],
     /// The names of the scratch planes the group declares.
     pub scratch: &'static [&'static str],
@@ -263,7 +263,7 @@ pub fn tile(ctx: &mut Ctx) -> Result<Fixture, String> {
 }
 
 /// `rows`: lanes on a grid `row` (run-time extent) by `col` (4); a group is one row (membership by the axis `col`); input `x`.
-/// Ordinary outputs per lane: `total` (sum in rank order), `least` (minimum) and `place` (the lane's rank). No scratch.
+/// Ordinary outputs per sample: `total` (sum in rank order), `least` (minimum) and `place` (the lane's rank). No scratch.
 /// Phases of the body (total, least, place): [1, 1, 1]; the two reductions are independent and share phase 0.
 /// Slots of the walk, in order: `mutable least`, `mutable place`, `mutable total`, `plane_in x`.
 pub fn rows(ctx: &mut Ctx) -> Result<Fixture, String> {
@@ -322,9 +322,9 @@ pub fn ring_with(ctx: &mut Ctx, with_barrier: bool) -> Result<Fixture, String> {
     })
 }
 
-/// `lane_out`: lanes in groups of 4; input `x`. Phase 0 sums `x` over the group; phase 1 assigns the ordinary per-lane output
+/// `sample_out`: lanes in groups of 4; input `x`. Phase 0 sums `x` over the group; phase 1 assigns the ordinary per-sample output
 /// `share = x / sum` (an `Assign`, role `mutable`). No scratch. Phases of the body (assign): [1].
-pub fn lane_out(ctx: &mut Ctx) -> Result<Fixture, String> {
+pub fn sample_out(ctx: &mut Ctx) -> Result<Fixture, String> {
     let x = plane_in(ctx, "x", "f64")?;
     let total = reduce(ctx, "sum", "tree", x)?;
     let share = apply(ctx, "div", &[x, total])?;
@@ -338,9 +338,9 @@ pub fn lane_out(ctx: &mut Ctx) -> Result<Fixture, String> {
     })
 }
 
-/// `lane_vector_out`: lanes in groups of 4; inputs `x` and a 3-vector `v` per lane. Phase 1 assigns the per-lane 3-vector output
-/// `scaled = v * sum(x)` (an `Assign`, role `mutable`, laid out one vector per lane). No scratch. Phases of the body: [1].
-pub fn lane_vector_out(ctx: &mut Ctx) -> Result<Fixture, String> {
+/// `sample_vector_out`: lanes in groups of 4; inputs `x` and a 3-vector `v` per sample. Phase 1 assigns the per-sample 3-vector output
+/// `scaled = v * sum(x)` (an `Assign`, role `mutable`, laid out one vector per sample). No scratch. Phases of the body: [1].
+pub fn sample_vector_out(ctx: &mut Ctx) -> Result<Fixture, String> {
     let x = plane_in(ctx, "x", "f64")?;
     let v = plane_in_shaped(ctx, "v", "f64", &[3])?;
     let total = reduce(ctx, "sum", "tree", x)?;

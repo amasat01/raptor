@@ -1,5 +1,5 @@
 //! The store of a value that is one per key: the sink that commits it keeps the plane's axes and is placed in a stage whose range
-//! is the keys of the keyed reduction it reads, so that the value is computed once per key and no lane is in it. The stage's one
+//! is the keys of the keyed reduction it reads, so that the value is computed once per key and no sample is in it. The stage's one
 //! unit index is the key's flat index; the kept-axes coordinates the store is addressed by are that index's mixed-radix digits.
 use crate::cells::{cell_read, int_like};
 use crate::stages::Space;
@@ -10,7 +10,7 @@ use raptor_ir::value::Val;
 use std::collections::HashMap;
 
 /// Where the value a sink stores is computed: once per run for a store at constant keys of a per-run value, once per key for a
-/// store of a scalar per-key value at one coordinate per kept axis of the plane, else per lane. A sink that is no store is per lane.
+/// store of a scalar per-key value at one coordinate per kept axis of the plane, else per sample. A sink that is no store is per sample.
 pub(crate) fn space_of_store(ctx: &Ctx, sink: u32) -> R<Space> {
     if !is_update_of(ctx, sink, "store")? {
         return Ok(Space::Samples);

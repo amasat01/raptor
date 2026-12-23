@@ -63,9 +63,9 @@ pub struct GroupFacts<'a> {
     pub membership: &'a str,
     /// The number of lanes of a `count` group.
     pub count: &'a Val,
-    /// The lane axes of the kernel, as (label, extent) pairs, stated by an `axes` group.
+    /// The sample axes of the kernel, as (label, extent) pairs, stated by an `axes` group.
     pub grid: &'a Val,
-    /// The labels of the lane axes that span one group.
+    /// The labels of the sample axes that span one group.
     pub axes: &'a Val,
     /// The largest group a `key` group can hold.
     pub max_size: &'a Val,
@@ -441,12 +441,12 @@ impl Ctx {
             },
             "key" => {
                 let Some(key) = g.key else {
-                    return Err("membership 'key' takes the per-lane key as its operand".into());
+                    return Err("membership 'key' takes the per-sample key as its operand".into());
                 };
                 let node = &self.nodes[key as usize];
                 if !node.shape.is_empty() || !matches!(node.dtype.as_str(), "i32" | "i64") {
                     return Err(format!(
-                        "membership 'key' takes one integer scalar per lane as the key, got {} of shape {:?}",
+                        "membership 'key' takes one integer scalar per sample as the key, got {} of shape {:?}",
                         node.dtype, node.shape
                     ));
                 }
@@ -485,12 +485,12 @@ impl Ctx {
         }
         let (Val::Tuple(grid), Val::Tuple(named)) = (g.grid, g.axes) else {
             return Err(
-                "membership 'axes' takes the lane axes and the labels that span a group".into(),
+                "membership 'axes' takes the sample axes and the labels that span a group".into(),
             );
         };
         if named.is_empty() {
             return Err(
-                "membership 'axes' names no lane axis; name the axes that span one group".into(),
+                "membership 'axes' names no sample axis; name the axes that span one group".into(),
             );
         }
         let extent_of = |label: &str| {
@@ -520,7 +520,7 @@ impl Ctx {
             match extent_of(label) {
                 None => {
                     return Err(format!(
-                        "membership 'axes' names the axis '{label}', which the lanes do not have (lane axes: {})",
+                        "membership 'axes' names the axis '{label}', which the kernel does not have (sample axes: {})",
                         labels.join(", ")
                     ))
                 }

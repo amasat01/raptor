@@ -206,7 +206,7 @@ fn visit(
     i
 }
 
-/// A block sum of a payload of the shape, keyed (with a key, a count and a kept axis) or over every lane.
+/// A block sum of a payload of the shape, keyed (with a key, a count and a kept axis) or over every sample.
 fn block(c: &mut Ctx, shape: &[i64], keyed: bool, contract: &str) -> u32 {
     let spec = |name: &str, shape: &[i64], dtype: &str| {
         let dims = shape
@@ -282,7 +282,7 @@ fn the_block_writes_expand_as_the_recorded_ones() {
             .unwrap()
         };
         let sinks: Vec<u32> = match id {
-            "all_lane_vector" => {
+            "all_sample_vector" => {
                 let b = block(&mut c, &[3], false, "auto");
                 vec![write(&mut c, "g", b)]
             }
@@ -294,7 +294,7 @@ fn the_block_writes_expand_as_the_recorded_ones() {
                 let b = block(&mut c, &[2, 2], true, "ordered");
                 vec![write(&mut c, "g", b)]
             }
-            "all_lane_scalar" => {
+            "all_sample_scalar" => {
                 let b = block(&mut c, &[], false, "auto");
                 vec![write(&mut c, "g", b)]
             }
@@ -353,7 +353,7 @@ fn the_keyed_reduction_of_a_block_sum_states_the_grid_of_the_block() {
 }
 
 /// A block-sum write into a plane that states axes becomes accumulates that state them, one index per axis: the entry's own, then
-/// each kept lane axis taken out of the flat key (the last kept axis varies fastest).
+/// each kept sample axis taken out of the flat key (the last kept axis varies fastest).
 #[test]
 fn a_write_into_a_plane_with_axes_is_indexed_by_each_axis() {
     let mut c = Ctx::new().unwrap();

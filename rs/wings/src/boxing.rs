@@ -1,5 +1,5 @@
 //! The thread box: one thread computes `T` lanes along a non-fastest axis. The sink set of a boxed
-//! entry holds each sink once per lane, as a copy of its value graph in which every node that may
+//! entry holds each sink once per sample, as a copy of its value graph in which every node that may
 //! move along the box axis is copied for lane `k` (the lane `i + k * stride`) and every other
 //! node is lane 0's, shared by all. The copies are made in the caller's context.
 use crate::construct::refs;
@@ -16,17 +16,17 @@ use std::ffi::c_int;
 /// The result of an analysis: its answer, or the refusal that stopped it.
 type Outcome<T> = Result<T, Fault>;
 
-/// The box: `lanes` lanes along lane axis `axis`, `stride` flat lanes apart.
+/// The box: `lanes` lanes along sample axis `axis`, `stride` flat samples apart.
 struct BoxSpec {
-    /// The lane axis the box runs along.
+    /// The sample axis the box runs along.
     axis: usize,
     /// How many lanes the box holds.
     lanes: usize,
-    /// How many flat lanes apart two neighbouring box lanes are.
+    /// How many flat samples apart two neighbouring box lanes are.
     stride: i64,
 }
 
-/// Per-lane copies of a node graph, with the memo of what was copied.
+/// Per-sample copies of a node graph, with the memo of what was copied.
 struct Copy<'a> {
     /// The context the copies are made in.
     ctx: &'a mut Ctx,
@@ -34,7 +34,7 @@ struct Copy<'a> {
     varies: HashSet<u32>,
     /// The box being copied.
     boxed: BoxSpec,
-    /// The node holding each lane's number in the box.
+    /// The node holding each sample's number in the box.
     lane_nodes: Vec<u32>,
     /// The copy already made of a node for a lane.
     memo: HashMap<(u32, usize), u32>,
@@ -69,7 +69,7 @@ impl Copy<'_> {
         )
     }
 
-    /// `lane / divisor` with the divisor a positive integer dividing the stride: the divisor.
+    /// `sample / divisor` with the divisor a positive integer dividing the stride: the divisor.
     fn divides_stride(&self, node: u32) -> Outcome<Option<i64>> {
         let ctx = &*self.ctx;
         let operands = &ctx.nodes[node as usize].ops;
@@ -131,7 +131,7 @@ impl Copy<'_> {
     }
 
     /// The loop once for the whole box: carried slot `j` becomes a vector of the lanes' values,
-    /// read back per lane by component.
+    /// read back per sample by component.
     fn fuse(&mut self, loop_node: u32) -> Outcome<u32> {
         if let Some(&held) = self.fused.get(&loop_node) {
             return Ok(held);
@@ -291,22 +291,22 @@ impl Copy<'_> {
     }
 }
 
-/// The sink set of the box's entry: each sink once per lane of the box.
+/// The sink set of the box's entry: each sink once per sample of the box.
 fn boxed_sinks(ctx: &mut Ctx, sinks: &[u32], boxed: BoxSpec) -> Outcome<Vec<u32>> {
     let varies = varying_nodes(ctx, sinks, boxed.axis)?;
-    let lane = ctx.make("SampleIndex", "i32", &[], None, &[], "()")?;
-    let lane_type = type_parts(ctx, lane);
+    let sample = ctx.make("SampleIndex", "i32", &[], None, &[], "()")?;
+    let sample_type = type_parts(ctx, sample);
     let mut copy = Copy {
         ctx,
         varies,
         boxed,
-        lane_nodes: vec![lane],
+        lane_nodes: vec![sample],
         memo: HashMap::new(),
         fused: HashMap::new(),
     };
     for k in 1..copy.boxed.lanes {
-        let step = copy.constant(k as i64 * copy.boxed.stride, &lane_type)?;
-        let lane_k = copy.op("add", &lane_type, &[lane, step])?;
+        let step = copy.constant(k as i64 * copy.boxed.stride, &sample_type)?;
+        let lane_k = copy.op("add", &sample_type, &[sample, step])?;
         copy.lane_nodes.push(lane_k);
     }
     let mut stores = vec![];
@@ -337,16 +337,16 @@ fn boxed_sinks(ctx: &mut Ctx, sinks: &[u32], boxed: BoxSpec) -> Outcome<Vec<u32>
 
 /// The box a kernel's plain entry is written with.
 pub struct ChosenBox {
-    /// The lane axis the box runs along.
+    /// The sample axis the box runs along.
     pub axis: usize,
     /// How many lanes the box holds.
     pub lanes: i64,
-    /// How many flat lanes apart two neighbouring box lanes are.
+    /// How many flat samples apart two neighbouring box lanes are.
     pub stride: i64,
 }
 
-/// Whether the kernel can be written boxed: every commit is a scalar write of the lane's own column, and every node is local to
-/// its lane (no read of a per-lane input but a scalar one, no loop that exits, counts, commits or nests, no carried value but a
+/// Whether the kernel can be written boxed: every commit is a scalar write of the sample's own column, and every node is local to
+/// its sample (no read of a per-sample input but a scalar one, no loop that exits, counts, commits or nests, no carried value but a
 /// scalar real, no dispatch or random draw).
 fn boxable(ctx: &Ctx, sinks: &[u32]) -> Outcome<bool> {
     for &sink in sinks {
@@ -363,8 +363,8 @@ fn boxable(ctx: &Ctx, sinks: &[u32]) -> Outcome<bool> {
             .iter()
             .any(|class| is_a(ctx, node, class))
             || in_kinds(ctx, node, |kind| konst("RANDOM_OPS").contains(&kind))?
-            || (is_a(ctx, node, "Leaf") && !lane_local_leaf(ctx, node)?)
-            || (is_a(ctx, node, "Loop") && !lane_local_loop(ctx, node)?)
+            || (is_a(ctx, node, "Leaf") && !sample_local_leaf(ctx, node)?)
+            || (is_a(ctx, node, "Loop") && !sample_local_loop(ctx, node)?)
         {
             return Ok(false);
         }
@@ -372,16 +372,16 @@ fn boxable(ctx: &Ctx, sinks: &[u32]) -> Outcome<bool> {
     Ok(true)
 }
 
-/// Whether a leaf is one a box can share: not a per-lane plane (an input holding a value of rank one or more, a mutable)
+/// Whether a leaf is one a box can share: not a per-sample plane (an input holding a value of rank one or more, a mutable)
 /// or a terminated flag.
-fn lane_local_leaf(ctx: &Ctx, leaf: u32) -> Outcome<bool> {
+fn sample_local_leaf(ctx: &Ctx, leaf: u32) -> Outcome<bool> {
     let role = ctx.str_field(leaf, "role")?;
     let value_plane = role == "plane_in" && !ctx.nodes[leaf as usize].shape.is_empty();
     Ok(!(value_plane || matches!(role.as_str(), "mutable" | "terminated")))
 }
 
 /// Whether a loop is one a box can fuse: it runs a fixed count, commits nothing, holds no loop inside and carries scalar reals.
-fn lane_local_loop(ctx: &Ctx, lp: u32) -> Outcome<bool> {
+fn sample_local_loop(ctx: &Ctx, lp: u32) -> Outcome<bool> {
     if ctx.field(lp, "exit_cond")? != Val::None
         || ctx.field(lp, "count")? != Val::None
         || !refs(ctx, lp, "body_sinks")?.is_empty()

@@ -67,7 +67,7 @@ fn counted_loop(
 /// that commits it.
 fn smallest_graph(c: &mut Ctx, class: &str) -> Vec<u32> {
     let x = plane_in(c, "x", "f64").unwrap();
-    let lane = node(c, "SampleIndex", "i32", &[], "()");
+    let sample = node(c, "SampleIndex", "i32", &[], "()");
     let out = |c: &mut Ctx, value| vec![commit(c, "y", value).unwrap()];
     match class {
         "Node" => {
@@ -89,7 +89,7 @@ fn smallest_graph(c: &mut Ctx, class: &str) -> Vec<u32> {
             );
             out(c, n)
         }
-        "SampleIndex" => out(c, lane),
+        "SampleIndex" => out(c, sample),
         "SamplePosition" => {
             let at = node(c, "SamplePosition", "f64", &[], "()");
             out(c, at)
@@ -105,7 +105,7 @@ fn smallest_graph(c: &mut Ctx, class: &str) -> Vec<u32> {
         }
         "At" => {
             let wide = plane_in_shaped(c, "w", "f64", &[4]).unwrap();
-            let element = node(c, "At", "f64", &[wide, lane], "()");
+            let element = node(c, "At", "f64", &[wide, sample], "()");
             out(c, element)
         }
         "Sample" => {
@@ -136,7 +136,7 @@ fn smallest_graph(c: &mut Ctx, class: &str) -> Vec<u32> {
             c,
             "Update",
             "f64",
-            &[x, lane],
+            &[x, sample],
             "(('name', 'acc'), ('op', 'add'), ('reduced', None))",
         )],
         "ReduceSamples" => {
@@ -164,7 +164,7 @@ fn smallest_graph(c: &mut Ctx, class: &str) -> Vec<u32> {
                     "f64",
                     &[4],
                     None,
-                    &[lane, flag, x],
+                    &[sample, flag, x],
                     "(('name', 't'), ('width', 1))",
                 )
                 .unwrap()]

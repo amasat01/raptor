@@ -335,7 +335,7 @@ pub fn param_cells(c: &Ctx, w: u32) -> R<Vec<String>> {
     Ok(out)
 }
 
-/// The matrix input planes the walk reads only through `at`, sorted by name: their column count is the caller's, not the lane
+/// The matrix input planes the walk reads only through `at`, sorted by name: their column count is the caller's, not the sample
 /// count.
 pub fn gather_mats(c: &Ctx, w: u32) -> R<Vec<String>> {
     let (mut direct, mut crossed) = (vec![], vec![]);
@@ -482,7 +482,7 @@ pub unsafe extern "C" fn rw_cost_is_library_call(
     guard(ctx, |c| flag_out(out, in_kinds(c, node, library_kind)?))
 }
 
-/// Whether the node is a linear-algebra node that branches per lane; see `raptor_wings.h`.
+/// Whether the node is a linear-algebra node that branches per sample; see `raptor_wings.h`.
 ///
 /// # Safety
 /// `ctx` is a live context from the IR door, or null (then the call refuses); every other pointer is valid for the reads and writes `raptor_wings.h` gives it, and a list or text buffer holds `cap` elements.
@@ -731,15 +731,15 @@ pub unsafe extern "C" fn rw_key_run_in_kernel(
 }
 
 /// The key run of a sink: `found` 0 for none, else the form (1 proven, 2 sorted, 3 tested), the
-/// width and whether a block of lanes shares it.
+/// width and whether a block of samples shares it.
 #[repr(C)]
 pub struct KeyRunAnswer {
     /// 1 when the sink has a key run, else 0.
     pub found: c_int,
     /// How the key moves (`RW_KEY_*` in the header).
     pub form: c_int,
-    /// How many consecutive lanes the run covers.
+    /// How many consecutive samples the run covers.
     pub width: i64,
-    /// 1 when the key is constant over a block of lanes, else 0.
+    /// 1 when the key is constant over a block of samples, else 0.
     pub block: c_int,
 }

@@ -1,0 +1,8 @@
+    table: lookup f64
+    where: plane_in int32 (index)
+    w: plane_in f64[2,2]
+    %2: i32 = astype(where, i32)
+    %4: f64 = table.at(%2)
+    %7: f64[2] = Op.vec(1.0, 2.0)
+    %8 = w @ %7
+    y = %4 * %8                     # mutable

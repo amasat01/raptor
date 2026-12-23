@@ -1,0 +1,16 @@
+[package]
+name = "raptor_door"
+version = "0.0.1"
+edition = "2021"
+license = "Apache-2.0"
+
+# Declarations only: the symbols resolve at the final link against raptor_ir and raptor_wings. The records are read and
+# written with the codec.
+[dependencies]
+codec = { path = "../codec" }
+
+[dev-dependencies]
+raptor_door_gen = { path = "gen" }
+# the implementations the declarations resolve against in the test binaries
+raptor_ir = { path = "../ir" }
+raptor_wings = { path = "../wings" }

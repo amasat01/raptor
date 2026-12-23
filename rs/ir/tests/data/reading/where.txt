@@ -1,0 +1,5 @@
+    x: array float64
+    %2: bool = x > 0.0
+    %3: float64 = -x
+    %4 = where(%2, x, %3)
+    y = %4                  # Mutable

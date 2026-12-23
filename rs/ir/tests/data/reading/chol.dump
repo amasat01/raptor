@@ -1,0 +1,7 @@
+raptor.ir.dump/3
+n|Leaf|f64|(3, 3)|None|()|(('kind', 'vocab_read'), ('role', 'plane_in'), ('name', 'a'), ('quantity', None), ('wire_index', 0), ('sorted', False), ('axes', ()))
+n|Leaf|f64|(3,)|None|()|(('kind', 'vocab_read'), ('role', 'plane_in'), ('name', 'b'), ('quantity', None), ('wire_index', 0), ('sorted', False), ('axes', ()))
+n|Op|f64|(3, 3)|'chol_factor'|(#0,)|(('kind', 'chol'), ('literal', None))
+n|Op|f64|(3,)|None|(#2, #1)|(('kind', 'cho_solve'), ('literal', None))
+n|Assign|f64|(3,)|None|(#3,)|(('kind', 'assign'), ('role', 'mutable'), ('name', 'y'), ('axes', ()))
+root|#4

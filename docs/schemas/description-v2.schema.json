@@ -1,0 +1,847 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/amasat01/raptor/raw/main/docs/schemas/description-v2.schema.json",
+  "title": "Unit description (schema v2)",
+  "description": "The JSON description of one unit that a backend writes into a build record when it builds the unit; the front end and the run-time read it. It carries no version member: the library's identity carries the version. A member the description does not list is refused; members whose value the reader does not check are described as such.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "address_bytes",
+    "reads_first",
+    "planes",
+    "loads",
+    "targets"
+  ],
+  "properties": {
+    "address_bytes": {
+      "enum": [
+        4,
+        8
+      ],
+      "description": "The width of an element index of the unit, in bytes."
+    },
+    "reads_first": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "uniqueItems": true,
+      "description": "The planes the kernel reads before it writes them. The reader requires the names sorted and unique; the schema states only unique."
+    },
+    "planes": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "uniqueItems": true,
+      "description": "Every plane the kernel binds, over all its stages and group members. The reader requires the names sorted and unique; the schema states only unique."
+    },
+    "loads": {
+      "type": "string",
+      "description": "The backend whose runtime loads the unit, as a user reads its name."
+    },
+    "targets": {
+      "type": "object",
+      "description": "The record of each target of the build, by target id. The reader requires the ids sorted; JSON Schema cannot state an order or a repeated member.",
+      "additionalProperties": {
+        "$ref": "#/$defs/target"
+      }
+    },
+    "kernel": {
+      "type": "string",
+      "description": "The entry-point name of the unit."
+    },
+    "precision": {
+      "enum": [
+        "float64",
+        "float32",
+        "emulated"
+      ],
+      "description": "The real scalar type the unit was lowered for."
+    },
+    "exec_access": {
+      "enum": [
+        "sample_local",
+        "cross_sample_read",
+        "cross_sample_write"
+      ],
+      "description": "How the body touches sample-local versus cross-sample data."
+    },
+    "digest": {
+      "type": "string",
+      "description": "Digest of the unit's body."
+    },
+    "params": {
+      "type": "array",
+      "description": "The uniform scalar parameters.",
+      "items": {
+        "type": "object",
+        "required": [
+          "name",
+          "dtype"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "dtype": {
+            "enum": [
+              "float",
+              "int"
+            ]
+          }
+        }
+      }
+    },
+    "dispatch": {
+      "type": "array",
+      "description": "The dispatch groups of the body.",
+      "items": {
+        "type": "object",
+        "required": [
+          "name",
+          "K",
+          "strategy"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "K": {
+            "type": "integer"
+          },
+          "strategy": {
+            "enum": [
+              "predicated",
+              "switch",
+              "segmented",
+              "auto"
+            ]
+          },
+          "static_selector": {
+            "type": "boolean"
+          },
+          "selector_reads": {
+            "type": "array"
+          },
+          "units": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "planes_written": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "buffers": {
+      "type": "array",
+      "description": "Read-only lookup buffers; the lowering writes an empty list."
+    },
+    "terminated_readonly": {
+      "type": "boolean",
+      "description": "Whether the kernel only reads the terminated mask."
+    },
+    "mutables": {
+      "type": "array",
+      "description": "The writable per-sample slots.",
+      "items": {
+        "type": "object",
+        "required": [
+          "name",
+          "dtype",
+          "width"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "dtype": {
+            "enum": [
+              "int",
+              "int32",
+              "uint32",
+              "uint64",
+              "scalar",
+              "vector",
+              "matrix",
+              "tensor"
+            ]
+          },
+          "width": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "default": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "shape": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          },
+          "prior": {
+            "type": "boolean"
+          }
+        }
+      }
+    },
+    "arg_widths": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "integer"
+      },
+      "description": "Per-name flat width of each slot."
+    },
+    "arg_shapes": {
+      "type": "object",
+      "additionalProperties": {
+        "type": [
+          "integer",
+          "null"
+        ]
+      },
+      "description": "Per-name flat length of each slot; null for a plane of a run-time length."
+    },
+    "arg_dtypes": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      },
+      "description": "Per-name wire dtype of each slot."
+    },
+    "slot_shapes": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "array",
+        "items": {
+          "type": "integer"
+        }
+      },
+      "description": "Per-name static shape of each slot."
+    },
+    "arg_mirrors": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      },
+      "description": "Per-name mirror the slot is passed as."
+    },
+    "wide_inputs": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "plane_outputs": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "zeroed_outputs": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "arg_spec": {
+      "type": "array",
+      "description": "The slots in binding order as [role, name] pairs.",
+      "items": {
+        "type": "array",
+        "minItems": 2,
+        "maxItems": 2,
+        "prefixItems": [
+          {
+            "enum": [
+              "mutable",
+              "plane_in",
+              "lookup",
+              "plane_out",
+              "uniform",
+              "terminated",
+              "wide_in",
+              "nsamples",
+              "out",
+              "extent"
+            ]
+          },
+          {
+            "type": "string"
+          }
+        ],
+        "items": false
+      }
+    },
+    "launch": {
+      "type": "object",
+      "description": "The launch shape of the unit. The reader refuses a box here: a target's box is targets.<id>.box. Other members are not refused by the reader.",
+      "not": {
+        "required": [
+          "box"
+        ]
+      },
+      "properties": {
+        "sample_space": {
+          "type": "object",
+          "description": "The logical shape of the flat sample axis, row-major, the last axis fastest; group is the compaction unit.",
+          "required": [
+            "axes",
+            "group"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "axes": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "label",
+                  "extent"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "label": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "extent": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "minimum": 1
+                  }
+                }
+              }
+            },
+            "group": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        },
+        "wide": {
+          "type": "object",
+          "description": "Scratch planes laid out warp-tiled, by name.",
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "layout": {
+                "const": "warp_tiled"
+              }
+            }
+          }
+        },
+        "index_set": {
+          "type": "object",
+          "description": "A kernel over an index set: width is the bits of the sample-number map; the prefix form has no map and names in count the plane holding how many leading samples run.",
+          "required": [
+            "width"
+          ],
+          "properties": {
+            "width": {
+              "enum": [
+                32,
+                64
+              ]
+            },
+            "prefix": {
+              "type": "boolean"
+            },
+            "count": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        }
+      }
+    },
+    "stages": {
+      "type": "array",
+      "description": "A cut kernel: one record per stage, in order.",
+      "items": {
+        "$ref": "#/$defs/stage"
+      }
+    },
+    "team_planes": {
+      "type": "object",
+      "description": "Scratch planes the team stages work on, by name.",
+      "additionalProperties": {
+        "$ref": "#/$defs/teamPlane"
+      }
+    },
+    "keyed": {
+      "type": "object",
+      "description": "Keyed planes the runtime owns between stages, by name.",
+      "additionalProperties": {
+        "$ref": "#/$defs/keyed"
+      }
+    },
+    "index_planes": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "sorted_inputs": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "unused_planes": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "slots": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Slot names of the unit."
+    },
+    "plane_axes": {
+      "type": "object",
+      "description": "Per output plane declared with named axes: its payload shape and the axes it is bound over.",
+      "additionalProperties": {
+        "type": "object"
+      }
+    },
+    "derivative": {
+      "type": "object",
+      "description": "Present for a derivative unit."
+    },
+    "exec_op": {
+      "description": "A member the lowering states when the unit has it; the reader accepts it under this name and checks no value."
+    },
+    "plane_names": {
+      "description": "A member the lowering states when the unit has it; the reader accepts it under this name and checks no value."
+    },
+    "finish": {
+      "description": "A member the lowering states when the unit has it; the reader accepts it under this name and checks no value."
+    },
+    "param_planes": {
+      "description": "A member the lowering states when the unit has it; the reader accepts it under this name and checks no value."
+    },
+    "steps_plane": {
+      "description": "A member the lowering states when the unit has it; the reader accepts it under this name and checks no value."
+    },
+    "cell_plane": {
+      "description": "A member the lowering states when the unit has it; the reader accepts it under this name and checks no value."
+    },
+    "cells": {
+      "description": "A member the lowering states when the unit has it; the reader accepts it under this name and checks no value."
+    },
+    "companions": {
+      "description": "A member the lowering states when the unit has it; the reader accepts it under this name and checks no value."
+    },
+    "counts": {
+      "description": "A member the lowering states when the unit has it; the reader accepts it under this name and checks no value."
+    },
+    "winners": {
+      "description": "A member the lowering states when the unit has it; the reader accepts it under this name and checks no value."
+    },
+    "gradient_of": {
+      "description": "A member the lowering states when the unit has it; the reader accepts it under this name and checks no value."
+    },
+    "run_stores": {
+      "description": "A member the lowering states when the unit has it; the reader accepts it under this name and checks no value."
+    },
+    "adjoint_like": {
+      "description": "A member the lowering states when the unit has it; the reader accepts it under this name and checks no value."
+    },
+    "cotangent_of": {
+      "description": "A member the lowering states when the unit has it; the reader accepts it under this name and checks no value."
+    },
+    "next_of": {
+      "description": "A member the lowering states when the unit has it; the reader accepts it under this name and checks no value."
+    },
+    "tangent_of": {
+      "description": "A member the lowering states when the unit has it; the reader accepts it under this name and checks no value."
+    },
+    "gather_mats": {
+      "description": "A member the lowering states when the unit has it; the reader accepts it under this name and checks no value."
+    },
+    "broadcast": {
+      "description": "A member the lowering states when the unit has it; the reader accepts it under this name and checks no value."
+    },
+    "step_ops": {
+      "description": "A member the lowering states when the unit has it; the reader accepts it under this name and checks no value."
+    },
+    "fp64_ops_ir": {
+      "description": "A member the lowering states when the unit has it; the reader accepts it under this name and checks no value."
+    },
+    "entry_counts_finished": {
+      "description": "A member the lowering states when the unit has it; the reader accepts it under this name and checks no value."
+    },
+    "plane_meta": {
+      "description": "A member the lowering states when the unit has it; the reader accepts it under this name and checks no value."
+    },
+    "records": {
+      "description": "A member the lowering states when the unit has it; the reader accepts it under this name and checks no value."
+    },
+    "rows": {
+      "description": "A member the lowering states when the unit has it; the reader accepts it under this name and checks no value."
+    },
+    "param_shapes": {
+      "description": "A member the lowering states when the unit has it; the reader accepts it under this name and checks no value."
+    },
+    "lanes": {
+      "description": "A member the lowering states when the unit has it; the reader accepts it under this name and checks no value."
+    },
+    "dispatch_costs": {
+      "description": "A member the lowering states when the unit has it; the reader accepts it under this name and checks no value."
+    },
+    "refine_planes": {
+      "description": "A member the lowering states when the unit has it; the reader accepts it under this name and checks no value."
+    },
+    "time_planes": {
+      "description": "A member the lowering states when the unit has it; the reader accepts it under this name and checks no value."
+    },
+    "contractions": {
+      "description": "A member the lowering states when the unit has it; the reader accepts it under this name and checks no value."
+    },
+    "source": {
+      "description": "A member the lowering states when the unit has it; the reader accepts it under this name and checks no value."
+    },
+    "cell_row": {
+      "description": "A member the lowering states when the unit has it; the reader accepts it under this name and checks no value."
+    },
+    "scatter_chunks": {
+      "description": "A member the lowering states when the unit has it; the reader accepts it under this name and checks no value."
+    },
+    "derived": {
+      "description": "A member the lowering states when the unit has it; the reader accepts it under this name and checks no value."
+    },
+    "door_made": {
+      "description": "A member the lowering states when the unit has it; the reader accepts it under this name and checks no value."
+    },
+    "schema_version": {
+      "not": {},
+      "description": "Never stated: a document that states schema_version is a sidecar of the 0.7 line, and fails this schema."
+    }
+  },
+  "$defs": {
+    "target": {
+      "type": "object",
+      "description": "What one target makes of the unit. A target states entry, box, steps_reverse and facts; block, team and plan appear only when the target's library states them; format, figures, measured, stated, seconds and complaint are added by the publish of a build, all six together or none.",
+      "required": [
+        "entry",
+        "box",
+        "steps_reverse",
+        "facts"
+      ],
+      "properties": {
+        "entry": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The entry the target's code is called by, when it has one."
+        },
+        "box": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "description": "The target's thread box: each thread computes T samples differing only along sample axis axis, stride flat samples apart.",
+          "properties": {
+            "axis": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "T": {
+              "type": "integer",
+              "minimum": 2
+            },
+            "stride": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        },
+        "steps_reverse": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "description": "The target's reverse steps table, null for none."
+        },
+        "facts": {
+          "type": "object",
+          "description": "The facts the serving library states of the unit, by name."
+        },
+        "block": {
+          "description": "The threads of a block of a form only this target's library writes."
+        },
+        "team": {
+          "description": "The team of that block, {threads, lanes, warps}."
+        },
+        "plan": {
+          "description": "The members of the description this target states in place of the shared ones."
+        },
+        "format": {
+          "type": "string",
+          "description": "The format of what the target's build made."
+        },
+        "figures": {
+          "type": "object",
+          "description": "The figures the build's tools stated."
+        },
+        "measured": {
+          "description": "What the build measured of the launch; null when nothing was measured."
+        },
+        "stated": {
+          "type": "object",
+          "description": "What the target's machine stated of itself for the build."
+        },
+        "seconds": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "The seconds the build call took."
+        },
+        "complaint": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "What the build's compiler said while it succeeded."
+        }
+      },
+      "additionalProperties": false,
+      "dependentRequired": {
+        "format": [
+          "format",
+          "figures",
+          "measured",
+          "stated",
+          "seconds",
+          "complaint"
+        ],
+        "figures": [
+          "format",
+          "figures",
+          "measured",
+          "stated",
+          "seconds",
+          "complaint"
+        ],
+        "measured": [
+          "format",
+          "figures",
+          "measured",
+          "stated",
+          "seconds",
+          "complaint"
+        ],
+        "stated": [
+          "format",
+          "figures",
+          "measured",
+          "stated",
+          "seconds",
+          "complaint"
+        ],
+        "seconds": [
+          "format",
+          "figures",
+          "measured",
+          "stated",
+          "seconds",
+          "complaint"
+        ],
+        "complaint": [
+          "format",
+          "figures",
+          "measured",
+          "stated",
+          "seconds",
+          "complaint"
+        ]
+      }
+    },
+    "stage": {
+      "type": "object",
+      "description": "One stage of a cut kernel: the unit that runs it with its own description (itself a unit description, which the reader checks), the cells it reads and stores, and for a team stage its team.",
+      "required": [
+        "description"
+      ],
+      "properties": {
+        "kernel": {
+          "type": "string"
+        },
+        "description": {
+          "$ref": "#"
+        },
+        "cells_in": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "cells_out": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "team": {
+          "$ref": "#/$defs/team"
+        }
+      }
+    },
+    "team": {
+      "type": "object",
+      "description": "A team stage: its threads, lanes and warps, and the grid it runs over (a block is a team lane by default, a key of a block sum, a chunk of samples, or a cell of the plane named by of).",
+      "required": [
+        "threads"
+      ],
+      "properties": {
+        "threads": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "lanes": {
+          "type": "integer",
+          "minimum": 2
+        },
+        "warps": {
+          "type": "integer",
+          "minimum": 2
+        },
+        "groups": {
+          "type": "integer",
+          "minimum": 2
+        },
+        "grid": {
+          "enum": [
+            "keys",
+            "chunks",
+            "targets"
+          ]
+        },
+        "keyed": {
+          "$ref": "#/$defs/keyed"
+        },
+        "of": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "status": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "teamPlane": {
+      "type": "object",
+      "description": "One scratch plane of a team stage: size elements of dtype for each sample, or for each key (keys), each target cell (per_target) or once for the whole run (once). fill is what the plane holds at the start of every run.",
+      "required": [
+        "dtype",
+        "size"
+      ],
+      "properties": {
+        "dtype": {
+          "enum": [
+            "real",
+            "int64",
+            "int32",
+            "uint32",
+            "uint64",
+            "bool",
+            "emulated_partial"
+          ]
+        },
+        "size": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "layout": {
+          "const": "plane_major"
+        },
+        "keys": {
+          "$ref": "#/$defs/keyed"
+        },
+        "per_target": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "once": {
+          "const": true
+        },
+        "fill": {
+          "type": "integer"
+        }
+      },
+      "additionalProperties": false
+    },
+    "keyed": {
+      "type": "object",
+      "description": "A keyed plane: width payload entries over the kept sample axes; axes lists [label, extent] pairs (null for an unlabeled axis or a run-time extent); payload is the shape of one key's payload. Members beyond these are not refused by the reader.",
+      "required": [
+        "width",
+        "axes"
+      ],
+      "properties": {
+        "width": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "axes": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 2,
+            "prefixItems": [
+              {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 1
+              }
+            ],
+            "items": false
+          }
+        },
+        "payload": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 1
+          }
+        }
+      }
+    }
+  }
+}

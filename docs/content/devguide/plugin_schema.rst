@@ -36,8 +36,7 @@ and the sidecar itself, annotated:
      "pattern": "pure",
      "aether_abi": "aether-abi/1",
      "kernel": "raptor_kernel",
-     "per_sample": ["r_max"],
-     "arg_spec": [["nsamples", "N"], ["per_sample", "r_max"], ["mutable", "fired"]]
+     "arg_spec": [["nsamples", "N"], ["plane_in", "r_max"], ["mutable", "fired"]]
    }
 
 Reading it top to bottom: this artifact is PTX-format (:ref:`role-vocab`
@@ -49,7 +48,7 @@ layout ``aether-abi/1``, exposes the entry point ``raptor_kernel`` (the one
 name every artifact exports, see ``kernel`` below), and
 ``arg_spec`` is the exact, ordered list of arguments a loader must bind to
 call it — each a ``[role, name]`` pair. A **role** (``nsamples``,
-``per_sample``, ``mutable``, and 6 others) says *what kind* of argument a
+``plane_in``, ``mutable``, and 6 others) says *what kind* of argument a
 name is; :ref:`role-vocab` below is the complete list.
 
 When you have several kernels to deploy together, one **manifest**
@@ -83,10 +82,10 @@ definitions are the two JSON Schema files (draft 2020-12) shipped alongside this
 page:
 
 * :download:`manifest-v1.schema.json </schemas/manifest-v1.schema.json>`
-* :download:`sidecar-v1.schema.json </schemas/sidecar-v1.schema.json>`
+* :download:`description-v2.schema.json </schemas/description-v2.schema.json>` (the unit description)
 
-The schema version is single-sourced from :data:`raptor.schema.manifest.SCHEMA_VERSION`
-(Python; re-exported as ``eagle.roles.SCHEMA_VERSION``) ≡
+The schema version is single-sourced from the ``schema.SCHEMA_VERSION`` row of ``rs/core/data/core.json``
+(Rust: ``rcore::facts``) ≡
 ``plugin/roles.h::kPluginSchemaVersion`` (C++); its current frozen value is
 **1**.
 
@@ -121,13 +120,12 @@ The arg_spec role vocabulary
 ----------------------------
 
 ``arg_spec`` is an ordered list of two-element ``[role, name]`` arrays — **role
-first**. ``role`` is one of these **12 canonical arg-spec roles (schema v1)**.
+first**. ``role`` is one of these **9 canonical arg-spec roles (schema v1)**.
 This set is the single source of truth, enumerated identically in
 ``plugin/roles.h::kPluginArgRoles`` (C++) and :data:`eagle.roles.ROLES` (Python),
 and pinned by the cross-check test ``python/tests/test_roles_vocab.py``. The
-first 9 were present at the schema-v1 freeze; ``wide_in``, ``wide_out`` and
-``accum_out`` were added later, additively — admitting a role is not a wire
-shape change, so none of the three needed a ``schema_version`` bump.
+first 9 were present at the schema-v1 freeze; ``wide_in`` and ``plane_out`` were added later, additively — admitting a role is
+not a wire shape change, so neither needed a ``schema_version`` bump.
 
 .. list-table::
    :header-rows: 1
@@ -137,14 +135,10 @@ shape change, so none of the three needed a ``schema_version`` bump.
      - Meaning
    * - ``out``
      - The plugin's output sink (the vector ``outVec`` accumulate slot).
-   * - ``vec_in``
-     - A named vector input (from ``vector_inputs``).
-   * - ``mat_in``
-     - A matrix input to a **pure** or **vector** kernel (see the note below;
+   * - ``plane_in``
+     - A named input read per sample, whatever the rank of its value (the slot's entry of ``slot_shapes`` states it); a matrix input to a **pure** or **vector** kernel is one (see the note below;
        vector twin — a returning kind's ``Matrix[R, C]`` vocabulary
        field, exercised by the code generator's own round-trip suite).
-   * - ``per_sample``
-     - A named per-sample scalar input (from ``per_sample``).
    * - ``lookup``
      - A read-only lookup buffer, bound by value as a flat handle (from
        ``buffers``).
@@ -162,23 +156,18 @@ shape change, so none of the three needed a ``schema_version`` bump.
        runtime quantity baked into the kernel's own row arithmetic, never the
        ABI, so it rides its own binding path rather than reusing
        ``lookup``/``buffers``.
-   * - ``wide_out``
-     - A named wide-buffer output: the VJP scatter-gradient counterpart to
-       ``wide_in``, bound through the same by-value handle ABI.
-   * - ``accum_out``
-     - The cross-sample accumulate plane a ``cross_sample_write`` body (the
-       v2 execution axis below) writes into — construction-identical to
-       ``wide_out``'s plain scalar-handle ABI, kept as its own name so the
-       exec-placement logic can refer to it distinctly.
+   * - ``plane_out``
+     - An array the body writes, bound through the same by-value handle ABI as ``wide_in``. The arrays the run zeroes before it
+       starts (the cross-sample accumulate arrays a ``cross_sample_write`` body writes into, see the v2 execution axis below)
+       are the ones the sidecar lists in ``zeroed_outputs``; a store target is not zeroed.
 
-The per-kind subsets (vector = 6, pure = 8 roles) union to exactly this set of
-12.
+The per-kind subsets union to exactly this set.
 
 .. note::
 
-   ``mat_in`` is a **valid** schema-v1 role recognized by every loader; the
+   A ``plane_in`` of rank two is a **valid** schema-v1 slot recognized by every loader; the
    reference C++ host ``inject()`` (``plugin/host_registry.h``, CPU) packs it
-   identically to ``vec_in`` (a matrix GRef is a width-``R*C`` vector GRef, so
+   identically to a ``plane_in`` of rank one (a matrix GRef is a width-``R*C`` vector GRef, so
    it rides the same ``GRefMirror``), so a matrix pure **or** vector kernel
    host-round-trips today (``test_matrix_pure_to_host_matches_direct``
    / ``test_matrix_vector_to_host_matches_direct``). The device

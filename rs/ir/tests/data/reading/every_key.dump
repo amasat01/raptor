@@ -1,0 +1,259 @@
+raptor.ir.dump/3
+n|Leaf|f64|()|None|()|(('kind', 'vocab_read'), ('role', 'plane_in'), ('name', 'x'), ('quantity', None), ('wire_index', 0), ('sorted', False), ('axes', ()))
+n|Leaf|f64|()|None|()|(('kind', 'uniform'), ('role', 'uniform'), ('name', 'lim'), ('quantity', None), ('wire_index', 0), ('sorted', False), ('axes', ()))
+n|LoopIndex|i32|()|None|()|(('depth', 0), ('name', '_k'), ('bounds', (0, 7)))
+n|LoopCarry|f64|()|None|()|(('depth', 0), ('slot', 0), ('name', 's'))
+n|Const|f64|()|None|()|(('literal', 1.2),)
+n|Op|f64|()|None|(#3, #4)|(('kind', 'mul'), ('literal', None))
+n|Op|bool|()|None|(#5, #1)|(('kind', 'gt'), ('literal', None))
+n|Const|f64|()|None|()|(('literal', 1.2),)
+n|Op|f64|()|None|(#3, #7)|(('kind', 'mul'), ('literal', None))
+n|Loop|f64|()|None|(#0, #7, #4, #1)|(('index', #2), ('carries', (#3,)), ('nexts', (#8,)), ('start', 0), ('stop', 8), ('step', 1), ('trip', 8), ('carry_count', 1), ('body_sinks', ()), ('_body_key', None), ('exit_cond', #6), ('exit_values', (#3,)), ('count', None), ('count_tail', False), ('dynamic', None), ('_free_end', 4))
+n|Leaf|f64|()|None|()|(('kind', 'vocab_read'), ('role', 'plane_in'), ('name', 'a'), ('quantity', None), ('wire_index', 0), ('sorted', False), ('axes', ()))
+n|Leaf|f64|()|None|()|(('kind', 'vocab_read'), ('role', 'plane_in'), ('name', 'b'), ('quantity', None), ('wire_index', 0), ('sorted', False), ('axes', ()))
+n|Leaf|i32|()|None|()|(('kind', 'vocab_read'), ('role', 'plane_in'), ('name', 'i'), ('quantity', None), ('wire_index', 0), ('sorted', False), ('axes', ()))
+n|Leaf|bool|()|None|()|(('kind', 'vocab_read'), ('role', 'plane_in'), ('name', 'p'), ('quantity', None), ('wire_index', 0), ('sorted', False), ('axes', ()))
+n|Leaf|f64|(3,)|None|()|(('kind', 'vocab_read'), ('role', 'plane_in'), ('name', 'v'), ('quantity', None), ('wire_index', 0), ('sorted', False), ('axes', ()))
+n|Leaf|f64|(3,)|None|()|(('kind', 'vocab_read'), ('role', 'plane_in'), ('name', 'w'), ('quantity', None), ('wire_index', 0), ('sorted', False), ('axes', ()))
+n|Leaf|f64|(4,)|None|()|(('kind', 'vocab_read'), ('role', 'plane_in'), ('name', 'q'), ('quantity', None), ('wire_index', 0), ('sorted', False), ('axes', ()))
+n|Leaf|f64|(3, 3)|None|()|(('kind', 'vocab_read'), ('role', 'plane_in'), ('name', 'm'), ('quantity', None), ('wire_index', 0), ('sorted', False), ('axes', ()))
+n|Leaf|f64|()|None|()|(('kind', 'vocab_read'), ('role', 'wide_in'), ('name', 'wi'), ('quantity', None), ('wire_index', 0), ('sorted', False), ('axes', ()))
+n|Leaf|f32|()|None|()|(('kind', 'vocab_read'), ('role', 'plane_in'), ('name', 'f'), ('quantity', None), ('wire_index', 0), ('sorted', False), ('axes', ()))
+n|Leaf|i64|()|None|()|(('kind', 'vocab_read'), ('role', 'plane_in'), ('name', 'l'), ('quantity', None), ('wire_index', 0), ('sorted', False), ('axes', ()))
+n|Leaf|uint32|()|None|()|(('kind', 'vocab_read'), ('role', 'plane_in'), ('name', 'u'), ('quantity', None), ('wire_index', 0), ('sorted', False), ('axes', ()))
+n|Leaf|uint64|()|None|()|(('kind', 'vocab_read'), ('role', 'plane_in'), ('name', 'uu'), ('quantity', None), ('wire_index', 0), ('sorted', False), ('axes', ()))
+n|Leaf|bool|()|None|()|(('kind', 'terminated'), ('role', 'terminated'), ('name', 't'), ('quantity', None), ('wire_index', 0), ('sorted', False), ('axes', ()))
+n|Update|f64|()|None|(#10,)|(('kind', 'update'), ('role', 'scratch'), ('name', 's'), ('op', 'store'), ('conflict', 'unique'), ('summation', 'auto'), ('order', 'any'), ('returns_old', False), ('reduced', None), ('edge', 'unchecked'), ('axes', ()))
+n|AxisExtent|i32|()|None|(#16,)|(('axis', 0),)
+n|SamplePosition|i32|()|None|()|()
+n|Leaf|f64|(4,)|None|()|(('kind', 'table_read'), ('role', 'lookup'), ('name', 'tb'), ('quantity', None), ('wire_index', 0), ('sorted', False), ('axes', ()))
+n|Sample|f64|()|None|(#27, #10)|(('kind', 'sample'), ('literal', None), ('filter', 'linear'), ('edge', 'clamp'), ('hardware', False))
+n|TapeWrite|f64|(4,)|None|(#12, #9, #10)|(('kind', 'tape_write'), ('role', 'out'), ('name', 'tp'), ('width', 1))
+n|Finish|bool|()|None|(#13,)|(('kind', 'finish'), ('role', 'terminated'), ('name', 'fin'))
+n|LoopCount|i32|()|None|(#9,)|(('kind', 'loop_count'), ('literal', None))
+n|Scratch|f64|()|None|()|(('kind', 'scratch'), ('role', 'scratch'), ('name', 'sc'), ('quantity', None), ('wire_index', 0), ('sorted', False), ('axes', (('a', 4),)))
+n|Update|f64|()|None|(#10,)|(('kind', 'update'), ('role', 'plane_out'), ('name', 'acc_min'), ('op', 'min'), ('conflict', 'unique'), ('summation', 'auto'), ('order', 'any'), ('returns_old', False), ('reduced', None), ('edge', 'unchecked'), ('axes', ()))
+n|Update|f64|()|None|(#10,)|(('kind', 'update'), ('role', 'plane_out'), ('name', 'acc_max'), ('op', 'max'), ('conflict', 'unique'), ('summation', 'auto'), ('order', 'any'), ('returns_old', False), ('reduced', None), ('edge', 'unchecked'), ('axes', ()))
+n|Update|f64|()|None|(#10,)|(('kind', 'update'), ('role', 'plane_out'), ('name', 'acc_exchange'), ('op', 'exchange'), ('conflict', 'unique'), ('summation', 'auto'), ('order', 'any'), ('returns_old', False), ('reduced', None), ('edge', 'unchecked'), ('axes', ()))
+n|ReduceSamples|f64|()|None|(#10,)|(('op', 'min'), ('key', None), ('count', None), ('contract', 'auto'), ('kept', ()), ('grid', ()))
+n|SampleSum|f64|()|None|(#10,)|(('kind', 'sample_sum'), ('role', 'plane_out'), ('name', 'ss_min'), ('op', 'min'), ('cell', 'ss_min'), ('columns', 1), ('contract', 'auto'))
+n|ReduceSamples|f64|()|None|(#10,)|(('op', 'max'), ('key', None), ('count', None), ('contract', 'auto'), ('kept', ()), ('grid', ()))
+n|SampleSum|f64|()|None|(#10,)|(('kind', 'sample_sum'), ('role', 'plane_out'), ('name', 'ss_max'), ('op', 'max'), ('cell', 'ss_max'), ('columns', 1), ('contract', 'auto'))
+n|ReduceSamples|f64|()|None|(#10,)|(('op', 'argmax'), ('key', None), ('count', None), ('contract', 'auto'), ('kept', ()), ('grid', ()))
+n|SampleSum|f64|()|None|(#10,)|(('kind', 'sample_sum'), ('role', 'plane_out'), ('name', 'ss_argmax'), ('op', 'argmax'), ('cell', 'ss_argmax'), ('columns', 1), ('contract', 'auto'))
+n|ReduceSamples|f64|()|None|(#10,)|(('op', 'argmin'), ('key', None), ('count', None), ('contract', 'auto'), ('kept', ()), ('grid', ()))
+n|SampleSum|f64|()|None|(#10,)|(('kind', 'sample_sum'), ('role', 'plane_out'), ('name', 'ss_argmin'), ('op', 'argmin'), ('cell', 'ss_argmin'), ('columns', 1), ('contract', 'auto'))
+n|GroupReduce|f64|()|None|(#10,)|(('op', 'min'), ('order', 'tree'))
+n|GroupReduce|f64|()|None|(#10,)|(('op', 'max'), ('order', 'tree'))
+n|GroupReduce|bool|()|None|(#13,)|(('op', 'any'), ('order', 'tree'))
+n|GroupReduce|bool|()|None|(#13,)|(('op', 'all'), ('order', 'tree'))
+n|GroupScan|f64|()|None|(#10,)|(('op', 'sum'), ('inclusive', True))
+n|Update|f64|()|None|(#10, #11)|(('kind', 'update'), ('role', 'plane_out'), ('name', 'acc_ce'), ('op', 'compare_exchange'), ('conflict', 'unique'), ('summation', 'auto'), ('order', 'any'), ('returns_old', False), ('reduced', None), ('edge', 'unchecked'), ('axes', ()))
+n|Barrier|bool|()|None|()|()
+n|GroupRank|i32|()|None|()|()
+n|GroupSize|i32|()|None|()|()
+n|Assign|f64|()|None|(#10,)|(('kind', 'assign'), ('role', 'mutable'), ('name', 'gy'), ('axes', ()))
+n|Group|bool|()|None|()|(('membership', 'axes'), ('count', None), ('grid', (('a', 4),)), ('axes', ('a',)), ('max_size', None), ('keys', None), ('scratch', ()), ('body_sinks', (#53,)))
+n|Op|f64|()|None|(#10, #10)|(('kind', 'max'), ('literal', None))
+n|Op|f64|()|None|(#10, #10)|(('kind', 'atan2'), ('literal', None))
+n|Op|f64|()|None|(#10, #10)|(('kind', 'hypot'), ('literal', None))
+n|Op|f64|()|None|(#10, #10)|(('kind', 'copysign'), ('literal', None))
+n|Op|f64|()|None|(#10, #10)|(('kind', 'fmod'), ('literal', None))
+n|Op|f64|()|None|(#10, #10)|(('kind', 'fdim'), ('literal', None))
+n|Op|f64|()|None|(#10,)|(('kind', 'abs'), ('literal', None))
+n|Op|f64|()|None|(#10,)|(('kind', 'rsqrt'), ('literal', None))
+n|Op|f64|()|None|(#10,)|(('kind', 'log'), ('literal', None))
+n|Op|f64|()|None|(#10,)|(('kind', 'tan'), ('literal', None))
+n|Op|f64|()|None|(#10,)|(('kind', 'tanh'), ('literal', None))
+n|Op|f64|()|None|(#10,)|(('kind', 'asin'), ('literal', None))
+n|Op|f64|()|None|(#10,)|(('kind', 'acos'), ('literal', None))
+n|Op|f64|()|None|(#10,)|(('kind', 'atan'), ('literal', None))
+n|Op|f64|()|None|(#10,)|(('kind', 'floor'), ('literal', None))
+n|Op|f64|()|None|(#10,)|(('kind', 'exp2'), ('literal', None))
+n|Op|f64|()|None|(#10,)|(('kind', 'expm1'), ('literal', None))
+n|Op|f64|()|None|(#10,)|(('kind', 'log2'), ('literal', None))
+n|Op|f64|()|None|(#10,)|(('kind', 'log10'), ('literal', None))
+n|Op|f64|()|None|(#10,)|(('kind', 'log1p'), ('literal', None))
+n|Op|f64|()|None|(#10,)|(('kind', 'cbrt'), ('literal', None))
+n|Op|f64|()|None|(#10,)|(('kind', 'sinh'), ('literal', None))
+n|Op|f64|()|None|(#10,)|(('kind', 'cosh'), ('literal', None))
+n|Op|f64|()|None|(#10,)|(('kind', 'asinh'), ('literal', None))
+n|Op|f64|()|None|(#10,)|(('kind', 'acosh'), ('literal', None))
+n|Op|f64|()|None|(#10,)|(('kind', 'atanh'), ('literal', None))
+n|Op|f64|()|None|(#10,)|(('kind', 'ceil'), ('literal', None))
+n|Op|f64|()|None|(#10,)|(('kind', 'trunc'), ('literal', None))
+n|Op|f64|()|None|(#10,)|(('kind', 'rint'), ('literal', None))
+n|Op|f64|()|None|(#10,)|(('kind', 'sign'), ('literal', None))
+n|Op|f64|()|None|(#10,)|(('kind', 'erf'), ('literal', None))
+n|Op|f64|()|None|(#10,)|(('kind', 'erfc'), ('literal', None))
+n|Op|f64|()|None|(#10,)|(('kind', 'spacing'), ('literal', None))
+n|Op|bool|()|None|(#10, #10)|(('kind', 'land'), ('literal', None))
+n|Op|bool|()|None|(#10, #10)|(('kind', 'lor'), ('literal', None))
+n|Op|bool|()|None|(#10,)|(('kind', 'lnot'), ('literal', None))
+n|Op|f64|(3,)|None|(#14, #14)|(('kind', 'cross'), ('literal', None))
+n|Op|f64|()|None|(#14, #12)|(('kind', 'component_at'), ('literal', None))
+n|Op|f64|(3,)|None|(#14, #12, #10)|(('kind', 'set_component_at'), ('literal', None))
+n|Op|f64|(3,)|None|(#14, #12, #10)|(('kind', 'add_at'), ('literal', None))
+n|Op|f64|(3,)|None|(#10,)|(('kind', 'splat'), ('literal', (3,)))
+n|Op|f64|(3, 3)|None|(#17,)|(('kind', 'transpose'), ('literal', None))
+n|Op|f64|(3, 3)|None|(#14, #14)|(('kind', 'outer'), ('literal', None))
+n|Op|f64|(3, 3)|'lu_factor'|(#17,)|(('kind', 'lu'), ('literal', None))
+n|Op|f64|(3, 3)|'eigh_factor'|(#17,)|(('kind', 'eigh'), ('literal', None))
+n|Op|f64|(3, 3)|'chol_factor'|(#17,)|(('kind', 'chol_from'), ('literal', None))
+n|Op|f64|(3, 3)|'qr_factor'|(#17,)|(('kind', 'qr'), ('literal', None))
+n|Op|f64|(3,)|None|(#98, #14)|(('kind', 'lu_solve'), ('literal', None))
+n|Op|f64|(3,)|None|(#98, #14)|(('kind', 'lu_solve_t'), ('literal', None))
+n|Op|f64|(3,)|None|(#100, #14)|(('kind', 'tri_lower'), ('literal', None))
+n|Op|f64|(3,)|None|(#100, #14)|(('kind', 'tri_upper_t'), ('literal', None))
+n|Op|f64|(3,)|None|(#101, #14)|(('kind', 'qr_solve'), ('literal', None))
+n|Op|f64|(3,)|None|(#101, #14)|(('kind', 'qr_gram_solve'), ('literal', None))
+n|Op|int32|()|None|(#98,)|(('kind', 'lu_info'), ('literal', None))
+n|Op|f64|()|None|(#98,)|(('kind', 'lu_det'), ('literal', None))
+n|Op|int32|()|None|(#100,)|(('kind', 'chol_info'), ('literal', None))
+n|Op|f64|(3, 3)|None|(#100,)|(('kind', 'chol_factor'), ('literal', None))
+n|Op|f64|(3,)|None|(#99,)|(('kind', 'eigh_w'), ('literal', None))
+n|Op|f64|(3, 3)|None|(#99,)|(('kind', 'eigh_v'), ('literal', None))
+n|Op|int32|()|None|(#99,)|(('kind', 'eigh_info'), ('literal', None))
+n|Op|int32|()|None|(#101,)|(('kind', 'qr_info'), ('literal', None))
+n|Op|f64|(3,)|None|(#17, #14)|(('kind', 'lstsq'), ('literal', None))
+n|Op|f64|(3,)|None|(#17, #14)|(('kind', 'lstsq_gram_solve'), ('literal', None))
+n|Op|int32|()|None|(#17,)|(('kind', 'lstsq_info'), ('literal', None))
+n|Op|f64|(4,)|None|(#14, #15, #14, #15, #14, #10)|(('kind', 'ray_tri'), ('literal', None))
+n|Op|f64|(4,)|None|(#14, #15, #14, #15, #10)|(('kind', 'ray_aabb'), ('literal', None))
+n|Op|f64|(4,)|None|(#14, #15, #14, #10, #10)|(('kind', 'ray_sphere'), ('literal', None))
+n|Op|f64|(4,)|'quaternion'|(#16, #16)|(('kind', 'quat_mul'), ('literal', None))
+n|Op|f64|(4,)|'quaternion'|(#16,)|(('kind', 'quat_conj'), ('literal', None))
+n|Op|f64|(4,)|'quaternion'|(#16,)|(('kind', 'quat_recip'), ('literal', None))
+n|Op|f64|(3,)|None|(#16, #14)|(('kind', 'quat_rotate'), ('literal', None))
+n|Op|f64|(4,)|'quaternion'|(#14,)|(('kind', 'as_pure'), ('literal', None))
+n|Op|f64|(3,)|None|(#16,)|(('kind', 'as_vec3'), ('literal', None))
+n|Op|f64|()|None|(#13, #10, #10)|(('kind', 'select'), ('literal', None))
+n|Op|f64|()|None|(#12, #10, #10)|(('kind', 'dispatch'), ('literal', None))
+n|Op|f64|()|None|(#10, #10)|(('kind', 'at'), ('literal', None))
+n|Op|f64|()|None|(#10, #10, #10)|(('kind', 'clip'), ('literal', None))
+n|Op|bool|()|None|(#10,)|(('kind', 'isnan'), ('literal', None))
+n|Op|bool|()|None|(#10,)|(('kind', 'isinf'), ('literal', None))
+n|Op|bool|()|None|(#10,)|(('kind', 'isfinite'), ('literal', None))
+n|Op|i32|()|None|(#12, #12)|(('kind', 'mod'), ('literal', None))
+n|Op|i32|()|None|(#12, #12)|(('kind', 'shl'), ('literal', None))
+n|Op|i32|()|None|(#12, #12)|(('kind', 'shr'), ('literal', None))
+n|Op|i32|()|None|(#12, #12)|(('kind', 'clamp_index'), ('literal', None))
+root|#18
+root|#19
+root|#20
+root|#21
+root|#22
+root|#23
+root|#24
+root|#25
+root|#26
+root|#28
+root|#29
+root|#30
+root|#31
+root|#32
+root|#33
+root|#34
+root|#35
+root|#36
+root|#37
+root|#38
+root|#39
+root|#40
+root|#41
+root|#42
+root|#43
+root|#44
+root|#45
+root|#46
+root|#47
+root|#48
+root|#49
+root|#50
+root|#51
+root|#52
+root|#54
+root|#55
+root|#56
+root|#57
+root|#58
+root|#59
+root|#60
+root|#61
+root|#62
+root|#63
+root|#64
+root|#65
+root|#66
+root|#67
+root|#68
+root|#69
+root|#70
+root|#71
+root|#72
+root|#73
+root|#74
+root|#75
+root|#76
+root|#77
+root|#78
+root|#79
+root|#80
+root|#81
+root|#82
+root|#83
+root|#84
+root|#85
+root|#86
+root|#87
+root|#88
+root|#89
+root|#90
+root|#91
+root|#92
+root|#93
+root|#94
+root|#95
+root|#96
+root|#97
+root|#98
+root|#99
+root|#100
+root|#101
+root|#102
+root|#103
+root|#104
+root|#105
+root|#106
+root|#107
+root|#108
+root|#109
+root|#110
+root|#111
+root|#112
+root|#113
+root|#114
+root|#115
+root|#116
+root|#117
+root|#118
+root|#119
+root|#120
+root|#121
+root|#122
+root|#123
+root|#124
+root|#125
+root|#126
+root|#127
+root|#128
+root|#129
+root|#130
+root|#131
+root|#132
+root|#133
+root|#134
+root|#135
+root|#136
+root|#137
+root|#138

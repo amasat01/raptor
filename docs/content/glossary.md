@@ -25,7 +25,7 @@ arg_spec
   The sidecar's ordered list of `[role, name]` pairs. A loader binds arguments in exactly this order. See {ref}`the role vocabulary <role-vocab>`.
 
 role
-  What kind of argument a name is, such as `nsamples`, `per_sample` or `mutable`.
+  What kind of argument a name is, such as `nsamples`, `plane_in` or `mutable`.
 
 pattern
   Which shape a kernel has. A *pure* kernel writes its results in place; a *vector* kernel accumulates one output value.
@@ -61,7 +61,7 @@ capability
   A feature a consumer may or may not support, named in the schema so a missing one is a clear refusal, never a silent fallback.
 
 backend
-  An eagle execution backend: a device kind behind `eagle-backend/1`. raptor's `Backend` and `Executable` protocols describe whole-program execution, which is a different thing.
+  An eagle execution backend: a device kind behind `eagle-backend/1`.
 
 language
   hawk's IR: the target-free form a kernel is built in.
@@ -85,41 +85,22 @@ entry kind
   `device` or `host`: how eagle enters a built kernel.
 
 format
-  The artifact container: `ptx`, `cubin`, `fatbin` or `host`. raptor holds the list as `raptor.schema.manifest.MANIFEST_FORMATS`.
+  The artifact container: `ptx`, `cubin`, `fatbin` or `host`.
 
 numerics contract
   aether's rules for how results are computed, shared by every target.
 
 lane
-  One item along the sample axis: one sample, seen through the shape the kernel declares for that axis.
+  An execution slot: one thread of a block, one position of a vector or a warp, one member of a team or a group. A lane runs one sample at a time, and how many samples a launch holds does not change how many lanes there are.
 
-lane space
-  The shape a kernel gives its flat sample axis, as an ordered list of axes. Memory stays flat; the shape only says how the lanes are grouped.
+sample space
+  The shape a kernel gives its flat sample axis, as an ordered list of axes. Memory stays flat; the shape only says how the samples are grouped. It is the sidecar's `launch.sample_space`.
 
 fastest axis
-  The last axis a lane space declares. Consecutive lanes along it are consecutive threads or SIMD lanes.
+  The last axis a sample space declares. Consecutive samples along it run on consecutive threads or vector lanes.
 
 group
-  A lane count, the unit in which finished lanes are compacted away (default 1). It is the sidecar's `launch.lane_space.group`.
-
-launcher
-  Something that launches one kernel and marshals its arguments, described by raptor's `KernelLauncher` and `Marshal` protocols.
+  A lane count, the unit in which finished samples are compacted away (default 1). It is the sidecar's `launch.sample_space.group`.
 
 marshal
   To convert an array into exactly the layout a compiled call expects.
-
-provider
-  Something that supplies kernels, described by raptor's `ManifestProvider` protocol: a compiled kernel with a schema-versioned manifest.
-
-protocol
-  A `typing.Protocol`: an implementation satisfies it by shape, without inheriting from anything in raptor.
-
-DLPack
-  The standard for sharing an array's memory between frameworks without copying. It is the contract the family's array crossings rely on. See [Interoperability](/content/interop_protocols).
-
-certification row
-  One named, executable claim about a crossing between two frameworks, such as "numpy to torch keeps the same pointer". Every owning repository's tests register against the rows. See [Interoperability](/content/interop_protocols) and {doc}`devguide/contributing_a_certification_row`.
-
-certification matrix
-  The table of all certification rows, showing which crossings are certified today.
-```

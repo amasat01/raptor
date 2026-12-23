@@ -1,0 +1,5 @@
+    x: plane_in f64
+    %2: bool = x > 0.0
+    %3: f64 = -x
+    %4 = Select(%2, x, %3)
+    y = %4                   # mutable

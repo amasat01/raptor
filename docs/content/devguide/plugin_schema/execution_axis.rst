@@ -41,8 +41,8 @@ A v2 artifact's entry points additionally take an explicit **partition
 triple** ``{base, count, nSamples}`` after their ordinary role arguments —
 eagle, never the plugin, decides how a run is split and drives the *same*
 body once per partition (a device kernel launch, or one CPU thread team's
-tile). The ``accum_out`` role (see :ref:`role-vocab`) names the cross-sample
-accumulate plane a ``cross_sample_write`` body writes into.
+tile). The ``plane_out`` role (see :ref:`role-vocab`), for an array the sidecar lists in
+``zeroed_outputs``, names the cross-sample accumulate array a ``cross_sample_write`` body writes into.
 
 **Legacy v1 artifacts are unaffected.** A ``schema_version: 1`` /
 ``aether_abi: "aether-abi/1"`` plugin carries none of the three keys above
@@ -119,7 +119,7 @@ its own ``{base, count, nSamples}`` triple, with ``nSamples`` unchanged: a
 rank is one more cut of the same run, not a smaller run. Inputs are
 **replicated** (which is why a ``cross_sample_read`` body is legal here: the
 tables it reads are whole on every rank), and outputs are **gathered**, so
-every rank ends holding the whole plane, bit-identical to a single whole run.
+every rank ends holding the whole array, bit-identical to a single whole run.
 ``cross_sample_write`` stays refused — two ranks accumulating into one shared
 target would need a partial-accumulate combine that is not specified.
 
@@ -129,7 +129,7 @@ target would need a partial-accumulate combine that is not specified.
    # the structure, so the same plan describes the run at any world size.
    whole = eplan.plan(
        my_v2_kernel, structure=eexec.RankPartition, inner=eexec.HostTeam,
-   ).run(x=x, a=2.0, b=-1.5)          # every rank gets the WHOLE output plane
+   ).run(x=x, a=2.0, b=-1.5)          # every rank gets the WHOLE output array
 
    rank, size = eexec.RankPartition.world()        # (0, 1) outside a launcher
    mine = eexec.RankPartition.local(eexec.Partition.whole(len(x)))

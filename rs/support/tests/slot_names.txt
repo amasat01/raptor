@@ -1,0 +1,16 @@
+card_lanes	slot	the target card's lanes per thread: the width of a thread box
+lane_nodes	slot	the node holding each box lane's position in a thread box
+lane_node	slot	one box lane's position node
+lane_k	slot	the position node of box lane k
+lane_vectors	slot	a vector of one value per box lane
+same_in_every_lane	slot	a value every lane of a warp holds alike
+lane_at	slot	the warp lane's position plus an offset
+warp_lane	slot	the dialect's name for a warp lane position
+warp_lane_value	slot	the dialect's name for a value read from another warp lane
+rw_cpu_lane_form_access	slot	the C symbol telling whether the lanes of a vector tile may run side by side
+lane_form	slot	whether the lanes of a vector tile may run side by side
+rw_lanes_slice_sinks	slot	the C symbol writing a kernel in the warp form
+rw_lanes_warp_uniform	slot	the C symbol proving a value equal over an aligned run of warp lanes
+a_count_is_a_positive_whole_number_of_lanes	group	a count group's size is a whole number of lanes
+a_read_at_the_lanes_own_rank_in_the_writing_phase_is_legal	group	a group lane reads its own rank's scratch element
+the_kind_lanes_is_a_grid_and_not_a_space	slot	the test that the kind word lanes names the team grid and no stage space

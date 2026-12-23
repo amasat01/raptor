@@ -1,0 +1,16 @@
+[package]
+name = "raptor_wings"
+version = "0.0.1"
+edition = "2021"
+license = "Apache-2.0"
+
+[lib]
+crate-type = ["rlib", "staticlib"]
+
+[dependencies]
+codec = { path = "../codec" }
+# the records of the JSON answers, defined once in the declarations crate
+raptor_door = { path = "../door" }
+raptor_ir = { path = "../ir" }
+rcore = { path = "../core" }
+

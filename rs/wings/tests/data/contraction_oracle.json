@@ -1,0 +1,743 @@
+{
+ "cases": {
+  "diagonal": {
+   "dump": "raptor.ir.dump/3\nn|Leaf|f64|()|None|()|(('kind', 'table_read'), ('role', 'lookup'), ('name', 'square'), ('quantity', None), ('wire_index', 0), ('sorted', False), ('axes', (('row', 4), ('col', 4))))\nn|LoopIndex|i32|()|None|()|(('depth', 0), ('name', 'r'), ('bounds', (0, 3)))\nn|Const|f64|()|None|()|(('literal', 0.0),)\nn|LoopCarry|f64|()|None|()|(('depth', 0), ('slot', 0), ('name', 'acc'))\nn|At|f64|()|None|(#0, #1, #1)|(('kind', 'at'), ('literal', None), ('edge', 'unchecked'))\nn|Op|f64|()|None|(#3, #4)|(('kind', 'add'), ('literal', None))\nn|Loop|f64|()|None|(#2, #0)|(('index', #1), ('carries', (#3,)), ('nexts', (#5,)), ('start', 0), ('stop', 4), ('step', 1), ('trip', 4), ('carry_count', 1), ('body_sinks', ()), ('_body_key', None), ('exit_cond', None), ('exit_values', ()), ('count', None), ('count_tail', False), ('dynamic', None), ('_free_end', 2))\nn|LoopValue|f64|()|None|(#6,)|(('kind', 'loop_value'), ('literal', 0))\nn|Assign|f64|()|None|(#7,)|(('kind', 'assign'), ('role', 'mutable'), ('name', 'y'))\nroot|#8\n",
+   "record": {
+    "carry": "y",
+    "dense": true,
+    "operand_class": "gemv",
+    "operands": [
+     {
+      "dense": true,
+      "name": "square",
+      "reduce_dim": null,
+      "reduce_stride": 5,
+      "refusals": [],
+      "role": "named"
+     }
+    ],
+    "outputs": [
+     [
+      "y",
+      "scalar"
+     ]
+    ],
+    "reduce_extent": 4,
+    "reduce_start": 0,
+    "reduce_step": 1,
+    "reduce_var": "r",
+    "refusals": [],
+    "staged_fanin": [],
+    "term_form": "bare_read"
+   },
+   "sinks": [
+    0
+   ],
+   "staged": []
+  },
+  "dot_staged_64": {
+   "dump": "raptor.ir.dump/3\nn|Leaf|f64|()|None|()|(('kind', 'table_read'), ('role', 'lookup'), ('name', 'w'), ('quantity', None), ('wire_index', 0), ('sorted', False), ('axes', (('row', 4),)))\nn|Leaf|f64|()|None|()|(('kind', 'table_read'), ('role', 'lookup'), ('name', 'feat'), ('quantity', None), ('wire_index', 0), ('sorted', False), ('axes', (('plane', 4), ('sample', 64))))\nn|SampleIndex|i32|()|None|()|()\nn|LoopIndex|i32|()|None|()|(('depth', 0), ('name', 'r'), ('bounds', (0, 3)))\nn|Const|f64|()|None|()|(('literal', 0.0),)\nn|LoopCarry|f64|()|None|()|(('depth', 0), ('slot', 0), ('name', 'total'))\nn|At|f64|()|None|(#0, #3)|(('kind', 'at'), ('literal', None), ('edge', 'unchecked'))\nn|At|f64|()|None|(#1, #3, #2)|(('kind', 'at'), ('literal', None), ('edge', 'clamp'))\nn|Op|f64|()|None|(#6, #7)|(('kind', 'mul'), ('literal', None))\nn|Op|f64|()|None|(#5, #8)|(('kind', 'add'), ('literal', None))\nn|Loop|f64|()|None|(#4, #0, #1, #2)|(('index', #3), ('carries', (#5,)), ('nexts', (#9,)), ('start', 0), ('stop', 4), ('step', 1), ('trip', 4), ('carry_count', 1), ('body_sinks', ()), ('_body_key', None), ('exit_cond', None), ('exit_values', ()), ('count', None), ('count_tail', False), ('dynamic', None), ('_free_end', 4))\nn|LoopValue|f64|()|None|(#10,)|(('kind', 'loop_value'), ('literal', 0))\nn|Assign|f64|()|None|(#11,)|(('kind', 'assign'), ('role', 'mutable'), ('name', 'y'))\nroot|#12\n",
+   "record": {
+    "carry": "y",
+    "dense": true,
+    "operand_class": "gemm",
+    "operands": [
+     {
+      "dense": true,
+      "name": "w",
+      "reduce_dim": null,
+      "reduce_stride": 1,
+      "refusals": [],
+      "role": "named"
+     },
+     {
+      "dense": true,
+      "name": "feat",
+      "reduce_dim": "plane",
+      "reduce_stride": 64,
+      "refusals": [],
+      "role": "staged"
+     }
+    ],
+    "outputs": [
+     [
+      "y",
+      "scalar"
+     ]
+    ],
+    "reduce_extent": 4,
+    "reduce_start": 0,
+    "reduce_step": 1,
+    "reduce_var": "r",
+    "refusals": [],
+    "staged_fanin": [
+     [
+      "feat",
+      null
+     ]
+    ],
+    "term_form": "product_of_reads"
+   },
+   "sinks": [
+    0
+   ],
+   "staged": [
+    "feat"
+   ]
+  },
+  "dot_staged_7": {
+   "dump": "raptor.ir.dump/3\nn|Leaf|f64|()|None|()|(('kind', 'table_read'), ('role', 'lookup'), ('name', 'w'), ('quantity', None), ('wire_index', 0), ('sorted', False), ('axes', (('row', 4),)))\nn|Leaf|f64|()|None|()|(('kind', 'table_read'), ('role', 'lookup'), ('name', 'feat'), ('quantity', None), ('wire_index', 0), ('sorted', False), ('axes', (('plane', 4), ('sample', 7))))\nn|SampleIndex|i32|()|None|()|()\nn|LoopIndex|i32|()|None|()|(('depth', 0), ('name', 'r'), ('bounds', (0, 3)))\nn|Const|f64|()|None|()|(('literal', 0.0),)\nn|LoopCarry|f64|()|None|()|(('depth', 0), ('slot', 0), ('name', 'total'))\nn|At|f64|()|None|(#0, #3)|(('kind', 'at'), ('literal', None), ('edge', 'unchecked'))\nn|At|f64|()|None|(#1, #3, #2)|(('kind', 'at'), ('literal', None), ('edge', 'clamp'))\nn|Op|f64|()|None|(#6, #7)|(('kind', 'mul'), ('literal', None))\nn|Op|f64|()|None|(#5, #8)|(('kind', 'add'), ('literal', None))\nn|Loop|f64|()|None|(#4, #0, #1, #2)|(('index', #3), ('carries', (#5,)), ('nexts', (#9,)), ('start', 0), ('stop', 4), ('step', 1), ('trip', 4), ('carry_count', 1), ('body_sinks', ()), ('_body_key', None), ('exit_cond', None), ('exit_values', ()), ('count', None), ('count_tail', False), ('dynamic', None), ('_free_end', 4))\nn|LoopValue|f64|()|None|(#10,)|(('kind', 'loop_value'), ('literal', 0))\nn|Assign|f64|()|None|(#11,)|(('kind', 'assign'), ('role', 'mutable'), ('name', 'y'))\nroot|#12\n",
+   "record": {
+    "carry": "y",
+    "dense": true,
+    "operand_class": "gemm",
+    "operands": [
+     {
+      "dense": true,
+      "name": "w",
+      "reduce_dim": null,
+      "reduce_stride": 1,
+      "refusals": [],
+      "role": "named"
+     },
+     {
+      "dense": true,
+      "name": "feat",
+      "reduce_dim": "plane",
+      "reduce_stride": 7,
+      "refusals": [],
+      "role": "staged"
+     }
+    ],
+    "outputs": [
+     [
+      "y",
+      "scalar"
+     ]
+    ],
+    "reduce_extent": 4,
+    "reduce_start": 0,
+    "reduce_step": 1,
+    "reduce_var": "r",
+    "refusals": [],
+    "staged_fanin": [
+     [
+      "feat",
+      null
+     ]
+    ],
+    "term_form": "product_of_reads"
+   },
+   "sinks": [
+    0
+   ],
+   "staged": [
+    "feat"
+   ]
+  },
+  "fold_and_plain": {
+   "dump": "raptor.ir.dump/3\nn|Leaf|f64|(512,)|None|()|(('kind', 'vocab_read'), ('role', 'plane_in'), ('name', 'bf'), ('quantity', None), ('wire_index', 0), ('sorted', False), ('axes', ()))\nn|Leaf|f64|()|None|()|(('kind', 'table_read'), ('role', 'lookup'), ('name', 'w'), ('quantity', None), ('wire_index', 0), ('sorted', False), ('axes', (('row', 2), ('col', 512))))\nn|LoopIndex|i32|()|None|()|(('depth', 0), ('name', 'j'), ('bounds', (0, 511)))\nn|Const|f64|()|None|()|(('literal', 0.0),)\nn|LoopCarry|f64|()|None|()|(('depth', 0), ('slot', 0), ('name', 'a'))\nn|Const|i32|()|None|()|(('literal', 0),)\nn|At|f64|()|None|(#1, #5, #2)|(('kind', 'at'), ('literal', None), ('edge', 'unchecked'))\nn|Op|f64|()|None|(#0, #2)|(('kind', 'component_at'), ('literal', None))\nn|Op|f64|()|None|(#6, #7)|(('kind', 'mul'), ('literal', None))\nn|Op|f64|()|None|(#4, #8)|(('kind', 'add'), ('literal', None))\nn|Loop|f64|()|None|(#3, #1, #5, #0)|(('index', #2), ('carries', (#4,)), ('nexts', (#9,)), ('start', 0), ('stop', 512), ('step', 1), ('trip', 512), ('carry_count', 1), ('body_sinks', ()), ('_body_key', None), ('exit_cond', None), ('exit_values', ()), ('count', None), ('count_tail', False), ('dynamic', None), ('_free_end', 4))\nn|LoopValue|f64|()|None|(#10,)|(('kind', 'loop_value'), ('literal', 0))\nn|Const|i32|()|None|()|(('literal', 1),)\nn|Const|i32|()|None|()|(('literal', 0),)\nn|At|f64|()|None|(#1, #12, #13)|(('kind', 'at'), ('literal', None), ('edge', 'unchecked'))\nn|Assign|f64|()|None|(#11,)|(('kind', 'assign'), ('role', 'mutable'), ('name', 'u'))\nn|Assign|f64|()|None|(#14,)|(('kind', 'assign'), ('role', 'mutable'), ('name', 'v'))\nroot|#15\nroot|#16\n",
+   "record": null,
+   "sinks": [
+    0,
+    1
+   ],
+   "staged": []
+  },
+  "gathered": {
+   "dump": "raptor.ir.dump/3\nn|Leaf|f64|()|None|()|(('kind', 'table_read'), ('role', 'lookup'), ('name', 'base'), ('quantity', None), ('wire_index', 0), ('sorted', False), ('axes', (('row', 4), ('col', 6))))\nn|Leaf|f64|()|None|()|(('kind', 'table_read'), ('role', 'lookup'), ('name', 'span'), ('quantity', None), ('wire_index', 0), ('sorted', False), ('axes', ()))\nn|SampleIndex|i32|()|None|()|()\nn|At|f64|()|None|(#1, #2)|(('kind', 'at'), ('literal', None), ('edge', 'clamp'))\nn|LoopIndex|i32|()|None|()|(('depth', 0), ('name', 'c'), ('bounds', (0, 5)))\nn|Const|f64|()|None|()|(('literal', 0.0),)\nn|LoopCarry|f64|()|None|()|(('depth', 0), ('slot', 0), ('name', 'acc'))\nn|Op|i32|()|None|(#3,)|(('kind', 'cast'), ('literal', 'i32'))\nn|At|f64|()|None|(#0, #7, #4)|(('kind', 'at'), ('literal', None), ('edge', 'clamp'))\nn|Op|f64|()|None|(#6, #8)|(('kind', 'add'), ('literal', None))\nn|Loop|f64|()|None|(#5, #0, #7)|(('index', #4), ('carries', (#6,)), ('nexts', (#9,)), ('start', 0), ('stop', 6), ('step', 1), ('trip', 6), ('carry_count', 1), ('body_sinks', ()), ('_body_key', None), ('exit_cond', None), ('exit_values', ()), ('count', None), ('count_tail', False), ('dynamic', None), ('_free_end', 3))\nn|LoopValue|f64|()|None|(#10,)|(('kind', 'loop_value'), ('literal', 0))\nn|Assign|f64|()|None|(#11,)|(('kind', 'assign'), ('role', 'mutable'), ('name', 'y'))\nroot|#12\n",
+   "record": {
+    "carry": "y",
+    "dense": false,
+    "operand_class": "gemm",
+    "operands": [
+     {
+      "dense": false,
+      "name": "base",
+      "reduce_dim": "col",
+      "reduce_stride": 1,
+      "refusals": [
+       "base: the index depends on a value read from a plane, so the row it walks is chosen at runtime"
+      ],
+      "role": "named"
+     },
+     {
+      "dense": true,
+      "name": "span",
+      "reduce_dim": null,
+      "reduce_stride": 0,
+      "refusals": [],
+      "role": "flat"
+     }
+    ],
+    "outputs": [
+     [
+      "y",
+      "scalar"
+     ]
+    ],
+    "reduce_extent": 6,
+    "reduce_start": 0,
+    "reduce_step": 1,
+    "reduce_var": "c",
+    "refusals": [
+     "base: the index depends on a value read from a plane, so the row it walks is chosen at runtime"
+    ],
+    "staged_fanin": [],
+    "term_form": "transformed"
+   },
+   "sinks": [
+    0
+   ],
+   "staged": []
+  },
+  "hand_folded": {
+   "dump": "raptor.ir.dump/3\nn|Leaf|f64|()|None|()|(('kind', 'table_read'), ('role', 'lookup'), ('name', 'flat'), ('quantity', None), ('wire_index', 0), ('sorted', False), ('axes', ()))\nn|SampleIndex|i32|()|None|()|()\nn|LoopIndex|i32|()|None|()|(('depth', 0), ('name', 'r'), ('bounds', (0, 3)))\nn|Const|f64|()|None|()|(('literal', 0.0),)\nn|LoopCarry|f64|()|None|()|(('depth', 0), ('slot', 0), ('name', 'acc'))\nn|Const|i32|()|None|()|(('literal', 6),)\nn|Op|i32|()|None|(#2, #5)|(('kind', 'mul'), ('literal', None))\nn|Op|i32|()|None|(#6, #1)|(('kind', 'add'), ('literal', None))\nn|At|f64|()|None|(#0, #7)|(('kind', 'at'), ('literal', None), ('edge', 'clamp'))\nn|Op|f64|()|None|(#4, #8)|(('kind', 'add'), ('literal', None))\nn|Loop|f64|()|None|(#3, #0, #5, #1)|(('index', #2), ('carries', (#4,)), ('nexts', (#9,)), ('start', 0), ('stop', 4), ('step', 1), ('trip', 4), ('carry_count', 1), ('body_sinks', ()), ('_body_key', None), ('exit_cond', None), ('exit_values', ()), ('count', None), ('count_tail', False), ('dynamic', None), ('_free_end', 4))\nn|LoopValue|f64|()|None|(#10,)|(('kind', 'loop_value'), ('literal', 0))\nn|Assign|f64|()|None|(#11,)|(('kind', 'assign'), ('role', 'mutable'), ('name', 'y'))\nroot|#12\n",
+   "record": {
+    "carry": "y",
+    "dense": false,
+    "operand_class": "gemv",
+    "operands": [
+     {
+      "dense": false,
+      "name": "flat",
+      "reduce_dim": null,
+      "reduce_stride": 6,
+      "refusals": [
+       "flat: the reduce-axis stride is built from an anonymous integer literal, so it is not derivable from the declaration"
+      ],
+      "role": "flat"
+     }
+    ],
+    "outputs": [
+     [
+      "y",
+      "scalar"
+     ]
+    ],
+    "reduce_extent": 4,
+    "reduce_start": 0,
+    "reduce_step": 1,
+    "reduce_var": "r",
+    "refusals": [
+     "flat: the reduce-axis stride is built from an anonymous integer literal, so it is not derivable from the declaration"
+    ],
+    "staged_fanin": [],
+    "term_form": "bare_read"
+   },
+   "sinks": [
+    0
+   ],
+   "staged": []
+  },
+  "masked_sum": {
+   "dump": "raptor.ir.dump/3\nn|Leaf|f64|(384,)|None|()|(('kind', 'vocab_read'), ('role', 'plane_in'), ('name', 'bf'), ('quantity', None), ('wire_index', 0), ('sorted', False), ('axes', ()))\nn|Leaf|f64|()|None|()|(('kind', 'table_read'), ('role', 'lookup'), ('name', 'w'), ('quantity', None), ('wire_index', 0), ('sorted', False), ('axes', (('row', 2), ('col', 384))))\nn|LoopIndex|i32|()|None|()|(('depth', 0), ('name', 'j'), ('bounds', (0, 383)))\nn|Const|f64|()|None|()|(('literal', 0.0),)\nn|LoopCarry|f64|()|None|()|(('depth', 0), ('slot', 0), ('name', 'acc'))\nn|Op|f64|()|None|(#0, #2)|(('kind', 'component_at'), ('literal', None))\nn|Const|f64|()|None|()|(('literal', 0.0),)\nn|Op|bool|()|None|(#5, #6)|(('kind', 'gt'), ('literal', None))\nn|Const|i32|()|None|()|(('literal', 1),)\nn|At|f64|()|None|(#1, #8, #2)|(('kind', 'at'), ('literal', None), ('edge', 'unchecked'))\nn|Op|f64|()|None|(#0, #2)|(('kind', 'component_at'), ('literal', None))\nn|Op|f64|()|None|(#9, #10)|(('kind', 'mul'), ('literal', None))\nn|Const|f64|()|None|()|(('literal', 0.0),)\nn|Select|f64|()|None|(#7, #11, #12)|()\nn|Op|f64|()|None|(#4, #13)|(('kind', 'add'), ('literal', None))\nn|Loop|f64|()|None|(#3, #0, #6, #1, #8, #12)|(('index', #2), ('carries', (#4,)), ('nexts', (#14,)), ('start', 0), ('stop', 384), ('step', 1), ('trip', 384), ('carry_count', 1), ('body_sinks', ()), ('_body_key', None), ('exit_cond', None), ('exit_values', ()), ('count', None), ('count_tail', False), ('dynamic', None), ('_free_end', 6))\nn|LoopValue|f64|()|None|(#15,)|(('kind', 'loop_value'), ('literal', 0))\nn|Assign|f64|()|None|(#16,)|(('kind', 'assign'), ('role', 'mutable'), ('name', 'y'))\nroot|#17\n",
+   "record": {
+    "carry": "y",
+    "dense": true,
+    "operand_class": "gemm",
+    "operands": [
+     {
+      "dense": true,
+      "name": "bf",
+      "reduce_dim": "component",
+      "reduce_stride": 1,
+      "refusals": [],
+      "role": "wide"
+     },
+     {
+      "dense": true,
+      "name": "w",
+      "reduce_dim": "col",
+      "reduce_stride": 1,
+      "refusals": [],
+      "role": "named"
+     }
+    ],
+    "outputs": [
+     [
+      "y",
+      "scalar"
+     ]
+    ],
+    "reduce_extent": 384,
+    "reduce_start": 0,
+    "reduce_step": 1,
+    "reduce_var": "j",
+    "refusals": [],
+    "staged_fanin": [],
+    "term_form": "transformed"
+   },
+   "sinks": [
+    0
+   ],
+   "staged": []
+  },
+  "matvec_computed": {
+   "dump": "raptor.ir.dump/3\nn|Leaf|f64|(512,)|None|()|(('kind', 'vocab_read'), ('role', 'plane_in'), ('name', 'x'), ('quantity', None), ('wire_index', 0), ('sorted', False), ('axes', ()))\nn|Leaf|f64|()|None|()|(('kind', 'table_read'), ('role', 'lookup'), ('name', 'w'), ('quantity', None), ('wire_index', 0), ('sorted', False), ('axes', (('row', 24), ('col', 512))))\nn|Op|f64|(512,)|None|(#0,)|(('kind', 'exp'), ('literal', None))\nn|Const|f64|()|None|()|(('literal', 2.0),)\nn|Op|f64|(512,)|None|(#2, #3)|(('kind', 'mul'), ('literal', None))\nn|LoopIndex|i32|()|None|()|(('depth', 0), ('name', 'j'), ('bounds', (0, 511)))\nn|Const|f64|()|None|()|(('literal', 0.0),)\nn|LoopCarry|f64|()|None|()|(('depth', 0), ('slot', 0), ('name', 'acc'))\nn|Const|i32|()|None|()|(('literal', 3),)\nn|At|f64|()|None|(#1, #8, #5)|(('kind', 'at'), ('literal', None), ('edge', 'unchecked'))\nn|Op|f64|()|None|(#4, #5)|(('kind', 'component_at'), ('literal', None))\nn|Op|f64|()|None|(#9, #10)|(('kind', 'mul'), ('literal', None))\nn|Op|f64|()|None|(#7, #11)|(('kind', 'add'), ('literal', None))\nn|Loop|f64|()|None|(#6, #1, #8, #4)|(('index', #5), ('carries', (#7,)), ('nexts', (#12,)), ('start', 0), ('stop', 512), ('step', 1), ('trip', 512), ('carry_count', 1), ('body_sinks', ()), ('_body_key', None), ('exit_cond', None), ('exit_values', ()), ('count', None), ('count_tail', False), ('dynamic', None), ('_free_end', 4))\nn|LoopValue|f64|()|None|(#13,)|(('kind', 'loop_value'), ('literal', 0))\nn|Assign|f64|()|None|(#14,)|(('kind', 'assign'), ('role', 'mutable'), ('name', 'y'))\nroot|#15\n",
+   "record": {
+    "carry": "y",
+    "dense": true,
+    "operand_class": "gemm",
+    "operands": [
+     {
+      "dense": true,
+      "name": "w",
+      "reduce_dim": "col",
+      "reduce_stride": 1,
+      "refusals": [],
+      "role": "named"
+     },
+     {
+      "dense": true,
+      "name": "computed#0",
+      "reduce_dim": "component",
+      "reduce_stride": 1,
+      "refusals": [],
+      "role": "computed"
+     }
+    ],
+    "outputs": [
+     [
+      "y",
+      "scalar"
+     ]
+    ],
+    "reduce_extent": 512,
+    "reduce_start": 0,
+    "reduce_step": 1,
+    "reduce_var": "j",
+    "refusals": [],
+    "staged_fanin": [],
+    "term_form": "product_of_reads"
+   },
+   "sinks": [
+    0
+   ],
+   "staged": []
+  },
+  "matvec_input": {
+   "dump": "raptor.ir.dump/3\nn|Leaf|f64|(512,)|None|()|(('kind', 'vocab_read'), ('role', 'plane_in'), ('name', 'bf'), ('quantity', None), ('wire_index', 0), ('sorted', False), ('axes', ()))\nn|Leaf|f64|()|None|()|(('kind', 'table_read'), ('role', 'lookup'), ('name', 'w'), ('quantity', None), ('wire_index', 0), ('sorted', False), ('axes', (('row', 24), ('col', 512))))\nn|LoopIndex|i32|()|None|()|(('depth', 0), ('name', 'j'), ('bounds', (0, 511)))\nn|Const|f64|()|None|()|(('literal', 0.0),)\nn|LoopCarry|f64|()|None|()|(('depth', 0), ('slot', 0), ('name', 'acc'))\nn|Const|i32|()|None|()|(('literal', 3),)\nn|At|f64|()|None|(#1, #5, #2)|(('kind', 'at'), ('literal', None), ('edge', 'unchecked'))\nn|Op|f64|()|None|(#0, #2)|(('kind', 'component_at'), ('literal', None))\nn|Op|f64|()|None|(#6, #7)|(('kind', 'mul'), ('literal', None))\nn|Op|f64|()|None|(#4, #8)|(('kind', 'add'), ('literal', None))\nn|Loop|f64|()|None|(#3, #1, #5, #0)|(('index', #2), ('carries', (#4,)), ('nexts', (#9,)), ('start', 0), ('stop', 512), ('step', 1), ('trip', 512), ('carry_count', 1), ('body_sinks', ()), ('_body_key', None), ('exit_cond', None), ('exit_values', ()), ('count', None), ('count_tail', False), ('dynamic', None), ('_free_end', 4))\nn|LoopValue|f64|()|None|(#10,)|(('kind', 'loop_value'), ('literal', 0))\nn|Assign|f64|()|None|(#11,)|(('kind', 'assign'), ('role', 'mutable'), ('name', 'y'))\nroot|#12\n",
+   "record": {
+    "carry": "y",
+    "dense": true,
+    "operand_class": "gemm",
+    "operands": [
+     {
+      "dense": true,
+      "name": "w",
+      "reduce_dim": "col",
+      "reduce_stride": 1,
+      "refusals": [],
+      "role": "named"
+     },
+     {
+      "dense": true,
+      "name": "bf",
+      "reduce_dim": "component",
+      "reduce_stride": 1,
+      "refusals": [],
+      "role": "wide"
+     }
+    ],
+    "outputs": [
+     [
+      "y",
+      "scalar"
+     ]
+    ],
+    "reduce_extent": 512,
+    "reduce_start": 0,
+    "reduce_step": 1,
+    "reduce_var": "j",
+    "refusals": [],
+    "staged_fanin": [],
+    "term_form": "product_of_reads"
+   },
+   "sinks": [
+    0
+   ],
+   "staged": []
+  },
+  "max_fold": {
+   "dump": "raptor.ir.dump/3\nn|Leaf|f64|()|None|()|(('kind', 'table_read'), ('role', 'lookup'), ('name', 't'), ('quantity', None), ('wire_index', 0), ('sorted', False), ('axes', (('row', 4),)))\nn|Const|i32|()|None|()|(('literal', 0),)\nn|At|f64|()|None|(#0, #1)|(('kind', 'at'), ('literal', None), ('edge', 'unchecked'))\nn|LoopIndex|i32|()|None|()|(('depth', 0), ('name', 'r'), ('bounds', (0, 3)))\nn|LoopCarry|f64|()|None|()|(('depth', 0), ('slot', 0), ('name', 'best'))\nn|At|f64|()|None|(#0, #3)|(('kind', 'at'), ('literal', None), ('edge', 'unchecked'))\nn|Op|f64|()|None|(#4, #5)|(('kind', 'max'), ('literal', None))\nn|Loop|f64|()|None|(#2, #0)|(('index', #3), ('carries', (#4,)), ('nexts', (#6,)), ('start', 0), ('stop', 4), ('step', 1), ('trip', 4), ('carry_count', 1), ('body_sinks', ()), ('_body_key', None), ('exit_cond', None), ('exit_values', ()), ('count', None), ('count_tail', False), ('dynamic', None), ('_free_end', 2))\nn|LoopValue|f64|()|None|(#7,)|(('kind', 'loop_value'), ('literal', 0))\nn|Assign|f64|()|None|(#8,)|(('kind', 'assign'), ('role', 'mutable'), ('name', 'y'))\nroot|#9\n",
+   "record": null,
+   "sinks": [
+    0
+   ],
+   "staged": []
+  },
+  "moe_contract": {
+   "dump": "raptor.ir.dump/3\nn|Leaf|f64|()|None|()|(('kind', 'table_read'), ('role', 'lookup'), ('name', 'w'), ('quantity', None), ('wire_index', 0), ('sorted', False), ('axes', (('hidden', 4), ('model', 3))))\nn|Leaf|f64|()|None|()|(('kind', 'table_read'), ('role', 'lookup'), ('name', 'act'), ('quantity', None), ('wire_index', 0), ('sorted', False), ('axes', (('plane', 4), ('sample', 5))))\nn|SampleIndex|i32|()|None|()|()\nn|Const|i32|()|None|()|(('literal', 3),)\nn|Op|i32|()|None|(#2, #3)|(('kind', 'div'), ('literal', None))\nn|Op|i32|()|None|(#4, #3)|(('kind', 'mul'), ('literal', None))\nn|Op|i32|()|None|(#2, #5)|(('kind', 'sub'), ('literal', None))\nn|LoopIndex|i32|()|None|()|(('depth', 0), ('name', 'h'), ('bounds', (0, 3)))\nn|Const|f64|()|None|()|(('literal', 0.0),)\nn|LoopCarry|f64|()|None|()|(('depth', 0), ('slot', 0), ('name', 'total'))\nn|At|f64|()|None|(#0, #7, #6)|(('kind', 'at'), ('literal', None), ('edge', 'clamp'))\nn|At|f64|()|None|(#1, #7, #4)|(('kind', 'at'), ('literal', None), ('edge', 'clamp'))\nn|Op|f64|()|None|(#10, #11)|(('kind', 'mul'), ('literal', None))\nn|Op|f64|()|None|(#9, #12)|(('kind', 'add'), ('literal', None))\nn|Loop|f64|()|None|(#8, #0, #6, #1, #4)|(('index', #7), ('carries', (#9,)), ('nexts', (#13,)), ('start', 0), ('stop', 4), ('step', 1), ('trip', 4), ('carry_count', 1), ('body_sinks', ()), ('_body_key', None), ('exit_cond', None), ('exit_values', ()), ('count', None), ('count_tail', False), ('dynamic', None), ('_free_end', 5))\nn|LoopValue|f64|()|None|(#14,)|(('kind', 'loop_value'), ('literal', 0))\nn|Assign|f64|()|None|(#15,)|(('kind', 'assign'), ('role', 'mutable'), ('name', 'y'))\nroot|#16\n",
+   "record": {
+    "carry": "y",
+    "dense": true,
+    "operand_class": "gemm",
+    "operands": [
+     {
+      "dense": true,
+      "name": "w",
+      "reduce_dim": "hidden",
+      "reduce_stride": 3,
+      "refusals": [],
+      "role": "named"
+     },
+     {
+      "dense": true,
+      "name": "act",
+      "reduce_dim": "plane",
+      "reduce_stride": 5,
+      "refusals": [],
+      "role": "staged"
+     }
+    ],
+    "outputs": [
+     [
+      "y",
+      "scalar"
+     ]
+    ],
+    "reduce_extent": 4,
+    "reduce_start": 0,
+    "reduce_step": 1,
+    "reduce_var": "h",
+    "refusals": [],
+    "staged_fanin": [
+     [
+      "act",
+      3
+     ]
+    ],
+    "term_form": "product_of_reads"
+   },
+   "sinks": [
+    0
+   ],
+   "staged": [
+    "act"
+   ]
+  },
+  "offset_sum": {
+   "dump": "raptor.ir.dump/3\nn|Leaf|f64|()|None|()|(('kind', 'table_read'), ('role', 'lookup'), ('name', 't'), ('quantity', None), ('wire_index', 0), ('sorted', False), ('axes', (('row', 4),)))\nn|LoopIndex|i32|()|None|()|(('depth', 0), ('name', 'r'), ('bounds', (0, 3)))\nn|Const|f64|()|None|()|(('literal', 1.5),)\nn|LoopCarry|f64|()|None|()|(('depth', 0), ('slot', 0), ('name', 'acc'))\nn|At|f64|()|None|(#0, #1)|(('kind', 'at'), ('literal', None), ('edge', 'unchecked'))\nn|Op|f64|()|None|(#3, #4)|(('kind', 'add'), ('literal', None))\nn|Loop|f64|()|None|(#2, #0)|(('index', #1), ('carries', (#3,)), ('nexts', (#5,)), ('start', 0), ('stop', 4), ('step', 1), ('trip', 4), ('carry_count', 1), ('body_sinks', ()), ('_body_key', None), ('exit_cond', None), ('exit_values', ()), ('count', None), ('count_tail', False), ('dynamic', None), ('_free_end', 2))\nn|LoopValue|f64|()|None|(#6,)|(('kind', 'loop_value'), ('literal', 0))\nn|Assign|f64|()|None|(#7,)|(('kind', 'assign'), ('role', 'mutable'), ('name', 'y'))\nroot|#8\n",
+   "record": null,
+   "sinks": [
+    0
+   ],
+   "staged": []
+  },
+  "one_term": {
+   "dump": "raptor.ir.dump/3\nn|Leaf|f64|()|None|()|(('kind', 'table_read'), ('role', 'lookup'), ('name', 't'), ('quantity', None), ('wire_index', 0), ('sorted', False), ('axes', (('row', 4), ('col', 6))))\nn|SampleIndex|i32|()|None|()|()\nn|Const|i32|()|None|()|(('literal', 6),)\nn|Op|i32|()|None|(#1, #2)|(('kind', 'div'), ('literal', None))\nn|Op|i32|()|None|(#3, #2)|(('kind', 'mul'), ('literal', None))\nn|Op|i32|()|None|(#1, #4)|(('kind', 'sub'), ('literal', None))\nn|At|f64|()|None|(#0, #3, #5)|(('kind', 'at'), ('literal', None), ('edge', 'clamp'))\nn|Assign|f64|()|None|(#6,)|(('kind', 'assign'), ('role', 'mutable'), ('name', 'y'))\nroot|#7\n",
+   "record": null,
+   "sinks": [
+    0
+   ],
+   "staged": []
+  },
+  "row_sum_exp": {
+   "dump": "raptor.ir.dump/3\nn|Leaf|f64|()|None|()|(('kind', 'table_read'), ('role', 'lookup'), ('name', 'scores'), ('quantity', None), ('wire_index', 0), ('sorted', False), ('axes', (('row', 4), ('col', 6))))\nn|Leaf|f64|()|None|()|(('kind', 'table_read'), ('role', 'lookup'), ('name', 'peak'), ('quantity', None), ('wire_index', 0), ('sorted', False), ('axes', (('row', 4),)))\nn|SampleIndex|i32|()|None|()|()\nn|At|f64|()|None|(#1, #2)|(('kind', 'at'), ('literal', None), ('edge', 'clamp'))\nn|LoopIndex|i32|()|None|()|(('depth', 0), ('name', 'c'), ('bounds', (0, 5)))\nn|Const|f64|()|None|()|(('literal', 0.0),)\nn|LoopCarry|f64|()|None|()|(('depth', 0), ('slot', 0), ('name', 'acc'))\nn|At|f64|()|None|(#0, #2, #4)|(('kind', 'at'), ('literal', None), ('edge', 'clamp'))\nn|Op|f64|()|None|(#7, #3)|(('kind', 'sub'), ('literal', None))\nn|Op|f64|()|None|(#8,)|(('kind', 'exp'), ('literal', None))\nn|Op|f64|()|None|(#6, #9)|(('kind', 'add'), ('literal', None))\nn|Loop|f64|()|None|(#5, #0, #2, #3)|(('index', #4), ('carries', (#6,)), ('nexts', (#10,)), ('start', 0), ('stop', 6), ('step', 1), ('trip', 6), ('carry_count', 1), ('body_sinks', ()), ('_body_key', None), ('exit_cond', None), ('exit_values', ()), ('count', None), ('count_tail', False), ('dynamic', None), ('_free_end', 4))\nn|LoopValue|f64|()|None|(#11,)|(('kind', 'loop_value'), ('literal', 0))\nn|Assign|f64|()|None|(#12,)|(('kind', 'assign'), ('role', 'mutable'), ('name', 'total'))\nroot|#13\n",
+   "record": {
+    "carry": "total",
+    "dense": true,
+    "operand_class": "gemm",
+    "operands": [
+     {
+      "dense": true,
+      "name": "scores",
+      "reduce_dim": "col",
+      "reduce_stride": 1,
+      "refusals": [],
+      "role": "named"
+     },
+     {
+      "dense": true,
+      "name": "peak",
+      "reduce_dim": null,
+      "reduce_stride": 0,
+      "refusals": [],
+      "role": "named"
+     }
+    ],
+    "outputs": [
+     [
+      "total",
+      "scalar"
+     ]
+    ],
+    "reduce_extent": 6,
+    "reduce_start": 0,
+    "reduce_step": 1,
+    "reduce_var": "c",
+    "refusals": [],
+    "staged_fanin": [],
+    "term_form": "transformed"
+   },
+   "sinks": [
+    0
+   ],
+   "staged": []
+  },
+  "spline_contract": {
+   "dump": "raptor.ir.dump/3\nn|Leaf|f64|()|None|()|(('kind', 'table_read'), ('role', 'lookup'), ('name', 'w_fold'), ('quantity', None), ('wire_index', 0), ('sorted', False), ('axes', (('row', 4), ('neuron', 3))))\nn|Leaf|f64|()|None|()|(('kind', 'table_read'), ('role', 'lookup'), ('name', 'feat'), ('quantity', None), ('wire_index', 0), ('sorted', False), ('axes', (('plane', 4), ('sample', 5))))\nn|SampleIndex|i32|()|None|()|()\nn|Const|i32|()|None|()|(('literal', 3),)\nn|Op|i32|()|None|(#2, #3)|(('kind', 'div'), ('literal', None))\nn|Op|i32|()|None|(#4, #3)|(('kind', 'mul'), ('literal', None))\nn|Op|i32|()|None|(#2, #5)|(('kind', 'sub'), ('literal', None))\nn|LoopIndex|i32|()|None|()|(('depth', 0), ('name', 'r'), ('bounds', (0, 3)))\nn|Const|f64|()|None|()|(('literal', 0.0),)\nn|LoopCarry|f64|()|None|()|(('depth', 0), ('slot', 0), ('name', 'total'))\nn|At|f64|()|None|(#0, #7, #6)|(('kind', 'at'), ('literal', None), ('edge', 'clamp'))\nn|At|f64|()|None|(#1, #7, #4)|(('kind', 'at'), ('literal', None), ('edge', 'clamp'))\nn|Op|f64|()|None|(#10, #11)|(('kind', 'mul'), ('literal', None))\nn|Op|f64|()|None|(#9, #12)|(('kind', 'add'), ('literal', None))\nn|Loop|f64|()|None|(#8, #0, #6, #1, #4)|(('index', #7), ('carries', (#9,)), ('nexts', (#13,)), ('start', 0), ('stop', 4), ('step', 1), ('trip', 4), ('carry_count', 1), ('body_sinks', ()), ('_body_key', None), ('exit_cond', None), ('exit_values', ()), ('count', None), ('count_tail', False), ('dynamic', None), ('_free_end', 5))\nn|LoopValue|f64|()|None|(#14,)|(('kind', 'loop_value'), ('literal', 0))\nn|Assign|f64|()|None|(#15,)|(('kind', 'assign'), ('role', 'mutable'), ('name', 'y'))\nroot|#16\n",
+   "record": {
+    "carry": "y",
+    "dense": true,
+    "operand_class": "gemm",
+    "operands": [
+     {
+      "dense": true,
+      "name": "w_fold",
+      "reduce_dim": "row",
+      "reduce_stride": 3,
+      "refusals": [],
+      "role": "named"
+     },
+     {
+      "dense": true,
+      "name": "feat",
+      "reduce_dim": "plane",
+      "reduce_stride": 5,
+      "refusals": [],
+      "role": "staged"
+     }
+    ],
+    "outputs": [
+     [
+      "y",
+      "scalar"
+     ]
+    ],
+    "reduce_extent": 4,
+    "reduce_start": 0,
+    "reduce_step": 1,
+    "reduce_var": "r",
+    "refusals": [],
+    "staged_fanin": [
+     [
+      "feat",
+      3
+     ]
+    ],
+    "term_form": "product_of_reads"
+   },
+   "sinks": [
+    0
+   ],
+   "staged": [
+    "feat"
+   ]
+  },
+  "spline_contract_n": {
+   "dump": "raptor.ir.dump/3\nn|Leaf|f64|()|None|()|(('kind', 'table_read'), ('role', 'lookup'), ('name', 'w_fold'), ('quantity', None), ('wire_index', 0), ('sorted', False), ('axes', (('row', 4), ('neuron', 3))))\nn|Leaf|f64|()|None|()|(('kind', 'table_read'), ('role', 'lookup'), ('name', 'feat'), ('quantity', None), ('wire_index', 0), ('sorted', False), ('axes', (('plane', 4), ('sample', None))))\nn|SampleIndex|i32|()|None|()|()\nn|Const|i32|()|None|()|(('literal', 3),)\nn|Op|i32|()|None|(#2, #3)|(('kind', 'div'), ('literal', None))\nn|Op|i32|()|None|(#4, #3)|(('kind', 'mul'), ('literal', None))\nn|Op|i32|()|None|(#2, #5)|(('kind', 'sub'), ('literal', None))\nn|LoopIndex|i32|()|None|()|(('depth', 0), ('name', 'r'), ('bounds', (0, 3)))\nn|Const|f64|()|None|()|(('literal', 0.0),)\nn|LoopCarry|f64|()|None|()|(('depth', 0), ('slot', 0), ('name', 'total'))\nn|At|f64|()|None|(#0, #7, #6)|(('kind', 'at'), ('literal', None), ('edge', 'clamp'))\nn|At|f64|()|None|(#1, #7, #4)|(('kind', 'at'), ('literal', None), ('edge', 'clamp'))\nn|Op|f64|()|None|(#10, #11)|(('kind', 'mul'), ('literal', None))\nn|Op|f64|()|None|(#9, #12)|(('kind', 'add'), ('literal', None))\nn|Loop|f64|()|None|(#8, #0, #6, #1, #4)|(('index', #7), ('carries', (#9,)), ('nexts', (#13,)), ('start', 0), ('stop', 4), ('step', 1), ('trip', 4), ('carry_count', 1), ('body_sinks', ()), ('_body_key', None), ('exit_cond', None), ('exit_values', ()), ('count', None), ('count_tail', False), ('dynamic', None), ('_free_end', 5))\nn|LoopValue|f64|()|None|(#14,)|(('kind', 'loop_value'), ('literal', 0))\nn|Assign|f64|()|None|(#15,)|(('kind', 'assign'), ('role', 'mutable'), ('name', 'y'))\nroot|#16\n",
+   "record": {
+    "carry": "y",
+    "dense": true,
+    "operand_class": "gemm",
+    "operands": [
+     {
+      "dense": true,
+      "name": "w_fold",
+      "reduce_dim": "row",
+      "reduce_stride": 3,
+      "refusals": [],
+      "role": "named"
+     },
+     {
+      "dense": true,
+      "name": "feat",
+      "reduce_dim": "plane",
+      "reduce_stride": "n_samples",
+      "refusals": [],
+      "role": "staged"
+     }
+    ],
+    "outputs": [
+     [
+      "y",
+      "scalar"
+     ]
+    ],
+    "reduce_extent": 4,
+    "reduce_start": 0,
+    "reduce_step": 1,
+    "reduce_var": "r",
+    "refusals": [],
+    "staged_fanin": [
+     [
+      "feat",
+      3
+     ]
+    ],
+    "term_form": "product_of_reads"
+   },
+   "sinks": [
+    0
+   ],
+   "staged": [
+    "feat"
+   ]
+  },
+  "strided_by_literal": {
+   "dump": "raptor.ir.dump/3\nn|Leaf|f64|(512,)|None|()|(('kind', 'vocab_read'), ('role', 'plane_in'), ('name', 'bf'), ('quantity', None), ('wire_index', 0), ('sorted', False), ('axes', ()))\nn|Leaf|f64|()|None|()|(('kind', 'table_read'), ('role', 'lookup'), ('name', 'w'), ('quantity', None), ('wire_index', 0), ('sorted', False), ('axes', (('row', 2), ('col', 512))))\nn|LoopIndex|i32|()|None|()|(('depth', 0), ('name', 'j'), ('bounds', (0, 255)))\nn|Const|f64|()|None|()|(('literal', 0.0),)\nn|LoopCarry|f64|()|None|()|(('depth', 0), ('slot', 0), ('name', 'acc'))\nn|Const|i32|()|None|()|(('literal', 0),)\nn|At|f64|()|None|(#1, #5, #2)|(('kind', 'at'), ('literal', None), ('edge', 'unchecked'))\nn|Const|i32|()|None|()|(('literal', 2),)\nn|Op|i32|()|None|(#7, #2)|(('kind', 'mul'), ('literal', None))\nn|Op|f64|()|None|(#0, #8)|(('kind', 'component_at'), ('literal', None))\nn|Op|f64|()|None|(#6, #9)|(('kind', 'mul'), ('literal', None))\nn|Op|f64|()|None|(#4, #10)|(('kind', 'add'), ('literal', None))\nn|Loop|f64|()|None|(#3, #1, #5, #0, #7)|(('index', #2), ('carries', (#4,)), ('nexts', (#11,)), ('start', 0), ('stop', 256), ('step', 1), ('trip', 256), ('carry_count', 1), ('body_sinks', ()), ('_body_key', None), ('exit_cond', None), ('exit_values', ()), ('count', None), ('count_tail', False), ('dynamic', None), ('_free_end', 5))\nn|LoopValue|f64|()|None|(#12,)|(('kind', 'loop_value'), ('literal', 0))\nn|Assign|f64|()|None|(#13,)|(('kind', 'assign'), ('role', 'mutable'), ('name', 'y'))\nroot|#14\n",
+   "record": {
+    "carry": "y",
+    "dense": false,
+    "operand_class": "gemm",
+    "operands": [
+     {
+      "dense": true,
+      "name": "w",
+      "reduce_dim": "col",
+      "reduce_stride": 1,
+      "refusals": [],
+      "role": "named"
+     },
+     {
+      "dense": false,
+      "name": "bf",
+      "reduce_dim": null,
+      "reduce_stride": 2,
+      "refusals": [
+       "bf: the reduce-axis stride is built from an anonymous integer literal, so it is not derivable from the declaration"
+      ],
+      "role": "wide"
+     }
+    ],
+    "outputs": [
+     [
+      "y",
+      "scalar"
+     ]
+    ],
+    "reduce_extent": 256,
+    "reduce_start": 0,
+    "reduce_step": 1,
+    "reduce_var": "j",
+    "refusals": [
+     "bf: the reduce-axis stride is built from an anonymous integer literal, so it is not derivable from the declaration"
+    ],
+    "staged_fanin": [],
+    "term_form": "product_of_reads"
+   },
+   "sinks": [
+    0
+   ],
+   "staged": []
+  },
+  "three_operands": {
+   "dump": "raptor.ir.dump/3\nn|Leaf|f64|(512,)|None|()|(('kind', 'vocab_read'), ('role', 'plane_in'), ('name', 'bf'), ('quantity', None), ('wire_index', 0), ('sorted', False), ('axes', ()))\nn|Leaf|f64|()|None|()|(('kind', 'table_read'), ('role', 'lookup'), ('name', 'w'), ('quantity', None), ('wire_index', 0), ('sorted', False), ('axes', (('row', 2), ('col', 512))))\nn|Leaf|f64|()|None|()|(('kind', 'table_read'), ('role', 'lookup'), ('name', 'g'), ('quantity', None), ('wire_index', 0), ('sorted', False), ('axes', (('col', 512),)))\nn|LoopIndex|i32|()|None|()|(('depth', 0), ('name', 'j'), ('bounds', (0, 511)))\nn|Const|f64|()|None|()|(('literal', 0.0),)\nn|LoopCarry|f64|()|None|()|(('depth', 0), ('slot', 0), ('name', 'acc'))\nn|Const|i32|()|None|()|(('literal', 0),)\nn|At|f64|()|None|(#1, #6, #3)|(('kind', 'at'), ('literal', None), ('edge', 'unchecked'))\nn|At|f64|()|None|(#2, #3)|(('kind', 'at'), ('literal', None), ('edge', 'unchecked'))\nn|Op|f64|()|None|(#7, #8)|(('kind', 'mul'), ('literal', None))\nn|Op|f64|()|None|(#0, #3)|(('kind', 'component_at'), ('literal', None))\nn|Op|f64|()|None|(#9, #10)|(('kind', 'mul'), ('literal', None))\nn|Op|f64|()|None|(#5, #11)|(('kind', 'add'), ('literal', None))\nn|Loop|f64|()|None|(#4, #1, #6, #2, #0)|(('index', #3), ('carries', (#5,)), ('nexts', (#12,)), ('start', 0), ('stop', 512), ('step', 1), ('trip', 512), ('carry_count', 1), ('body_sinks', ()), ('_body_key', None), ('exit_cond', None), ('exit_values', ()), ('count', None), ('count_tail', False), ('dynamic', None), ('_free_end', 5))\nn|LoopValue|f64|()|None|(#13,)|(('kind', 'loop_value'), ('literal', 0))\nn|Assign|f64|()|None|(#14,)|(('kind', 'assign'), ('role', 'mutable'), ('name', 'y'))\nroot|#15\n",
+   "record": null,
+   "sinks": [
+    0
+   ],
+   "staged": []
+  },
+  "three_planes": {
+   "dump": "raptor.ir.dump/3\nn|Leaf|f64|()|None|()|(('kind', 'table_read'), ('role', 'lookup'), ('name', 'a'), ('quantity', None), ('wire_index', 0), ('sorted', False), ('axes', (('row', 4),)))\nn|Leaf|f64|()|None|()|(('kind', 'table_read'), ('role', 'lookup'), ('name', 'b'), ('quantity', None), ('wire_index', 0), ('sorted', False), ('axes', (('row', 4),)))\nn|Leaf|f64|()|None|()|(('kind', 'table_read'), ('role', 'lookup'), ('name', 'c'), ('quantity', None), ('wire_index', 0), ('sorted', False), ('axes', (('row', 4),)))\nn|LoopIndex|i32|()|None|()|(('depth', 0), ('name', 'r'), ('bounds', (0, 3)))\nn|Const|f64|()|None|()|(('literal', 0.0),)\nn|LoopCarry|f64|()|None|()|(('depth', 0), ('slot', 0), ('name', 'acc'))\nn|At|f64|()|None|(#0, #3)|(('kind', 'at'), ('literal', None), ('edge', 'unchecked'))\nn|At|f64|()|None|(#1, #3)|(('kind', 'at'), ('literal', None), ('edge', 'unchecked'))\nn|Op|f64|()|None|(#6, #7)|(('kind', 'mul'), ('literal', None))\nn|Op|f64|()|None|(#5, #8)|(('kind', 'add'), ('literal', None))\nn|At|f64|()|None|(#2, #3)|(('kind', 'at'), ('literal', None), ('edge', 'unchecked'))\nn|Op|f64|()|None|(#9, #10)|(('kind', 'add'), ('literal', None))\nn|Loop|f64|()|None|(#4, #0, #1, #2)|(('index', #3), ('carries', (#5,)), ('nexts', (#11,)), ('start', 0), ('stop', 4), ('step', 1), ('trip', 4), ('carry_count', 1), ('body_sinks', ()), ('_body_key', None), ('exit_cond', None), ('exit_values', ()), ('count', None), ('count_tail', False), ('dynamic', None), ('_free_end', 4))\nn|LoopValue|f64|()|None|(#12,)|(('kind', 'loop_value'), ('literal', 0))\nn|Assign|f64|()|None|(#13,)|(('kind', 'assign'), ('role', 'mutable'), ('name', 'y'))\nroot|#14\n",
+   "record": null,
+   "sinks": [
+    0
+   ],
+   "staged": []
+  },
+  "two_loops": {
+   "dump": "raptor.ir.dump/3\nn|Leaf|f64|(512,)|None|()|(('kind', 'vocab_read'), ('role', 'plane_in'), ('name', 'bf'), ('quantity', None), ('wire_index', 0), ('sorted', False), ('axes', ()))\nn|Leaf|f64|()|None|()|(('kind', 'table_read'), ('role', 'lookup'), ('name', 'w'), ('quantity', None), ('wire_index', 0), ('sorted', False), ('axes', (('row', 2), ('col', 512))))\nn|LoopIndex|i32|()|None|()|(('depth', 0), ('name', 'j'), ('bounds', (0, 511)))\nn|Const|f64|()|None|()|(('literal', 0.0),)\nn|LoopCarry|f64|()|None|()|(('depth', 0), ('slot', 0), ('name', 'a'))\nn|Const|i32|()|None|()|(('literal', 0),)\nn|At|f64|()|None|(#1, #5, #2)|(('kind', 'at'), ('literal', None), ('edge', 'unchecked'))\nn|Op|f64|()|None|(#0, #2)|(('kind', 'component_at'), ('literal', None))\nn|Op|f64|()|None|(#6, #7)|(('kind', 'mul'), ('literal', None))\nn|Op|f64|()|None|(#4, #8)|(('kind', 'add'), ('literal', None))\nn|Loop|f64|()|None|(#3, #1, #5, #0)|(('index', #2), ('carries', (#4,)), ('nexts', (#9,)), ('start', 0), ('stop', 512), ('step', 1), ('trip', 512), ('carry_count', 1), ('body_sinks', ()), ('_body_key', None), ('exit_cond', None), ('exit_values', ()), ('count', None), ('count_tail', False), ('dynamic', None), ('_free_end', 4))\nn|LoopValue|f64|()|None|(#10,)|(('kind', 'loop_value'), ('literal', 0))\nn|LoopIndex|i32|()|None|()|(('depth', 0), ('name', 'j'), ('bounds', (0, 511)))\nn|Const|f64|()|None|()|(('literal', 0.0),)\nn|LoopCarry|f64|()|None|()|(('depth', 0), ('slot', 0), ('name', 'b'))\nn|Const|i32|()|None|()|(('literal', 1),)\nn|At|f64|()|None|(#1, #15, #12)|(('kind', 'at'), ('literal', None), ('edge', 'unchecked'))\nn|Op|f64|()|None|(#0, #12)|(('kind', 'component_at'), ('literal', None))\nn|Op|f64|()|None|(#16, #17)|(('kind', 'mul'), ('literal', None))\nn|Op|f64|()|None|(#14, #18)|(('kind', 'add'), ('literal', None))\nn|Loop|f64|()|None|(#13, #1, #15, #0)|(('index', #12), ('carries', (#14,)), ('nexts', (#19,)), ('start', 0), ('stop', 512), ('step', 1), ('trip', 512), ('carry_count', 1), ('body_sinks', ()), ('_body_key', None), ('exit_cond', None), ('exit_values', ()), ('count', None), ('count_tail', False), ('dynamic', None), ('_free_end', 4))\nn|LoopValue|f64|()|None|(#20,)|(('kind', 'loop_value'), ('literal', 0))\nn|Assign|f64|()|None|(#11,)|(('kind', 'assign'), ('role', 'mutable'), ('name', 'u'))\nn|Assign|f64|()|None|(#21,)|(('kind', 'assign'), ('role', 'mutable'), ('name', 'v'))\nroot|#22\nroot|#23\n",
+   "record": null,
+   "sinks": [
+    0,
+    1
+   ],
+   "staged": []
+  },
+  "two_sinks": {
+   "dump": "raptor.ir.dump/3\nn|Leaf|f64|(512,)|None|()|(('kind', 'vocab_read'), ('role', 'plane_in'), ('name', 'bf'), ('quantity', None), ('wire_index', 0), ('sorted', False), ('axes', ()))\nn|Leaf|f64|()|None|()|(('kind', 'table_read'), ('role', 'lookup'), ('name', 'w'), ('quantity', None), ('wire_index', 0), ('sorted', False), ('axes', (('row', 2), ('col', 512))))\nn|LoopIndex|i32|()|None|()|(('depth', 0), ('name', 'j'), ('bounds', (0, 511)))\nn|Const|f64|()|None|()|(('literal', 0.0),)\nn|Const|f64|()|None|()|(('literal', 0.0),)\nn|LoopCarry|f64|()|None|()|(('depth', 0), ('slot', 0), ('name', 'a'))\nn|LoopCarry|f64|()|None|()|(('depth', 0), ('slot', 1), ('name', 'b'))\nn|Const|i32|()|None|()|(('literal', 0),)\nn|At|f64|()|None|(#1, #7, #2)|(('kind', 'at'), ('literal', None), ('edge', 'unchecked'))\nn|Op|f64|()|None|(#0, #2)|(('kind', 'component_at'), ('literal', None))\nn|Op|f64|()|None|(#8, #9)|(('kind', 'mul'), ('literal', None))\nn|Op|f64|()|None|(#5, #10)|(('kind', 'add'), ('literal', None))\nn|Const|i32|()|None|()|(('literal', 1),)\nn|At|f64|()|None|(#1, #12, #2)|(('kind', 'at'), ('literal', None), ('edge', 'unchecked'))\nn|Op|f64|()|None|(#0, #2)|(('kind', 'component_at'), ('literal', None))\nn|Op|f64|()|None|(#13, #14)|(('kind', 'mul'), ('literal', None))\nn|Op|f64|()|None|(#6, #15)|(('kind', 'add'), ('literal', None))\nn|Loop|f64|()|None|(#3, #4, #1, #7, #0, #12)|(('index', #2), ('carries', (#5, #6)), ('nexts', (#11, #16)), ('start', 0), ('stop', 512), ('step', 1), ('trip', 512), ('carry_count', 2), ('body_sinks', ()), ('_body_key', None), ('exit_cond', None), ('exit_values', ()), ('count', None), ('count_tail', False), ('dynamic', None), ('_free_end', 6))\nn|LoopValue|f64|()|None|(#17,)|(('kind', 'loop_value'), ('literal', 0))\nn|LoopValue|f64|()|None|(#17,)|(('kind', 'loop_value'), ('literal', 1))\nn|Assign|f64|()|None|(#18,)|(('kind', 'assign'), ('role', 'mutable'), ('name', 'u'))\nn|Assign|f64|()|None|(#19,)|(('kind', 'assign'), ('role', 'mutable'), ('name', 'v'))\nroot|#20\nroot|#21\n",
+   "record": {
+    "carry": "u",
+    "dense": true,
+    "operand_class": "gemm",
+    "operands": [
+     {
+      "dense": true,
+      "name": "w",
+      "reduce_dim": "col",
+      "reduce_stride": 1,
+      "refusals": [],
+      "role": "named"
+     },
+     {
+      "dense": true,
+      "name": "bf",
+      "reduce_dim": "component",
+      "reduce_stride": 1,
+      "refusals": [],
+      "role": "wide"
+     }
+    ],
+    "outputs": [
+     [
+      "u",
+      "scalar"
+     ],
+     [
+      "v",
+      "scalar"
+     ]
+    ],
+    "reduce_extent": 512,
+    "reduce_start": 0,
+    "reduce_step": 1,
+    "reduce_var": "j",
+    "refusals": [],
+    "staged_fanin": [],
+    "term_form": "product_of_reads"
+   },
+   "sinks": [
+    0,
+    1
+   ],
+   "staged": []
+  },
+  "vec_committed": {
+   "dump": "raptor.ir.dump/3\nn|Leaf|f64|()|None|()|(('kind', 'table_read'), ('role', 'lookup'), ('name', 't'), ('quantity', None), ('wire_index', 0), ('sorted', False), ('axes', (('row', 4),)))\nn|LoopIndex|i32|()|None|()|(('depth', 0), ('name', 'r'), ('bounds', (0, 3)))\nn|Const|f64|()|None|()|(('literal', 0.0),)\nn|LoopCarry|f64|()|None|()|(('depth', 0), ('slot', 0), ('name', 'acc'))\nn|At|f64|()|None|(#0, #1)|(('kind', 'at'), ('literal', None), ('edge', 'unchecked'))\nn|Op|f64|()|None|(#3, #4)|(('kind', 'add'), ('literal', None))\nn|Loop|f64|()|None|(#2, #0)|(('index', #1), ('carries', (#3,)), ('nexts', (#5,)), ('start', 0), ('stop', 4), ('step', 1), ('trip', 4), ('carry_count', 1), ('body_sinks', ()), ('_body_key', None), ('exit_cond', None), ('exit_values', ()), ('count', None), ('count_tail', False), ('dynamic', None), ('_free_end', 2))\nn|LoopValue|f64|()|None|(#6,)|(('kind', 'loop_value'), ('literal', 0))\nn|Const|f64|()|None|()|(('literal', 0.0),)\nn|Op|f64|(2,)|None|(#7, #8)|(('kind', 'vec'), ('literal', None))\nn|Assign|f64|(2,)|None|(#9,)|(('kind', 'assign'), ('role', 'mutable'), ('name', 'y'))\nroot|#10\n",
+   "record": {
+    "carry": "y",
+    "dense": true,
+    "operand_class": "gemv",
+    "operands": [
+     {
+      "dense": true,
+      "name": "t",
+      "reduce_dim": "row",
+      "reduce_stride": 1,
+      "refusals": [],
+      "role": "named"
+     }
+    ],
+    "outputs": [
+     [
+      "y",
+      "vector"
+     ]
+    ],
+    "reduce_extent": 4,
+    "reduce_start": 0,
+    "reduce_step": 1,
+    "reduce_var": "r",
+    "refusals": [],
+    "staged_fanin": [],
+    "term_form": "bare_read"
+   },
+   "sinks": [
+    0
+   ],
+   "staged": []
+  },
+  "vec_committed_twice": {
+   "dump": "raptor.ir.dump/3\nn|Leaf|f64|()|None|()|(('kind', 'table_read'), ('role', 'lookup'), ('name', 't'), ('quantity', None), ('wire_index', 0), ('sorted', False), ('axes', (('row', 4),)))\nn|LoopIndex|i32|()|None|()|(('depth', 0), ('name', 'r'), ('bounds', (0, 3)))\nn|Const|f64|()|None|()|(('literal', 0.0),)\nn|LoopCarry|f64|()|None|()|(('depth', 0), ('slot', 0), ('name', 'acc'))\nn|At|f64|()|None|(#0, #1)|(('kind', 'at'), ('literal', None), ('edge', 'unchecked'))\nn|Op|f64|()|None|(#3, #4)|(('kind', 'add'), ('literal', None))\nn|Loop|f64|()|None|(#2, #0)|(('index', #1), ('carries', (#3,)), ('nexts', (#5,)), ('start', 0), ('stop', 4), ('step', 1), ('trip', 4), ('carry_count', 1), ('body_sinks', ()), ('_body_key', None), ('exit_cond', None), ('exit_values', ()), ('count', None), ('count_tail', False), ('dynamic', None), ('_free_end', 2))\nn|LoopValue|f64|()|None|(#6,)|(('kind', 'loop_value'), ('literal', 0))\nn|Op|f64|(2,)|None|(#7, #7)|(('kind', 'vec'), ('literal', None))\nn|Assign|f64|(2,)|None|(#8,)|(('kind', 'assign'), ('role', 'mutable'), ('name', 'y'))\nroot|#9\n",
+   "record": null,
+   "sinks": [
+    0
+   ],
+   "staged": []
+  }
+ }
+}

@@ -1,0 +1,12 @@
+raptor.ir.dump/3
+n|Leaf|f64|()|None|()|(('kind', 'vocab_read'), ('role', 'plane_in'), ('name', 'x'), ('quantity', None), ('wire_index', 0), ('sorted', False), ('axes', ()))
+n|Leaf|f64|()|None|()|(('kind', 'uniform'), ('role', 'uniform'), ('name', 'lim'), ('quantity', None), ('wire_index', 0), ('sorted', False), ('axes', ()))
+n|LoopIndex|i32|()|None|()|(('depth', 0), ('name', '_k'), ('bounds', (0, 7)))
+n|LoopCarry|f64|()|None|()|(('depth', 0), ('slot', 0), ('name', 's'))
+n|Const|f64|()|None|()|(('literal', 1.2),)
+n|Op|f64|()|None|(#3, #4)|(('kind', 'mul'), ('literal', None))
+n|Op|bool|()|None|(#5, #1)|(('kind', 'gt'), ('literal', None))
+n|Loop|f64|()|None|(#0, #4, #1)|(('index', #2), ('carries', (#3,)), ('nexts', (#5,)), ('start', 0), ('stop', 8), ('step', 1), ('trip', 8), ('carry_count', 1), ('body_sinks', ()), ('_body_key', None), ('exit_cond', #6), ('exit_values', (#5,)), ('count', None), ('count_tail', False), ('dynamic', None), ('_free_end', 3))
+n|LoopValue|f64|()|None|(#7,)|(('kind', 'loop_value'), ('literal', 0))
+n|Assign|f64|()|None|(#8,)|(('kind', 'assign'), ('role', 'mutable'), ('name', 'y'), ('axes', ()))
+root|#9

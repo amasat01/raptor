@@ -1,0 +1,12 @@
+raptor.ir.dump/3
+n|Param|f64|()|None|()|(('name', 'x'), ('access', 'read'))
+n|Op|f64|()|None|(#0, #0)|(('kind', 'mul'), ('literal', None))
+n|Function|f64|()|None|()|(('name', 'scaled'), ('scope', 'sample'), ('params', (#0,)), ('body', #1), ('natives', ()), ('jvp', None), ('vjp', ()))
+n|Param|f64|()|None|()|(('name', 'v'), ('access', 'read'))
+n|Call|f64|()|None|(#3,)|(('function', ('scaled', '1232413a13d4727b9df6db8e500f0edb')),)
+n|Op|f64|()|None|(#4, #3)|(('kind', 'add'), ('literal', None))
+n|Function|f64|()|None|()|(('name', 'shifted'), ('scope', 'sample'), ('params', (#3,)), ('body', #5), ('natives', ()), ('jvp', None), ('vjp', ()))
+n|Leaf|f64|()|None|()|(('kind', 'vocab_read'), ('role', 'plane_in'), ('name', 'a'), ('quantity', None), ('wire_index', 0), ('sorted', False), ('axes', ()))
+n|Call|f64|()|None|(#7,)|(('function', ('shifted', '37f1ae03d2e6b502e8f70bd24df05a65')),)
+n|Assign|f64|()|None|(#8,)|(('kind', 'assign'), ('role', 'mutable'), ('name', 'out'), ('axes', ()))
+root|#9

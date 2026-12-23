@@ -1,0 +1,745 @@
+{
+ "cases": {
+  "both_minor": {
+   "dump": "raptor.ir.dump/3\nn|Leaf|f64|()|None|()|(('kind', 'table_read'), ('role', 'lookup'), ('name', 'w'), ('quantity', None), ('wire_index', 0), ('sorted', False), ('axes', (('neuron', 6), ('row', 8))))\nn|Leaf|f64|()|None|()|(('kind', 'table_read'), ('role', 'lookup'), ('name', 'f'), ('quantity', None), ('wire_index', 0), ('sorted', False), ('axes', (('sample', 5), ('row', 8))))\nn|SampleIndex|i32|()|None|()|()\nn|Const|i32|()|None|()|(('literal', 6),)\nn|Op|i32|()|None|(#2, #3)|(('kind', 'div'), ('literal', None))\nn|Op|i32|()|None|(#4, #3)|(('kind', 'mul'), ('literal', None))\nn|Op|i32|()|None|(#2, #5)|(('kind', 'sub'), ('literal', None))\nn|LoopIndex|i32|()|None|()|(('depth', 0), ('name', 'r'), ('bounds', (0, 7)))\nn|Const|f64|()|None|()|(('literal', 0.0),)\nn|LoopCarry|f64|()|None|()|(('depth', 0), ('slot', 0), ('name', 'acc'))\nn|At|f64|()|None|(#0, #6, #7)|(('kind', 'at'), ('literal', None), ('edge', 'clamp'))\nn|At|f64|()|None|(#1, #4, #7)|(('kind', 'at'), ('literal', None), ('edge', 'clamp'))\nn|Op|f64|()|None|(#10, #11)|(('kind', 'mul'), ('literal', None))\nn|Op|f64|()|None|(#9, #12)|(('kind', 'add'), ('literal', None))\nn|Loop|f64|()|None|(#8, #0, #6, #1, #4)|(('index', #7), ('carries', (#9,)), ('nexts', (#13,)), ('start', 0), ('stop', 8), ('step', 1), ('trip', 8), ('carry_count', 1), ('body_sinks', ()), ('_body_key', None), ('exit_cond', None), ('exit_values', ()), ('count', None), ('count_tail', False), ('dynamic', None), ('_free_end', 5))\nn|LoopValue|f64|()|None|(#14,)|(('kind', 'loop_value'), ('literal', 0))\nn|Assign|f64|()|None|(#15,)|(('kind', 'assign'), ('role', 'mutable'), ('name', 'y'))\nroot|#16\n",
+   "operands": [
+    "w",
+    "f"
+   ],
+   "plans": [
+    {
+     "adjoint": [
+      {
+       "a": "y_bar",
+       "b": "f",
+       "out": "w_bar",
+       "transpose_a": true,
+       "transpose_b": false,
+       "transpose_out": false
+      },
+      {
+       "a": "y_bar",
+       "b": "w",
+       "out": "f_bar",
+       "transpose_a": false,
+       "transpose_b": false,
+       "transpose_out": false
+      }
+     ],
+     "forward": [
+      {
+       "a": "f",
+       "b": "w",
+       "out": "y",
+       "transpose_a": false,
+       "transpose_b": true,
+       "transpose_out": false
+      }
+     ],
+     "free_sizes": {
+      "f": 5,
+      "w": 6
+     },
+     "sample_flat": true,
+     "n": 30,
+     "shapes": {
+      "f": [
+       5,
+       8
+      ],
+      "f_bar": [
+       5,
+       8
+      ],
+      "w": [
+       6,
+       8
+      ],
+      "w_bar": [
+       6,
+       8
+      ],
+      "y": [
+       5,
+       6
+      ],
+      "y_bar": [
+       5,
+       6
+      ]
+     }
+    }
+   ],
+   "sinks": [
+    0
+   ],
+   "staged": []
+  },
+  "contract": {
+   "dump": "raptor.ir.dump/3\nn|Leaf|f64|()|None|()|(('kind', 'table_read'), ('role', 'lookup'), ('name', 'w'), ('quantity', None), ('wire_index', 0), ('sorted', False), ('axes', (('row', 8), ('neuron', 6))))\nn|Leaf|f64|()|None|()|(('kind', 'table_read'), ('role', 'lookup'), ('name', 'f'), ('quantity', None), ('wire_index', 0), ('sorted', False), ('axes', (('row', 8), ('sample', 5))))\nn|SampleIndex|i32|()|None|()|()\nn|Const|i32|()|None|()|(('literal', 6),)\nn|Op|i32|()|None|(#2, #3)|(('kind', 'div'), ('literal', None))\nn|Op|i32|()|None|(#4, #3)|(('kind', 'mul'), ('literal', None))\nn|Op|i32|()|None|(#2, #5)|(('kind', 'sub'), ('literal', None))\nn|LoopIndex|i32|()|None|()|(('depth', 0), ('name', 'r'), ('bounds', (0, 7)))\nn|Const|f64|()|None|()|(('literal', 0.0),)\nn|LoopCarry|f64|()|None|()|(('depth', 0), ('slot', 0), ('name', 'acc'))\nn|At|f64|()|None|(#0, #7, #6)|(('kind', 'at'), ('literal', None), ('edge', 'clamp'))\nn|At|f64|()|None|(#1, #7, #4)|(('kind', 'at'), ('literal', None), ('edge', 'clamp'))\nn|Op|f64|()|None|(#10, #11)|(('kind', 'mul'), ('literal', None))\nn|Op|f64|()|None|(#9, #12)|(('kind', 'add'), ('literal', None))\nn|Loop|f64|()|None|(#8, #0, #6, #1, #4)|(('index', #7), ('carries', (#9,)), ('nexts', (#13,)), ('start', 0), ('stop', 8), ('step', 1), ('trip', 8), ('carry_count', 1), ('body_sinks', ()), ('_body_key', None), ('exit_cond', None), ('exit_values', ()), ('count', None), ('count_tail', False), ('dynamic', None), ('_free_end', 5))\nn|LoopValue|f64|()|None|(#14,)|(('kind', 'loop_value'), ('literal', 0))\nn|Assign|f64|()|None|(#15,)|(('kind', 'assign'), ('role', 'mutable'), ('name', 'y'))\nroot|#16\n",
+   "operands": [
+    "w",
+    "f"
+   ],
+   "plans": [
+    {
+     "adjoint": [
+      {
+       "a": "y_bar",
+       "b": "f",
+       "out": "w_bar",
+       "transpose_a": true,
+       "transpose_b": true,
+       "transpose_out": true
+      },
+      {
+       "a": "y_bar",
+       "b": "w",
+       "out": "f_bar",
+       "transpose_a": false,
+       "transpose_b": true,
+       "transpose_out": true
+      }
+     ],
+     "forward": [
+      {
+       "a": "f",
+       "b": "w",
+       "out": "y",
+       "transpose_a": true,
+       "transpose_b": false,
+       "transpose_out": false
+      }
+     ],
+     "free_sizes": {
+      "f": 5,
+      "w": 6
+     },
+     "sample_flat": true,
+     "n": 30,
+     "shapes": {
+      "f": [
+       8,
+       5
+      ],
+      "f_bar": [
+       8,
+       5
+      ],
+      "w": [
+       8,
+       6
+      ],
+      "w_bar": [
+       8,
+       6
+      ],
+      "y": [
+       5,
+       6
+      ],
+      "y_bar": [
+       5,
+       6
+      ]
+     }
+    }
+   ],
+   "sinks": [
+    0
+   ],
+   "staged": []
+  },
+  "contract_staged": {
+   "dump": "raptor.ir.dump/3\nn|Leaf|f64|()|None|()|(('kind', 'table_read'), ('role', 'lookup'), ('name', 'w'), ('quantity', None), ('wire_index', 0), ('sorted', False), ('axes', (('row', 8), ('neuron', 6))))\nn|Leaf|f64|()|None|()|(('kind', 'table_read'), ('role', 'lookup'), ('name', 'feat'), ('quantity', None), ('wire_index', 0), ('sorted', False), ('axes', (('plane', 8), ('sample', None))))\nn|SampleIndex|i32|()|None|()|()\nn|Const|i32|()|None|()|(('literal', 6),)\nn|Op|i32|()|None|(#2, #3)|(('kind', 'div'), ('literal', None))\nn|Op|i32|()|None|(#4, #3)|(('kind', 'mul'), ('literal', None))\nn|Op|i32|()|None|(#2, #5)|(('kind', 'sub'), ('literal', None))\nn|LoopIndex|i32|()|None|()|(('depth', 0), ('name', 'r'), ('bounds', (0, 7)))\nn|Const|f64|()|None|()|(('literal', 0.0),)\nn|LoopCarry|f64|()|None|()|(('depth', 0), ('slot', 0), ('name', 'acc'))\nn|At|f64|()|None|(#0, #7, #6)|(('kind', 'at'), ('literal', None), ('edge', 'clamp'))\nn|At|f64|()|None|(#1, #7, #4)|(('kind', 'at'), ('literal', None), ('edge', 'clamp'))\nn|Op|f64|()|None|(#10, #11)|(('kind', 'mul'), ('literal', None))\nn|Op|f64|()|None|(#9, #12)|(('kind', 'add'), ('literal', None))\nn|Loop|f64|()|None|(#8, #0, #6, #1, #4)|(('index', #7), ('carries', (#9,)), ('nexts', (#13,)), ('start', 0), ('stop', 8), ('step', 1), ('trip', 8), ('carry_count', 1), ('body_sinks', ()), ('_body_key', None), ('exit_cond', None), ('exit_values', ()), ('count', None), ('count_tail', False), ('dynamic', None), ('_free_end', 5))\nn|LoopValue|f64|()|None|(#14,)|(('kind', 'loop_value'), ('literal', 0))\nn|Assign|f64|()|None|(#15,)|(('kind', 'assign'), ('role', 'mutable'), ('name', 'y'))\nroot|#16\n",
+   "operands": [
+    "w",
+    "feat"
+   ],
+   "plans": [
+    {
+     "adjoint": [
+      {
+       "a": "y_bar",
+       "b": "feat",
+       "out": "w_bar",
+       "transpose_a": true,
+       "transpose_b": true,
+       "transpose_out": true
+      },
+      {
+       "a": "y_bar",
+       "b": "w",
+       "out": "feat_bar",
+       "transpose_a": false,
+       "transpose_b": true,
+       "transpose_out": true
+      }
+     ],
+     "forward": [
+      {
+       "a": "feat",
+       "b": "w",
+       "out": "y",
+       "transpose_a": true,
+       "transpose_b": false,
+       "transpose_out": false
+      }
+     ],
+     "free_sizes": {
+      "feat": null,
+      "w": 6
+     },
+     "sample_flat": true,
+     "n": 30,
+     "shapes": {
+      "feat": [
+       8,
+       5
+      ],
+      "feat_bar": [
+       8,
+       5
+      ],
+      "w": [
+       8,
+       6
+      ],
+      "w_bar": [
+       8,
+       6
+      ],
+      "y": [
+       5,
+       6
+      ],
+      "y_bar": [
+       5,
+       6
+      ]
+     }
+    },
+    {
+     "adjoint": [
+      {
+       "a": "y_bar",
+       "b": "feat",
+       "out": "w_bar",
+       "transpose_a": true,
+       "transpose_b": true,
+       "transpose_out": true
+      },
+      {
+       "a": "y_bar",
+       "b": "w",
+       "out": "feat_bar",
+       "transpose_a": false,
+       "transpose_b": true,
+       "transpose_out": true
+      }
+     ],
+     "forward": [
+      {
+       "a": "feat",
+       "b": "w",
+       "out": "y",
+       "transpose_a": true,
+       "transpose_b": false,
+       "transpose_out": false
+      }
+     ],
+     "free_sizes": {
+      "feat": null,
+      "w": 6
+     },
+     "sample_flat": true,
+     "n": 60,
+     "shapes": {
+      "feat": [
+       8,
+       10
+      ],
+      "feat_bar": [
+       8,
+       10
+      ],
+      "w": [
+       8,
+       6
+      ],
+      "w_bar": [
+       8,
+       6
+      ],
+      "y": [
+       10,
+       6
+      ],
+      "y_bar": [
+       10,
+       6
+      ]
+     }
+    }
+   ],
+   "sinks": [
+    0
+   ],
+   "staged": [
+    "feat"
+   ]
+  },
+  "f_minor": {
+   "dump": "raptor.ir.dump/3\nn|Leaf|f64|()|None|()|(('kind', 'table_read'), ('role', 'lookup'), ('name', 'w'), ('quantity', None), ('wire_index', 0), ('sorted', False), ('axes', (('row', 8), ('neuron', 6))))\nn|Leaf|f64|()|None|()|(('kind', 'table_read'), ('role', 'lookup'), ('name', 'f'), ('quantity', None), ('wire_index', 0), ('sorted', False), ('axes', (('sample', 5), ('row', 8))))\nn|SampleIndex|i32|()|None|()|()\nn|Const|i32|()|None|()|(('literal', 6),)\nn|Op|i32|()|None|(#2, #3)|(('kind', 'div'), ('literal', None))\nn|Op|i32|()|None|(#4, #3)|(('kind', 'mul'), ('literal', None))\nn|Op|i32|()|None|(#2, #5)|(('kind', 'sub'), ('literal', None))\nn|LoopIndex|i32|()|None|()|(('depth', 0), ('name', 'r'), ('bounds', (0, 7)))\nn|Const|f64|()|None|()|(('literal', 0.0),)\nn|LoopCarry|f64|()|None|()|(('depth', 0), ('slot', 0), ('name', 'acc'))\nn|At|f64|()|None|(#0, #7, #6)|(('kind', 'at'), ('literal', None), ('edge', 'clamp'))\nn|At|f64|()|None|(#1, #4, #7)|(('kind', 'at'), ('literal', None), ('edge', 'clamp'))\nn|Op|f64|()|None|(#10, #11)|(('kind', 'mul'), ('literal', None))\nn|Op|f64|()|None|(#9, #12)|(('kind', 'add'), ('literal', None))\nn|Loop|f64|()|None|(#8, #0, #6, #1, #4)|(('index', #7), ('carries', (#9,)), ('nexts', (#13,)), ('start', 0), ('stop', 8), ('step', 1), ('trip', 8), ('carry_count', 1), ('body_sinks', ()), ('_body_key', None), ('exit_cond', None), ('exit_values', ()), ('count', None), ('count_tail', False), ('dynamic', None), ('_free_end', 5))\nn|LoopValue|f64|()|None|(#14,)|(('kind', 'loop_value'), ('literal', 0))\nn|Assign|f64|()|None|(#15,)|(('kind', 'assign'), ('role', 'mutable'), ('name', 'y'))\nroot|#16\n",
+   "operands": [
+    "w",
+    "f"
+   ],
+   "plans": [
+    {
+     "adjoint": [
+      {
+       "a": "y_bar",
+       "b": "f",
+       "out": "w_bar",
+       "transpose_a": true,
+       "transpose_b": false,
+       "transpose_out": true
+      },
+      {
+       "a": "y_bar",
+       "b": "w",
+       "out": "f_bar",
+       "transpose_a": false,
+       "transpose_b": true,
+       "transpose_out": false
+      }
+     ],
+     "forward": [
+      {
+       "a": "f",
+       "b": "w",
+       "out": "y",
+       "transpose_a": false,
+       "transpose_b": false,
+       "transpose_out": false
+      }
+     ],
+     "free_sizes": {
+      "f": 5,
+      "w": 6
+     },
+     "sample_flat": true,
+     "n": 30,
+     "shapes": {
+      "f": [
+       5,
+       8
+      ],
+      "f_bar": [
+       5,
+       8
+      ],
+      "w": [
+       8,
+       6
+      ],
+      "w_bar": [
+       8,
+       6
+      ],
+      "y": [
+       5,
+       6
+      ],
+      "y_bar": [
+       5,
+       6
+      ]
+     }
+    }
+   ],
+   "sinks": [
+    0
+   ],
+   "staged": []
+  },
+  "swapped": {
+   "dump": "raptor.ir.dump/3\nn|Leaf|f64|()|None|()|(('kind', 'table_read'), ('role', 'lookup'), ('name', 'w'), ('quantity', None), ('wire_index', 0), ('sorted', False), ('axes', (('row', 8), ('neuron', 6))))\nn|Leaf|f64|()|None|()|(('kind', 'table_read'), ('role', 'lookup'), ('name', 'f'), ('quantity', None), ('wire_index', 0), ('sorted', False), ('axes', (('row', 8), ('sample', 5))))\nn|SampleIndex|i32|()|None|()|()\nn|Const|i32|()|None|()|(('literal', 6),)\nn|Op|i32|()|None|(#2, #3)|(('kind', 'div'), ('literal', None))\nn|Op|i32|()|None|(#4, #3)|(('kind', 'mul'), ('literal', None))\nn|Op|i32|()|None|(#2, #5)|(('kind', 'sub'), ('literal', None))\nn|LoopIndex|i32|()|None|()|(('depth', 0), ('name', 'r'), ('bounds', (0, 7)))\nn|Const|f64|()|None|()|(('literal', 0.0),)\nn|LoopCarry|f64|()|None|()|(('depth', 0), ('slot', 0), ('name', 'acc'))\nn|At|f64|()|None|(#1, #7, #4)|(('kind', 'at'), ('literal', None), ('edge', 'clamp'))\nn|At|f64|()|None|(#0, #7, #6)|(('kind', 'at'), ('literal', None), ('edge', 'clamp'))\nn|Op|f64|()|None|(#10, #11)|(('kind', 'mul'), ('literal', None))\nn|Op|f64|()|None|(#9, #12)|(('kind', 'add'), ('literal', None))\nn|Loop|f64|()|None|(#8, #1, #4, #0, #6)|(('index', #7), ('carries', (#9,)), ('nexts', (#13,)), ('start', 0), ('stop', 8), ('step', 1), ('trip', 8), ('carry_count', 1), ('body_sinks', ()), ('_body_key', None), ('exit_cond', None), ('exit_values', ()), ('count', None), ('count_tail', False), ('dynamic', None), ('_free_end', 5))\nn|LoopValue|f64|()|None|(#14,)|(('kind', 'loop_value'), ('literal', 0))\nn|Assign|f64|()|None|(#15,)|(('kind', 'assign'), ('role', 'mutable'), ('name', 'y'))\nroot|#16\n",
+   "operands": [
+    "f",
+    "w"
+   ],
+   "plans": [
+    {
+     "adjoint": [
+      {
+       "a": "y_bar",
+       "b": "w",
+       "out": "f_bar",
+       "transpose_a": false,
+       "transpose_b": true,
+       "transpose_out": true
+      },
+      {
+       "a": "y_bar",
+       "b": "f",
+       "out": "w_bar",
+       "transpose_a": true,
+       "transpose_b": true,
+       "transpose_out": true
+      }
+     ],
+     "forward": [
+      {
+       "a": "f",
+       "b": "w",
+       "out": "y",
+       "transpose_a": true,
+       "transpose_b": false,
+       "transpose_out": false
+      }
+     ],
+     "free_sizes": {
+      "f": 5,
+      "w": 6
+     },
+     "sample_flat": false,
+     "n": 30,
+     "shapes": {
+      "f": [
+       8,
+       5
+      ],
+      "f_bar": [
+       8,
+       5
+      ],
+      "w": [
+       8,
+       6
+      ],
+      "w_bar": [
+       8,
+       6
+      ],
+      "y": [
+       5,
+       6
+      ],
+      "y_bar": [
+       5,
+       6
+      ]
+     }
+    }
+   ],
+   "sinks": [
+    0
+   ],
+   "staged": []
+  },
+  "swapped_staged": {
+   "dump": "raptor.ir.dump/3\nn|Leaf|f64|()|None|()|(('kind', 'table_read'), ('role', 'lookup'), ('name', 'w'), ('quantity', None), ('wire_index', 0), ('sorted', False), ('axes', (('row', 8), ('neuron', 6))))\nn|Leaf|f64|()|None|()|(('kind', 'table_read'), ('role', 'lookup'), ('name', 'feat'), ('quantity', None), ('wire_index', 0), ('sorted', False), ('axes', (('plane', 8), ('sample', None))))\nn|SampleIndex|i32|()|None|()|()\nn|Const|i32|()|None|()|(('literal', 6),)\nn|Op|i32|()|None|(#2, #3)|(('kind', 'div'), ('literal', None))\nn|Op|i32|()|None|(#4, #3)|(('kind', 'mul'), ('literal', None))\nn|Op|i32|()|None|(#2, #5)|(('kind', 'sub'), ('literal', None))\nn|LoopIndex|i32|()|None|()|(('depth', 0), ('name', 'r'), ('bounds', (0, 7)))\nn|Const|f64|()|None|()|(('literal', 0.0),)\nn|LoopCarry|f64|()|None|()|(('depth', 0), ('slot', 0), ('name', 'acc'))\nn|At|f64|()|None|(#1, #7, #4)|(('kind', 'at'), ('literal', None), ('edge', 'clamp'))\nn|At|f64|()|None|(#0, #7, #6)|(('kind', 'at'), ('literal', None), ('edge', 'clamp'))\nn|Op|f64|()|None|(#10, #11)|(('kind', 'mul'), ('literal', None))\nn|Op|f64|()|None|(#9, #12)|(('kind', 'add'), ('literal', None))\nn|Loop|f64|()|None|(#8, #1, #4, #0, #6)|(('index', #7), ('carries', (#9,)), ('nexts', (#13,)), ('start', 0), ('stop', 8), ('step', 1), ('trip', 8), ('carry_count', 1), ('body_sinks', ()), ('_body_key', None), ('exit_cond', None), ('exit_values', ()), ('count', None), ('count_tail', False), ('dynamic', None), ('_free_end', 5))\nn|LoopValue|f64|()|None|(#14,)|(('kind', 'loop_value'), ('literal', 0))\nn|Assign|f64|()|None|(#15,)|(('kind', 'assign'), ('role', 'mutable'), ('name', 'y'))\nroot|#16\n",
+   "operands": [
+    "feat",
+    "w"
+   ],
+   "plans": [
+    {
+     "adjoint": [
+      {
+       "a": "y_bar",
+       "b": "w",
+       "out": "feat_bar",
+       "transpose_a": false,
+       "transpose_b": true,
+       "transpose_out": true
+      },
+      {
+       "a": "y_bar",
+       "b": "feat",
+       "out": "w_bar",
+       "transpose_a": true,
+       "transpose_b": true,
+       "transpose_out": true
+      }
+     ],
+     "forward": [
+      {
+       "a": "feat",
+       "b": "w",
+       "out": "y",
+       "transpose_a": true,
+       "transpose_b": false,
+       "transpose_out": false
+      }
+     ],
+     "free_sizes": {
+      "feat": null,
+      "w": 6
+     },
+     "sample_flat": false,
+     "n": 30,
+     "shapes": {
+      "feat": [
+       8,
+       5
+      ],
+      "feat_bar": [
+       8,
+       5
+      ],
+      "w": [
+       8,
+       6
+      ],
+      "w_bar": [
+       8,
+       6
+      ],
+      "y": [
+       5,
+       6
+      ],
+      "y_bar": [
+       5,
+       6
+      ]
+     }
+    },
+    {
+     "adjoint": [
+      {
+       "a": "y_bar",
+       "b": "w",
+       "out": "feat_bar",
+       "transpose_a": false,
+       "transpose_b": true,
+       "transpose_out": true
+      },
+      {
+       "a": "y_bar",
+       "b": "feat",
+       "out": "w_bar",
+       "transpose_a": true,
+       "transpose_b": true,
+       "transpose_out": true
+      }
+     ],
+     "forward": [
+      {
+       "a": "feat",
+       "b": "w",
+       "out": "y",
+       "transpose_a": true,
+       "transpose_b": false,
+       "transpose_out": false
+      }
+     ],
+     "free_sizes": {
+      "feat": null,
+      "w": 6
+     },
+     "sample_flat": false,
+     "n": 60,
+     "shapes": {
+      "feat": [
+       8,
+       10
+      ],
+      "feat_bar": [
+       8,
+       10
+      ],
+      "w": [
+       8,
+       6
+      ],
+      "w_bar": [
+       8,
+       6
+      ],
+      "y": [
+       10,
+       6
+      ],
+      "y_bar": [
+       10,
+       6
+      ]
+     }
+    }
+   ],
+   "sinks": [
+    0
+   ],
+   "staged": [
+    "feat"
+   ]
+  },
+  "two_outputs": {
+   "dump": "raptor.ir.dump/3\nn|Leaf|f64|()|None|()|(('kind', 'table_read'), ('role', 'lookup'), ('name', 'w'), ('quantity', None), ('wire_index', 0), ('sorted', False), ('axes', (('row', 8), ('neuron', 6))))\nn|Leaf|f64|()|None|()|(('kind', 'table_read'), ('role', 'lookup'), ('name', 'f'), ('quantity', None), ('wire_index', 0), ('sorted', False), ('axes', (('row', 8), ('sample', 5))))\nn|SampleIndex|i32|()|None|()|()\nn|Const|i32|()|None|()|(('literal', 6),)\nn|Op|i32|()|None|(#2, #3)|(('kind', 'div'), ('literal', None))\nn|Op|i32|()|None|(#4, #3)|(('kind', 'mul'), ('literal', None))\nn|Op|i32|()|None|(#2, #5)|(('kind', 'sub'), ('literal', None))\nn|LoopIndex|i32|()|None|()|(('depth', 0), ('name', 'r'), ('bounds', (0, 7)))\nn|Const|f64|()|None|()|(('literal', 0.0),)\nn|LoopCarry|f64|()|None|()|(('depth', 0), ('slot', 0), ('name', 'acc'))\nn|At|f64|()|None|(#0, #7, #6)|(('kind', 'at'), ('literal', None), ('edge', 'clamp'))\nn|At|f64|()|None|(#1, #7, #4)|(('kind', 'at'), ('literal', None), ('edge', 'clamp'))\nn|Op|f64|()|None|(#10, #11)|(('kind', 'mul'), ('literal', None))\nn|Op|f64|()|None|(#9, #12)|(('kind', 'add'), ('literal', None))\nn|Loop|f64|()|None|(#8, #0, #6, #1, #4)|(('index', #7), ('carries', (#9,)), ('nexts', (#13,)), ('start', 0), ('stop', 8), ('step', 1), ('trip', 8), ('carry_count', 1), ('body_sinks', ()), ('_body_key', None), ('exit_cond', None), ('exit_values', ()), ('count', None), ('count_tail', False), ('dynamic', None), ('_free_end', 5))\nn|LoopValue|f64|()|None|(#14,)|(('kind', 'loop_value'), ('literal', 0))\nn|Assign|f64|()|None|(#15,)|(('kind', 'assign'), ('role', 'mutable'), ('name', 'y'))\nn|Assign|f64|()|None|(#15,)|(('kind', 'assign'), ('role', 'mutable'), ('name', 'z'))\nroot|#16\nroot|#17\n",
+   "operands": [
+    "w",
+    "f"
+   ],
+   "plans": null,
+   "sinks": [
+    0,
+    1
+   ],
+   "staged": []
+  },
+  "unit_major": {
+   "dump": "raptor.ir.dump/3\nn|Leaf|f64|()|None|()|(('kind', 'table_read'), ('role', 'lookup'), ('name', 'w'), ('quantity', None), ('wire_index', 0), ('sorted', False), ('axes', (('row', 8), ('neuron', 6))))\nn|Leaf|f64|()|None|()|(('kind', 'table_read'), ('role', 'lookup'), ('name', 'f'), ('quantity', None), ('wire_index', 0), ('sorted', False), ('axes', (('row', 8), ('sample', 5))))\nn|SampleIndex|i32|()|None|()|()\nn|Const|i32|()|None|()|(('literal', 5),)\nn|Op|i32|()|None|(#2, #3)|(('kind', 'div'), ('literal', None))\nn|Op|i32|()|None|(#4, #3)|(('kind', 'mul'), ('literal', None))\nn|Op|i32|()|None|(#2, #5)|(('kind', 'sub'), ('literal', None))\nn|LoopIndex|i32|()|None|()|(('depth', 0), ('name', 'r'), ('bounds', (0, 7)))\nn|Const|f64|()|None|()|(('literal', 0.0),)\nn|LoopCarry|f64|()|None|()|(('depth', 0), ('slot', 0), ('name', 'acc'))\nn|At|f64|()|None|(#0, #7, #4)|(('kind', 'at'), ('literal', None), ('edge', 'clamp'))\nn|At|f64|()|None|(#1, #7, #6)|(('kind', 'at'), ('literal', None), ('edge', 'clamp'))\nn|Op|f64|()|None|(#10, #11)|(('kind', 'mul'), ('literal', None))\nn|Op|f64|()|None|(#9, #12)|(('kind', 'add'), ('literal', None))\nn|Loop|f64|()|None|(#8, #0, #4, #1, #6)|(('index', #7), ('carries', (#9,)), ('nexts', (#13,)), ('start', 0), ('stop', 8), ('step', 1), ('trip', 8), ('carry_count', 1), ('body_sinks', ()), ('_body_key', None), ('exit_cond', None), ('exit_values', ()), ('count', None), ('count_tail', False), ('dynamic', None), ('_free_end', 5))\nn|LoopValue|f64|()|None|(#14,)|(('kind', 'loop_value'), ('literal', 0))\nn|Assign|f64|()|None|(#15,)|(('kind', 'assign'), ('role', 'mutable'), ('name', 'y'))\nroot|#16\n",
+   "operands": [
+    "w",
+    "f"
+   ],
+   "plans": [
+    {
+     "adjoint": [
+      {
+       "a": "y_bar",
+       "b": "f",
+       "out": "w_bar",
+       "transpose_a": false,
+       "transpose_b": true,
+       "transpose_out": true
+      },
+      {
+       "a": "y_bar",
+       "b": "w",
+       "out": "f_bar",
+       "transpose_a": true,
+       "transpose_b": true,
+       "transpose_out": true
+      }
+     ],
+     "forward": [
+      {
+       "a": "w",
+       "b": "f",
+       "out": "y",
+       "transpose_a": true,
+       "transpose_b": false,
+       "transpose_out": false
+      }
+     ],
+     "free_sizes": {
+      "f": 5,
+      "w": 6
+     },
+     "sample_flat": false,
+     "n": 30,
+     "shapes": {
+      "f": [
+       8,
+       5
+      ],
+      "f_bar": [
+       8,
+       5
+      ],
+      "w": [
+       8,
+       6
+      ],
+      "w_bar": [
+       8,
+       6
+      ],
+      "y": [
+       6,
+       5
+      ],
+      "y_bar": [
+       6,
+       5
+      ]
+     }
+    }
+   ],
+   "sinks": [
+    0
+   ],
+   "staged": []
+  },
+  "w_minor": {
+   "dump": "raptor.ir.dump/3\nn|Leaf|f64|()|None|()|(('kind', 'table_read'), ('role', 'lookup'), ('name', 'w'), ('quantity', None), ('wire_index', 0), ('sorted', False), ('axes', (('neuron', 6), ('row', 8))))\nn|Leaf|f64|()|None|()|(('kind', 'table_read'), ('role', 'lookup'), ('name', 'f'), ('quantity', None), ('wire_index', 0), ('sorted', False), ('axes', (('row', 8), ('sample', 5))))\nn|SampleIndex|i32|()|None|()|()\nn|Const|i32|()|None|()|(('literal', 6),)\nn|Op|i32|()|None|(#2, #3)|(('kind', 'div'), ('literal', None))\nn|Op|i32|()|None|(#4, #3)|(('kind', 'mul'), ('literal', None))\nn|Op|i32|()|None|(#2, #5)|(('kind', 'sub'), ('literal', None))\nn|LoopIndex|i32|()|None|()|(('depth', 0), ('name', 'r'), ('bounds', (0, 7)))\nn|Const|f64|()|None|()|(('literal', 0.0),)\nn|LoopCarry|f64|()|None|()|(('depth', 0), ('slot', 0), ('name', 'acc'))\nn|At|f64|()|None|(#0, #6, #7)|(('kind', 'at'), ('literal', None), ('edge', 'clamp'))\nn|At|f64|()|None|(#1, #7, #4)|(('kind', 'at'), ('literal', None), ('edge', 'clamp'))\nn|Op|f64|()|None|(#10, #11)|(('kind', 'mul'), ('literal', None))\nn|Op|f64|()|None|(#9, #12)|(('kind', 'add'), ('literal', None))\nn|Loop|f64|()|None|(#8, #0, #6, #1, #4)|(('index', #7), ('carries', (#9,)), ('nexts', (#13,)), ('start', 0), ('stop', 8), ('step', 1), ('trip', 8), ('carry_count', 1), ('body_sinks', ()), ('_body_key', None), ('exit_cond', None), ('exit_values', ()), ('count', None), ('count_tail', False), ('dynamic', None), ('_free_end', 5))\nn|LoopValue|f64|()|None|(#14,)|(('kind', 'loop_value'), ('literal', 0))\nn|Assign|f64|()|None|(#15,)|(('kind', 'assign'), ('role', 'mutable'), ('name', 'y'))\nroot|#16\n",
+   "operands": [
+    "w",
+    "f"
+   ],
+   "plans": [
+    {
+     "adjoint": [
+      {
+       "a": "y_bar",
+       "b": "f",
+       "out": "w_bar",
+       "transpose_a": true,
+       "transpose_b": true,
+       "transpose_out": false
+      },
+      {
+       "a": "y_bar",
+       "b": "w",
+       "out": "f_bar",
+       "transpose_a": false,
+       "transpose_b": false,
+       "transpose_out": true
+      }
+     ],
+     "forward": [
+      {
+       "a": "f",
+       "b": "w",
+       "out": "y",
+       "transpose_a": true,
+       "transpose_b": true,
+       "transpose_out": false
+      }
+     ],
+     "free_sizes": {
+      "f": 5,
+      "w": 6
+     },
+     "sample_flat": true,
+     "n": 30,
+     "shapes": {
+      "f": [
+       8,
+       5
+      ],
+      "f_bar": [
+       8,
+       5
+      ],
+      "w": [
+       6,
+       8
+      ],
+      "w_bar": [
+       6,
+       8
+      ],
+      "y": [
+       5,
+       6
+      ],
+      "y_bar": [
+       5,
+       6
+      ]
+     }
+    }
+   ],
+   "sinks": [
+    0
+   ],
+   "staged": []
+  }
+ }
+}

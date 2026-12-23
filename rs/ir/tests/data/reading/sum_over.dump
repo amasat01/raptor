@@ -1,0 +1,16 @@
+raptor.ir.dump/3
+n|Leaf|f64|()|None|()|(('kind', 'vocab_read'), ('role', 'plane_in'), ('name', 'x'), ('quantity', None), ('wire_index', 0), ('sorted', False), ('axes', ()))
+n|SampleIndex|i32|()|None|()|()
+n|RoleConst|i32|()|None|()|(('literal', 4), ('label', 'sample_a_stride'))
+n|Op|i32|()|None|(#1, #2)|(('kind', 'div'), ('literal', None))
+n|Leaf|i32|()|None|()|(('kind', 'nsamples'), ('role', 'nsamples'), ('name', 'n_samples'), ('quantity', None), ('wire_index', 0), ('sorted', False), ('axes', ()))
+n|Const|i32|()|None|()|(('literal', 4),)
+n|Op|i32|()|None|(#4, #5)|(('kind', 'div'), ('literal', None))
+n|ReduceSamples|f64|()|None|(#0,)|(('op', 'sum'), ('key', #3), ('count', #6), ('contract', 'auto'), ('kept', (('a', None),)), ('grid', (('a', None), ('b', 4))))
+n|Const|f64|()|None|()|(('literal', 2.0),)
+n|Op|f64|()|None|(#7, #8)|(('kind', 'mul'), ('literal', None))
+n|SampleIndex|i32|()|None|()|()
+n|RoleConst|i32|()|None|()|(('literal', 4), ('label', 'sample_a_stride'))
+n|Op|i32|()|None|(#10, #11)|(('kind', 'div'), ('literal', None))
+n|Update|f64|()|None|(#9, #12)|(('kind', 'update'), ('role', 'plane_out'), ('name', 't'), ('op', 'store'), ('conflict', 'unique'), ('summation', 'auto'), ('order', 'any'), ('returns_old', False), ('reduced', None), ('edge', 'unchecked'), ('axes', (('a', 2),)))
+root|#13

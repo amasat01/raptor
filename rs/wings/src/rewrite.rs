@@ -152,8 +152,8 @@ impl Rewriter<'_, '_> {
         };
         new = (self.rules.each)(self.ctx, new)?;
         if let Some(name) = self.rules.planes.of.get(&node) {
-            let scratch = self.rules.planes.scratch.contains_key(name);
-            new = place_node(self.ctx, new, node, name, scratch)?;
+            let form = self.rules.planes.form_of(name);
+            new = place_node(self.ctx, new, node, name, form)?;
         }
         self.memo.insert(node, new);
         Ok(())
@@ -170,11 +170,11 @@ impl Rewriter<'_, '_> {
         let mut new_inits: Vec<u32> = old_inits.iter().map(|&i| self.done(i)).collect();
         for (j, &carry) in all_carries.iter().enumerate() {
             if let Some(name) = self.rules.planes.slots.get(&(lp, j)) {
-                let scratch = self.rules.planes.scratch.contains_key(name);
+                let form = self.rules.planes.form_of(name);
                 new_inits[j] = if self.rules.carried.contains(&(lp, j)) {
-                    plane_leaf(self.ctx, carry, name, scratch)?
+                    plane_leaf(self.ctx, carry, name, form)?
                 } else {
-                    place_node(self.ctx, new_inits[j], carry, name, scratch)?
+                    place_node(self.ctx, new_inits[j], carry, name, form)?
                 };
             }
         }
@@ -367,9 +367,9 @@ impl Rewriter<'_, '_> {
         for &j in sunk {
             let value = self.ctx.substitute(&[last[&j]], &projected)?[0];
             let name = &self.rules.planes.slots[&(lp, j)];
-            let scratch = self.rules.planes.scratch.contains_key(name);
+            let form = self.rules.planes.form_of(name);
             let carry = carries(self.ctx, lp)?[j];
-            let placed = place_node(self.ctx, value, carry, name, scratch)?;
+            let placed = place_node(self.ctx, value, carry, name, form)?;
             self.after.insert((lp, j), placed);
         }
         Ok(())

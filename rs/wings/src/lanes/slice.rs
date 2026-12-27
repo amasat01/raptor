@@ -35,6 +35,9 @@ pub struct SliceSpec {
     pub team_min: i64,
     /// Whether the form was asked for by name (else the automatic rules decline some kernels).
     pub explicit: bool,
+    /// The build's fold threshold: the most elements a lane's slice of a value may hold, so that no lane holds a wider one on
+    /// its stack.
+    pub fold_min: i64,
 }
 
 /// Why the slicing stopped: a node with no rule here, or a fault of the context.
@@ -818,7 +821,9 @@ fn reach(ctx: &Ctx, root: u32) -> Vec<u32> {
 
 /// The sinks of a kernel in the warp form, or none when a node has no rule there. A commit becomes a warp store; a finish keeps
 /// its flag, which every lane computes alike. A kernel the automatic choice declines is one whose only wide work is writes at
-/// run-time indices, or whose widest sliced value is under the team minimum.
+/// run-time indices, or whose widest sliced value is under the team minimum. A kernel whose widest sliced value has a slice of
+/// more than `fold_min` elements is never in the warp form, asked for or not: it keeps the thread form, where the held plan
+/// places its wide values.
 pub fn slice_sinks(
     ctx: &mut Ctx,
     sinks: &[u32],
@@ -851,6 +856,7 @@ pub fn slice_sinks(
     match slicer.all(sinks) {
         Ok(out) => {
             let declined = !slicer.used
+                || slicer.widest > spec.warp * spec.fold_min
                 || (!spec.explicit && slicer.writes > 0 && slicer.folds == 0)
                 || (!spec.explicit && slicer.widest < spec.team_min);
             Ok((!declined).then_some(out))
@@ -908,6 +914,7 @@ pub unsafe extern "C" fn rw_lanes_slice_sinks(
     warp: i64,
     slice_min: i64,
     team_min: i64,
+    fold_min: i64,
     explicit: c_int,
     buf: *mut u32,
     cap: usize,
@@ -932,6 +939,7 @@ pub unsafe extern "C" fn rw_lanes_slice_sinks(
             slice_min,
             team_min,
             explicit: explicit != 0,
+            fold_min,
         };
         let made = slice_sinks(ctx, given, spec)?;
         unsafe { *found = c_int::from(made.is_some()) }

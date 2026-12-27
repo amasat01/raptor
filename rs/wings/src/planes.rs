@@ -1,9 +1,11 @@
 //! The planes of a placement: which plane every placed value and slot lives in, and the nodes
 //! that bind a value to its plane.
+use crate::cells::build;
 use crate::place::{kind_of, width, Graph, ELEMENTWISE};
 use crate::plan::{Plan, Slot};
 use crate::{is_a, PLANE_PREFIX, RESIDENT_KIND};
 use raptor_ir::record::{Ctx, Fault};
+use raptor_ir::value::{ttype_val, Val};
 use std::collections::{HashMap, HashSet};
 
 /// The result of an analysis: its answer, or the refusal that stopped it.
@@ -18,6 +20,32 @@ pub(crate) struct Planes {
     pub slots: HashMap<Slot, String>,
     /// The width of each scratch plane made.
     pub scratch: HashMap<String, i64>,
+    /// The per-sample planes a held value or slot lives in (see `held`).
+    pub held: HashSet<String>,
+}
+
+/// How a plane is bound in the walk.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum LeafForm {
+    /// A mutable of the value's type: the placed plane of a vector.
+    Mutable,
+    /// A flat plane of the value's scalar: a scratch plane of the placement.
+    Scratch,
+    /// A lookup plane of the value's scalar, read at the sample's slice: a held value's plane.
+    Held,
+}
+
+impl Planes {
+    /// The form the plane `name` is bound by.
+    pub(crate) fn form_of(&self, name: &str) -> LeafForm {
+        if self.held.contains(name) {
+            LeafForm::Held
+        } else if self.scratch.contains_key(name) {
+            LeafForm::Scratch
+        } else {
+            LeafForm::Mutable
+        }
+    }
 }
 
 /// The names a new scratch plane must avoid, and the count of the ones tried.
@@ -243,10 +271,19 @@ pub(crate) fn assign_planes(
     Ok(assigner.planes)
 }
 
-/// The leaf that binds the plane `name` in the walk: a mutable of the type of `original`, or
-/// (`scratch`) a flat plane of its scalar.
-pub(crate) fn plane_leaf(ctx: &mut Ctx, original: u32, name: &str, scratch: bool) -> Outcome<u32> {
+/// The leaf that binds the plane `name` in the walk, in the form `form` (see `LeafForm`), of the type of `original`.
+pub(crate) fn plane_leaf(ctx: &mut Ctx, original: u32, name: &str, form: LeafForm) -> Outcome<u32> {
     let NodeType { dtype, shape, tag } = type_parts(ctx, original);
+    if form == LeafForm::Held {
+        let leaf = vec![
+            ("kind", Val::Str("table_read".into())),
+            ("role", Val::Str("lookup".into())),
+            ("name", Val::Str(name.into())),
+            ("ttype", ttype_val(&dtype, &[], None)),
+        ];
+        return build(ctx, "Leaf", leaf);
+    }
+    let scratch = form == LeafForm::Scratch;
     let role = if scratch { "wide_in" } else { "mutable" };
     let (shape, tag) = if scratch {
         (vec![], None)
@@ -267,9 +304,9 @@ pub(crate) fn place_node(
     value: u32,
     original: u32,
     name: &str,
-    scratch: bool,
+    form: LeafForm,
 ) -> Outcome<u32> {
-    let leaf = plane_leaf(ctx, original, name, scratch)?;
+    let leaf = plane_leaf(ctx, original, name, form)?;
     let NodeType { dtype, shape, tag } = type_parts(ctx, value);
     let fields = format!("((\"kind\", {RESIDENT_KIND:?}), (\"literal\", {name:?}))");
     ctx.make(

@@ -284,6 +284,39 @@ extern "C" {
 
 // raptor_wings.h
 
+/// The plan of the values of more than fold_min elements (the build's rolled_fold_min) that no stage holds on its stack. Every such value is read where it lies (an input or team plane, a placed vector, a constant table), written straight into the plane of its one reader (a team store or copy, or a store of an elementwise value whose expression does not read that plane), or HELD: in the sample's (or the run's, or the key's) slice of a plane `hd<k>`, as a `resident` op over the value and a `table_read` lookup leaf naming the plane, made in ctx. unit is what the stage the sinks belong to ranges over: RW_HELD_SAMPLE for a whole unit or a stage over the samples, RW_HELD_ONCE for a stage that runs once, RW_HELD_KEY for a stage over keys (a stage cut from a unit reads its cells at its own unit index, so its graph does not say which); every plane of the call has it, another code is refused. A carried slot of a loop is held in two planes, the carry and its next value. Held values share a plane only within one dtype and only when their closed intervals [made, read last] share no node, a loop counting as one node for its body. taken holds the names to avoid, one per line. made must hold nsinks nodes and planes the planes (*count and *npl are set; RX_TRUNC when either is too small, nothing made). A plane's size is the elements of one slice.
+pub const RW_HELD_SAMPLE: c_int = 0;
+/// `RW_HELD_ONCE` of raptor_wings.h.
+pub const RW_HELD_ONCE: c_int = 1;
+/// `RW_HELD_KEY` of raptor_wings.h.
+pub const RW_HELD_KEY: c_int = 2;
+/// `RW_HELD_REAL` of raptor_wings.h.
+pub const RW_HELD_REAL: c_int = 0;
+/// `RW_HELD_BOOL` of raptor_wings.h.
+pub const RW_HELD_BOOL: c_int = 1;
+/// `RW_HELD_INT32` of raptor_wings.h.
+pub const RW_HELD_INT32: c_int = 2;
+/// `RW_HELD_INT64` of raptor_wings.h.
+pub const RW_HELD_INT64: c_int = 3;
+/// `RW_HELD_UINT32` of raptor_wings.h.
+pub const RW_HELD_UINT32: c_int = 4;
+/// `RW_HELD_UINT64` of raptor_wings.h.
+pub const RW_HELD_UINT64: c_int = 5;
+/// `RW_HELD_NAME_CAP` of raptor_wings.h.
+pub const RW_HELD_NAME_CAP: c_int = 16;
+/// `rw_held_plane` of raptor_wings.h.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct rw_held_plane {
+    /// The member `name` of `rw_held_plane`.
+    pub name: [c_char; 16],
+    /// The member `dtype` of `rw_held_plane`.
+    pub dtype: i32,
+    /// The member `unit` of `rw_held_plane`.
+    pub unit: i32,
+    /// The member `size` of `rw_held_plane`.
+    pub size: i64,
+}
 extern "C" {
     /// Whether the lanes of a tile may run side by side over the walk (*out is 0 or 1).
     pub fn rw_cpu_lane_form_access(ctx: *mut rx_ctx, walk: rx_walk, out: *mut c_int) -> c_int;
@@ -305,8 +338,8 @@ extern "C" {
     pub fn rw_box_boxed_sinks(ctx: *mut rx_ctx, sinks: *const rx_node, nsinks: usize, axis: usize, lanes: usize, stride: i64, buf: *mut rx_node, cap: usize, count: *mut usize) -> c_int;
     /// The sinks with every least-squares node (lstsq, lstsq_gram_solve, lstsq_info) lowered to a Cholesky factor of J^T J and its solve, or to QR when J has more columns than *max_dim; max_dim is NULL when the target states none (refused when a node needs it). *changed is 0 when the sinks come back as given. buf must hold nsinks nodes (else RX_TRUNC, nothing made). A least-squares node inside a loop body is refused (it needs the core's loop constructor). The caller takes the walk again over the result.
     pub fn rw_lstsq_lowered(ctx: *mut rx_ctx, sinks: *const rx_node, nsinks: usize, max_dim: *const i64, buf: *mut rx_node, cap: usize, count: *mut usize, changed: *mut c_int) -> c_int;
-    /// The sinks of a kernel in the warp form (one warp serves a sample; every wide value is held sliced across the warp's lanes: element j of lane l is element j * warp + l), made in ctx, whose dialect must declare warp_lane and warp_store. A value is sliced when it is a vector of a whole number of warps and at least slice_min long. *found is 0 when a node has no rule in the form, or the automatic choice (explicit 0) declines the kernel (only run-time indexed writes, or nothing sliced wider than team_min); then nothing is returned. A commit becomes a warp store, a sum, dot or norm of sliced values a sum over the lanes of each lane's partial sum. buf must hold nsinks nodes (else RX_TRUNC, nothing made). The caller takes the walk again over the result.
-    pub fn rw_lanes_slice_sinks(ctx: *mut rx_ctx, sinks: *const rx_node, nsinks: usize, warp: i64, slice_min: i64, team_min: i64, explicit: c_int, buf: *mut rx_node, cap: usize, count: *mut usize, found: *mut c_int) -> c_int;
+    /// The sinks of a kernel in the warp form (one warp serves a sample; every wide value is held sliced across the warp's lanes: element j of lane l is element j * warp + l), made in ctx, whose dialect must declare warp_lane and warp_store. A value is sliced when it is a vector of a whole number of warps and at least slice_min long. A kernel with a sliced value whose slice (its length / warp) is more than fold_min elements (the build's rolled_fold_min, as rw_held_plan reads it) is not in the form, explicit or not: *found is 0 and the kernel keeps the thread form, where rw_held_plan plans its wide values. *found is 0 when a node has no rule in the form, or the automatic choice (explicit 0) declines the kernel (only run-time indexed writes, or nothing sliced wider than team_min); then nothing is returned. A commit becomes a warp store, a sum, dot or norm of sliced values a sum over the lanes of each lane's partial sum. buf must hold nsinks nodes (else RX_TRUNC, nothing made). The caller takes the walk again over the result.
+    pub fn rw_lanes_slice_sinks(ctx: *mut rx_ctx, sinks: *const rx_node, nsinks: usize, warp: i64, slice_min: i64, team_min: i64, fold_min: i64, explicit: c_int, buf: *mut rx_node, cap: usize, count: *mut usize, found: *mut c_int) -> c_int;
     /// The names the nodes under the sinks carry (a caller that names a new plane must not reuse one), in the order they are found, as the names protocol of raptor_ir_front.h.
     pub fn rw_names_under(ctx: *mut rx_ctx, sinks: *const rx_node, nsinks: usize, buf: *mut c_char, cap: usize, len: *mut usize, count: *mut usize) -> c_int;
     /// The scratch planes of the ordered scatter into the plane `target`, as the names protocol: its keys, its values, its partial sums and its status, in that order.
@@ -329,6 +362,8 @@ extern "C" {
     pub fn rw_chain_cuts(ctx: *mut rx_ctx, sinks: *const rx_node, nsinks: usize, member_sinks: *const usize, nmembers: usize, names: *const c_char, row: *const c_char, single: c_int, buf: *mut usize, cap: usize, count: *mut usize) -> c_int;
     /// The cut of a kernel's sinks into stages (the team stages of linear algebra, block sums and ordered scatters included), a Stages record: the whole kernel, its cut (stages, cells, keyed planes, correction planes), the refusal of an ordered accumulate the log cannot hold, or a block payload whose stages are not planned. facts is a StageFacts record (JSON). The split makes nodes in ctx on every call: on RX_TRUNC (*len set) a caller calls again with a larger buffer and reads the second call's answer.
     pub fn rw_stages(ctx: *mut rx_ctx, sinks: *const rx_node, nsinks: usize, facts: *const c_char, buf: *mut c_char, cap: usize, len: *mut usize) -> c_int;
+    /// `rw_held_plan` of raptor_wings.h.
+    pub fn rw_held_plan(ctx: *mut rx_ctx, sinks: *const rx_node, nsinks: usize, unit: i32, fold_min: i64, taken: *const c_char, made: *mut rx_node, cap: usize, count: *mut usize, planes: *mut rw_held_plane, pcap: usize, npl: *mut usize) -> c_int;
 }
 
 // raptor_wings_front.h

@@ -8,7 +8,7 @@ use crate::blocks::LinalgForm;
 use crate::cells::build;
 use crate::planes::type_parts;
 use crate::stages::Keyed;
-use crate::{is_a, R};
+use crate::{factorisations, is_a, R};
 use raptor_ir::record::{refuse, Ctx};
 use raptor_ir::value::{ttype_val, Val};
 use std::collections::{HashMap, HashSet};
@@ -16,8 +16,6 @@ use std::collections::{HashMap, HashSet};
 /// The prefix of a scratch plane made for team stages.
 pub const PLANE_PREFIX: &str = "tm";
 
-/// The kinds of the factorisations, each one node whose value is the whole factor.
-const FACTORISATIONS: [&str; 5] = ["lu", "chol", "eigh", "chol_from", "qr"];
 /// The kinds that solve against a factor.
 const CONSUMERS: [&str; 7] = [
     "lu_solve",
@@ -221,7 +219,7 @@ impl Group {
 fn is_linalg(ctx: &Ctx, node: u32) -> bool {
     is_a(ctx, node, "Op")
         && ctx.str_field(node, "kind").is_ok_and(|kind| {
-            [&FACTORISATIONS[..], &CONSUMERS[..], &PROJECTIONS[..]]
+            [factorisations(), &CONSUMERS[..], &PROJECTIONS[..]]
                 .iter()
                 .any(|list| list.contains(&kind.as_str()))
         })
@@ -305,7 +303,7 @@ fn warp_factors(ctx: &Ctx, order: &[u32], sinks: &[u32], limits: &TeamLimits) ->
         let name = kind(ctx, node)?;
         if name == "eigh_v" {
             vectors.insert(ctx.nodes[node as usize].ops[0]);
-        } else if FACTORISATIONS.contains(&name.as_str()) {
+        } else if factorisations().contains(&name.as_str()) {
             found.push(node);
         }
     }
@@ -365,7 +363,7 @@ pub fn groups(ctx: &Ctx, order: &[u32], sinks: &[u32], limits: &TeamLimits) -> R
             continue;
         }
         let kind = kind(ctx, node)?;
-        let factor = if FACTORISATIONS.contains(&kind.as_str()) {
+        let factor = if factorisations().contains(&kind.as_str()) {
             node
         } else {
             ctx.nodes[node as usize].ops[0]
@@ -373,7 +371,8 @@ pub fn groups(ctx: &Ctx, order: &[u32], sinks: &[u32], limits: &TeamLimits) -> R
         if !is_team(ctx, node, limits)? && !warp.contains(&factor) {
             continue;
         }
-        if !(is_a(ctx, factor, "Op") && FACTORISATIONS.contains(&self::kind(ctx, factor)?.as_str()))
+        if !(is_a(ctx, factor, "Op")
+            && factorisations().contains(&self::kind(ctx, factor)?.as_str()))
         {
             return refuse(format!(
                 "op {kind:?} reads a factor that no factorisation made"
@@ -675,7 +674,7 @@ fn step_list(
         let op = if group.warp {
             "eigh_warp"
         } else {
-            FACTORISATIONS
+            factorisations()
                 .iter()
                 .find(|k| **k == factor_kind)
                 .copied()

@@ -1,8 +1,7 @@
 //! The per-sample storage a kernel declares for its library results: the figure a device backend reads a compiled kernel's local
 //! memory against. It is decided here, with the same rolled-site test the lowering uses (`fold_rolled`), so the figure cannot
 //! disagree with the form the lowering chose.
-use crate::plan::exceeds;
-use crate::{fold_rolled, is_linalg_kind, op_kind};
+use crate::{factorisations, fold_rolled, is_linalg_kind, op_kind};
 use raptor_ir::record::{refuse, Ctx, Fault};
 
 /// The result of an analysis: its answer, or the refusal that stopped it.
@@ -41,10 +40,11 @@ fn linalg_bytes(c: &Ctx, h: u32, kind: &str) -> R<i64> {
     })
 }
 
-/// Bytes of per-sample storage the kernel whose canonical walk is `order` declares for its library results: every linear-algebra node with a shape
-/// at its own size, and each product or reduction site rolled under `fold_min` and `form` (see `fold_rolled`), and each built
-/// matrix with more entries than `fold_min`, as the item it is written into. Values the kernel keeps in registers are not counted, and neither are the nodes inside a loop's body (they are not in
-/// `order`, which lists a loop once).
+/// Bytes of per-sample storage the kernel whose canonical walk is `order` declares on its stack for its library results: every
+/// factorisation at its struct, and each other linear-algebra result and each product or reduction site rolled under `fold_min`
+/// and `form` (see `fold_rolled`) as the item it is written into, when it has at most `fold_min` entries. A value of more entries
+/// is held, read where it lies or written straight (see `held`), never on the stack, so it counts 0. Values the kernel keeps in
+/// registers are not counted, and neither are the nodes inside a loop's body (they are not in `order`, which lists a loop once).
 ///
 /// # Errors
 /// Refuses a handle the context does not hold, a library result of another element type than `f64` or `f32`, and, under form
@@ -58,10 +58,15 @@ pub fn working_set_bytes(c: &Ctx, order: &[u32], fold_min: Option<i64>, form: &s
             continue;
         }
         let entries: i64 = node.shape.iter().product();
-        let built_matrix = kind == "vec" && node.shape.len() == 2 && exceeds(entries, fold_min)?;
-        if is_linalg_kind(&kind) {
+        let off_stack = fold_min.is_some_and(|limit| entries > limit);
+        // a factorisation's struct the thread form keeps in the thread whatever its size
+        if factorisations().contains(&kind.as_str()) {
             total += linalg_bytes(c, h, &kind)?;
-        } else if fold_rolled(c, h, fold_min, form)? || built_matrix {
+        } else if off_stack {
+            continue;
+        } else if is_linalg_kind(&kind) {
+            total += linalg_bytes(c, h, &kind)?;
+        } else if fold_rolled(c, h, fold_min, form)? {
             total += entries * if node.dtype == "f32" { 4 } else { 8 };
         }
     }

@@ -245,3 +245,54 @@ fn the_rewrite_gives_what_the_recorded_pass_gave() {
         assert_eq!(got, same, "{id}: unchanged roots");
     }
 }
+
+/// The distinct nodes under the roots, and how many of them are a `Select`.
+fn census(c: &Ctx, roots: &[u32]) -> (usize, usize) {
+    let (mut seen, mut stack) = (std::collections::HashSet::new(), roots.to_vec());
+    while let Some(n) = stack.pop() {
+        if seen.insert(n) {
+            stack.extend(c.node(n).unwrap().ops.iter().copied());
+        }
+    }
+    let select = c.table.find("Select").unwrap();
+    let selects = seen
+        .iter()
+        .filter(|&&n| c.node(n).unwrap().class == select)
+        .count();
+    (seen.len(), selects)
+}
+
+/// The reverse contributions of `lu_det(lu(a))` at order `m` in slotwise form: their census.
+fn lu_det_reverse_at(m: i64) -> (usize, usize) {
+    let mut c = Ctx::new().unwrap();
+    declare_kinds(&mut c).unwrap();
+    let mut leaves = HashMap::new();
+    let a = build(
+        &mut c,
+        &json::parse(&format!(
+            r#"{{"leaf":"a","shape":[{m},{m}],"dtype":"f64"}}"#
+        ))
+        .unwrap(),
+        &mut leaves,
+    );
+    let g = build(
+        &mut c,
+        &json::parse(r#"{"leaf":"g","shape":[],"dtype":"f64"}"#).unwrap(),
+        &mut leaves,
+    );
+    let factor = c.make_op("lu", &[a], &Val::None).unwrap();
+    let det = c.make_op("lu_det", &[factor], &Val::None).unwrap();
+    let pairs = c.rule_vjp("linalg", "lu_det", det, g).unwrap();
+    let done = slotwise(&mut c, &pairs).unwrap();
+    census(&c, &done)
+}
+
+/// The identity of the reverse rule of an LU determinant (`select` over the constant table of `i == j`) stays a constant table:
+/// a select whose condition is a constant picks its arm, so no entry becomes a select of its own and the count does not grow
+/// with the order.
+#[test]
+fn an_identity_from_a_constant_table_stays_a_table_whatever_the_order() {
+    let (small, large) = (lu_det_reverse_at(4), lu_det_reverse_at(33));
+    assert_eq!((small.1, large.1), (0, 0), "selects at m = 4 and m = 33");
+    assert_eq!(small.0, large.0, "nodes at m = 4 and at m = 33");
+}

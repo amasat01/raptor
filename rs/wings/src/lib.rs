@@ -13,6 +13,7 @@ pub mod cost;
 pub mod declare;
 pub mod door;
 pub mod gemm;
+pub mod held;
 pub mod key_run;
 mod keystore;
 pub mod lanes;
@@ -262,6 +263,23 @@ fn interchanged(c: &Ctx, w: u32, unroll_limit: i64) -> R<Vec<u32>> {
         }
     }
     Ok(out)
+}
+
+/// The kinds of the factorisations, each one node whose value is the whole factor, as the vocabulary lists them.
+pub(crate) fn factorisations() -> &'static [&'static str] {
+    konst("LINALG_FACTORISATIONS")
+}
+
+/// The products a library call writes whole, rolled past the fold threshold: a matrix by a vector and a matrix by a matrix.
+const PRODUCTS: [&str; 2] = ["mv", "mm"];
+
+/// Whether the op kind is a library call that writes its whole result through an item: a product, a solve against a factor,
+/// or a read of a factor's field. A transpose is not one: its readers read through it.
+pub(crate) fn is_library_result(k: &str) -> bool {
+    PRODUCTS.contains(&k)
+        || ["LINALG_CONSUMERS", "LINALG_PROJECTIONS"]
+            .iter()
+            .any(|g| konst(g).contains(&k))
 }
 
 /// Whether the op kind is a linear-algebra factorisation, consumer or projection.
@@ -596,7 +614,7 @@ fn fold_rolled(c: &Ctx, h: u32, fold_min: Option<i64>, form: &str) -> R<bool> {
         .shape
         .clone())
     };
-    let (fold, size) = if k == "mv" || k == "mm" {
+    let (fold, size) = if PRODUCTS.contains(&k.as_str()) {
         (
             *shape_of(0)?
                 .get(1)

@@ -85,7 +85,7 @@
      "rolled_fold_min": 16
     },
     {
-     "bytes": 232,
+     "bytes": 88,
      "form": "auto",
      "rolled_fold_min": 4
     },
@@ -126,7 +126,7 @@
      "rolled_fold_min": 16
     },
     {
-     "bytes": 292,
+     "bytes": 164,
      "form": "auto",
      "rolled_fold_min": 4
     },
@@ -165,7 +165,7 @@
      "rolled_fold_min": 16
     },
     {
-     "bytes": 268,
+     "bytes": 196,
      "form": "auto",
      "rolled_fold_min": 4
     },
@@ -203,7 +203,7 @@
      "rolled_fold_min": 16
     },
     {
-     "bytes": 244,
+     "bytes": 100,
      "form": "auto",
      "rolled_fold_min": 4
     },
@@ -282,17 +282,17 @@
    "dump": "raptor.ir.dump/3\nn|Leaf|f64|(20, 20)|None|()|(('kind', 'vocab_read'), ('role', 'plane_in'), ('name', 'A'), ('quantity', None), ('wire_index', 0), ('sorted', False))\nn|Leaf|f64|(20,)|None|()|(('kind', 'vocab_read'), ('role', 'plane_in'), ('name', 'b'), ('quantity', None), ('wire_index', 0), ('sorted', False))\nn|Op|f64|(20,)|None|(#0, #1)|(('kind', 'mv'), ('literal', None))\nn|Assign|f64|(20,)|None|(#2,)|(('kind', 'assign'), ('role', 'mutable'), ('name', 'y'))\nroot|#0\nroot|#1\nroot|#2\nroot|#3\n",
    "figures": [
     {
-     "bytes": 160,
+     "bytes": 0,
      "form": "auto",
      "rolled_fold_min": 16
     },
     {
-     "bytes": 160,
+     "bytes": 0,
      "form": "auto",
      "rolled_fold_min": 4
     },
     {
-     "bytes": 160,
+     "bytes": 0,
      "form": "rolled",
      "rolled_fold_min": 16
     },
@@ -317,17 +317,17 @@
    "dump": "raptor.ir.dump/3\nn|Leaf|f64|(5, 5)|None|()|(('kind', 'vocab_read'), ('role', 'plane_in'), ('name', 'A'), ('quantity', None), ('wire_index', 0), ('sorted', False))\nn|Leaf|f64|(5, 5)|None|()|(('kind', 'vocab_read'), ('role', 'plane_in'), ('name', 'B'), ('quantity', None), ('wire_index', 0), ('sorted', False))\nn|Op|f64|(5, 5)|None|(#0, #1)|(('kind', 'mm'), ('literal', None))\nn|Assign|f64|(5, 5)|None|(#2,)|(('kind', 'assign'), ('role', 'mutable'), ('name', 'C'))\nroot|#0\nroot|#1\nroot|#2\nroot|#3\n",
    "figures": [
     {
-     "bytes": 200,
+     "bytes": 0,
      "form": "auto",
      "rolled_fold_min": 16
     },
     {
-     "bytes": 200,
+     "bytes": 0,
      "form": "auto",
      "rolled_fold_min": 4
     },
     {
-     "bytes": 200,
+     "bytes": 0,
      "form": "rolled",
      "rolled_fold_min": 16
     },
@@ -392,7 +392,7 @@
      "rolled_fold_min": 16
     },
     {
-     "bytes": 128,
+     "bytes": 0,
      "form": "auto",
      "rolled_fold_min": 4
     },
@@ -424,22 +424,22 @@
    "dump": "raptor.ir.dump/3\nn|Leaf|f64|()|None|()|(('kind', 'vocab_read'), ('role', 'plane_in'), ('name', 'x'), ('quantity', None), ('wire_index', 0), ('sorted', False))\nn|Const|f64|()|None|()|(('literal', 1.0),)\nn|Const|f64|()|None|()|(('literal', 2.0),)\nn|Const|f64|()|None|()|(('literal', 3.0),)\nn|Const|f64|()|None|()|(('literal', 4.0),)\nn|Const|f64|()|None|()|(('literal', 5.0),)\nn|Const|f64|()|None|()|(('literal', 1.0),)\nn|Const|f64|()|None|()|(('literal', 2.0),)\nn|Const|f64|()|None|()|(('literal', 3.0),)\nn|Const|f64|()|None|()|(('literal', 4.0),)\nn|Const|f64|()|None|()|(('literal', 5.0),)\nn|Const|f64|()|None|()|(('literal', 1.0),)\nn|Const|f64|()|None|()|(('literal', 2.0),)\nn|Const|f64|()|None|()|(('literal', 3.0),)\nn|Const|f64|()|None|()|(('literal', 4.0),)\nn|Const|f64|()|None|()|(('literal', 5.0),)\nn|Op|f64|(3, 6)|None|(#0, #1, #2, #3, #4, #5, #6, #0, #7, #8, #9, #10, #11, #12, #0, #13, #14, #15)|(('kind', 'vec'), ('literal', (3, 6)))\nn|Assign|f64|(3, 6)|None|(#16,)|(('kind', 'assign'), ('role', 'mutable'), ('name', 'y'))\nroot|#0\nroot|#1\nroot|#2\nroot|#3\nroot|#4\nroot|#5\nroot|#6\nroot|#7\nroot|#8\nroot|#9\nroot|#10\nroot|#11\nroot|#12\nroot|#13\nroot|#14\nroot|#15\nroot|#16\nroot|#17\n",
    "figures": [
     {
-     "bytes": 144,
+     "bytes": 0,
      "form": "auto",
      "rolled_fold_min": 16
     },
     {
-     "bytes": 144,
+     "bytes": 0,
      "form": "auto",
      "rolled_fold_min": 4
     },
     {
-     "bytes": 144,
+     "bytes": 0,
      "form": "rolled",
      "rolled_fold_min": 16
     },
     {
-     "bytes": 144,
+     "bytes": 0,
      "form": "static",
      "rolled_fold_min": 16
     }
@@ -539,17 +539,17 @@
    "dump": "raptor.ir.dump/3\nn|Leaf|f32|(5, 5)|None|()|(('kind', 'vocab_read'), ('role', 'plane_in'), ('name', 'A'), ('quantity', None), ('wire_index', 0), ('sorted', False))\nn|Leaf|f32|(5, 5)|None|()|(('kind', 'vocab_read'), ('role', 'plane_in'), ('name', 'B'), ('quantity', None), ('wire_index', 0), ('sorted', False))\nn|Op|f32|(5, 5)|None|(#0, #1)|(('kind', 'mm'), ('literal', None))\nn|Assign|f32|(5, 5)|None|(#2,)|(('kind', 'assign'), ('role', 'mutable'), ('name', 'C'))\nroot|#0\nroot|#1\nroot|#2\nroot|#3\n",
    "figures": [
     {
-     "bytes": 100,
+     "bytes": 0,
      "form": "auto",
      "rolled_fold_min": 16
     },
     {
-     "bytes": 100,
+     "bytes": 0,
      "form": "auto",
      "rolled_fold_min": 4
     },
     {
-     "bytes": 100,
+     "bytes": 0,
      "form": "rolled",
      "rolled_fold_min": 16
     },

@@ -322,13 +322,28 @@ fn div_(c: &mut Ctx, a: u32, b: u32) -> R<u32> {
     c.make_op("div", &[a, b], &Val::None)
 }
 
-/// `cond ? a : b` of the type of `a`; one arm when both are the same node or both zero.
+/// The truth a scalar constant condition holds, or none for any other node.
+fn constant_truth(c: &Ctx, node: u32) -> R<Option<bool>> {
+    if !is_a(c, node, "Const") || !c.node(node)?.shape.is_empty() {
+        return Ok(None);
+    }
+    Ok(match c.field(node, "literal")? {
+        Val::Bool(truth) => Some(truth),
+        _ => None,
+    })
+}
+
+/// `cond ? a : b` of the type of `a`; one arm when both are the same node or both zero, and the arm a constant condition picks
+/// (so a select over a constant table, such as an identity, stays a table of its arms).
 fn where_(c: &mut Ctx, cond: u32, a: u32, b: u32) -> R<u32> {
     if a == b || (is_zero(c, a)? && is_zero(c, b)?) {
         return Ok(a);
     }
     if !same_type(c, a, b)? {
         return bail();
+    }
+    if let Some(truth) = constant_truth(c, cond)? {
+        return Ok(if truth { a } else { b });
     }
     select_of(c, cond, a, b, a)
 }

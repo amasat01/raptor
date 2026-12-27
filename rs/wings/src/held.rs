@@ -1,0 +1,625 @@
+//! The held plan: where every matrix (a value of rank 2 or more) of more than the fold threshold `L` elements lives, so that no
+//! stage holds a matrix-sized value on its stack; a vector is placement's, and stays in the thread when placement leaves it. Each
+//! such matrix is read where it lies (IN MEMORY), written straight into the plane of its one reader
+//! (WRITTEN STRAIGHT), or HELD in a per-sample plane `hd<k>`, the catch-all. What placement put in a plane is never held, nor is a
+//! factorisation, which the thread form keeps as its work struct. Held values share planes by liveness within a class
+//! (the stage's unit, which the caller states, and the dtype); the rewrite is placement's (`rewrite.rs`), binding each held plane by a `table_read` lookup leaf.
+use crate::place::{is_a_resident, kind_of, Graph, Kind, Use, ELEMENTWISE};
+use crate::plan::Slot;
+use crate::planes::Planes;
+use crate::rewrite::{rewritten, Rules};
+use crate::slots::{carries, inits, literal_int, nexts};
+use crate::{factorisations, is_a, is_library_result, is_update_of, name_of, R};
+use raptor_door::decl::{rw_held_plane, RW_HELD_NAME_CAP};
+use raptor_ir::door::guard;
+use raptor_ir::record::{refuse, Ctx, Fault};
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::ffi::c_char;
+
+/// The prefix of a held plane's name.
+const HELD_PREFIX: &str = "hd";
+
+/// The bytes of a held plane's name in the door's record, its terminating zero included.
+const NAME_CAP: usize = RW_HELD_NAME_CAP as usize;
+
+/// What one slice of a held plane stands for.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+pub enum HeldUnit {
+    /// A sample: the plane of a stage over the samples, or of a whole unit.
+    Sample = 0,
+    /// The run, once: the plane of a stage that runs once.
+    Once = 1,
+    /// A key of the keyed record the stage reads.
+    Key = 2,
+}
+
+/// The element type of a held plane, as the plane record states it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum HeldDtype {
+    /// The unit's real type.
+    Real = 0,
+    /// A truth value.
+    Bool = 1,
+    /// A 32-bit signed integer.
+    Int32 = 2,
+    /// A 64-bit signed integer.
+    Int64 = 3,
+    /// A 32-bit unsigned integer.
+    Uint32 = 4,
+    /// A 64-bit unsigned integer.
+    Uint64 = 5,
+}
+
+impl HeldDtype {
+    /// The plane dtype of the IR dtype `dtype`: every IR dtype has one, a float being the real type.
+    fn of(dtype: &str) -> R<HeldDtype> {
+        Ok(match dtype {
+            "f64" | "f32" => HeldDtype::Real,
+            "bool" => HeldDtype::Bool,
+            "i32" | "int32" => HeldDtype::Int32,
+            "i64" => HeldDtype::Int64,
+            "uint32" => HeldDtype::Uint32,
+            "uint64" => HeldDtype::Uint64,
+            other => {
+                return refuse(format!(
+                    "a held value of the dtype {other:?}, which no plane dtype holds"
+                ))
+            }
+        })
+    }
+}
+
+/// One held plane: its name, its element type and unit, and the elements of one slice.
+#[derive(Clone, Debug, PartialEq)]
+pub struct HeldPlane {
+    /// The plane's name, `hd<k>`.
+    pub name: String,
+    /// The plane dtype it is recorded with.
+    pub dtype: HeldDtype,
+    /// The IR dtype of the values it holds (a real's width: `f32` and `f64` never share a plane).
+    pub element: String,
+    /// What one slice stands for.
+    pub unit: HeldUnit,
+    /// The elements of one slice: the largest value the plane holds.
+    pub size: i64,
+}
+
+/// Where a value above the threshold lives.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Where {
+    /// Read where it lies.
+    InMemory,
+    /// Written into its one reader's plane (a plane placement put it in included), or computed in its reader's element loop.
+    Straight,
+    /// In a slice of a held plane.
+    Held,
+    /// A factorisation: the thread form keeps its struct in the thread as its work, and its parts are read from there.
+    Thread,
+}
+
+/// The class a plane serves within one call: the IR dtype of its values (the unit is the stage's, one per call).
+type Class = String;
+
+/// What a held entry is: a value, or a carried slot of a loop.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Holder {
+    /// A value of the walk.
+    Value(u32),
+    /// Carry `j` of a loop.
+    Slot(Slot),
+}
+
+/// A held value or slot with its class, its closed interval of nodes and its elements.
+struct Entry {
+    /// What is held.
+    holder: Holder,
+    /// The class of planes it may take.
+    class: Class,
+    /// The node that makes it and the node that reads it last, as positions of the walk.
+    interval: (usize, usize),
+    /// Its elements.
+    size: i64,
+}
+
+/// The elements of a node's value.
+fn elements(ctx: &Ctx, node: u32) -> i64 {
+    ctx.nodes[node as usize].shape.iter().product()
+}
+
+/// Whether the plan decides where the node's value lives: a matrix (rank 2 or more) of more than `fold_min` elements. A vector
+/// is placement's, and stays in the thread when placement leaves it there.
+fn is_planned(ctx: &Ctx, node: u32, fold_min: i64) -> bool {
+    ctx.nodes[node as usize].shape.len() >= 2 && elements(ctx, node) > fold_min
+}
+
+impl HeldUnit {
+    /// The unit of the door's code `code`; a code that names no unit is refused by name.
+    fn of_code(code: i32) -> R<HeldUnit> {
+        match code {
+            0 => Ok(HeldUnit::Sample),
+            1 => Ok(HeldUnit::Once),
+            2 => Ok(HeldUnit::Key),
+            other => refuse(format!(
+                "unit {other} is none of RW_HELD_SAMPLE (0), RW_HELD_ONCE (1) and RW_HELD_KEY (2)"
+            )),
+        }
+    }
+}
+
+/// The position of every node in the walk, a node of a loop's body taking its outermost loop's.
+fn points(graph: &Graph) -> HashMap<u32, usize> {
+    let position: HashMap<u32, usize> = graph
+        .order
+        .iter()
+        .enumerate()
+        .map(|(i, &n)| (n, i))
+        .collect();
+    let mut points = HashMap::new();
+    for &node in &graph.order {
+        let mut top = node;
+        while let Some(Some(lp)) = graph.scope.get(&top) {
+            top = *lp;
+        }
+        points.insert(node, position[&top]);
+    }
+    points
+}
+
+/// Whether the op kind acts on each element alone (a comparison included).
+fn is_elementwise(kind: Option<&str>) -> R<bool> {
+    let Some(kind) = kind else { return Ok(false) };
+    let compare = raptor_ir::consts::names("COMPARE")
+        .ok_or(Fault::Refused("the core lists no COMPARE kinds".into()))?;
+    Ok(ELEMENTWISE.contains(&kind) || compare.contains(&kind))
+}
+
+/// Whether the expression of `value` reads the plane `plane` (R1: a value is never written straight into a plane it reads).
+fn reads_plane(ctx: &Ctx, value: u32, plane: &str) -> R<bool> {
+    for node in Graph::build(ctx, &[value])?.order {
+        if is_a(ctx, node, "Leaf") && ctx.str_field(node, "name").is_ok_and(|name| name == plane) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// Whether placement put the slot `j` of the loop `lp` in a plane: its initial or its next value is placed there.
+fn is_placed_slot(ctx: &Ctx, lp: u32, j: usize) -> R<bool> {
+    let placed = |values: Vec<u32>| values.get(j).map_or(Ok(false), |&v| is_a_resident(ctx, v));
+    Ok(placed(inits(ctx, lp)?)? || placed(nexts(ctx, lp)?)?)
+}
+
+/// Whether slot `j` of the loop `lp` passes its initial value through every trip unchanged and that value is in memory (a
+/// plane read, a placed value, a constant table): the slot is read where its initial value lies, so it takes no plane.
+fn is_unchanged_in_memory(ctx: &Ctx, graph: &Graph, lp: u32, j: usize) -> R<bool> {
+    let unchanged = carries(ctx, lp)?[j] == nexts(ctx, lp)?[j];
+    Ok(unchanged && where_of(ctx, graph, inits(ctx, lp)?[j])? == Where::InMemory)
+}
+
+/// Whether `v` is the value a loop leaves in a slot placement put in a plane, which it is read from.
+fn is_value_of_placed_slot(ctx: &Ctx, v: u32) -> R<bool> {
+    let Some(j) = literal_int(ctx, v).filter(|_| is_a(ctx, v, "LoopValue")) else {
+        return Ok(false);
+    };
+    is_placed_slot(ctx, ctx.nodes[v as usize].ops[0], j as usize)
+}
+
+/// Where the value `v` above the threshold lives (the classes are tried in order, HELD last).
+fn where_of(ctx: &Ctx, graph: &Graph, v: u32) -> R<Where> {
+    let kind = kind_of(ctx, v)?;
+    if kind
+        .as_deref()
+        .is_some_and(|k| factorisations().contains(&k))
+    {
+        return Ok(Where::Thread);
+    }
+    let node = &ctx.nodes[v as usize];
+    let table = kind.as_deref() == Some("vec")
+        && node.shape.len() == 2
+        && node.ops.iter().all(|&o| is_a(ctx, o, "Const"));
+    let placed = is_a_resident(ctx, v)? || is_value_of_placed_slot(ctx, v)?;
+    if is_a(ctx, v, "Leaf") || is_a(ctx, v, "TeamRead") || placed || table {
+        return Ok(Where::InMemory);
+    }
+    let [only] = graph.users(v) else {
+        return Ok(Where::Held);
+    };
+    if only.kind != Kind::Operand {
+        return Ok(Where::Held);
+    }
+    let reader = only.user;
+    if only.k == 0 && is_a_resident(ctx, reader)? {
+        // placement put the value in a plane: it is written there, never held
+        return Ok(Where::Straight);
+    }
+    // a team store copies an item into its slice; only a library result is written straight there, through an item of the slice
+    let library = kind.as_deref().is_some_and(is_library_result);
+    let team = is_a(ctx, reader, "TeamStore") || is_a(ctx, reader, "TeamCopy");
+    let team_store = library && team;
+    let store = only.k == 0
+        && !team
+        && (is_update_of(ctx, reader, "store")? || is_a(ctx, reader, "Assign"));
+    let elementwise = is_elementwise(kind.as_deref())?;
+    let straight = if team_store || (elementwise && store) {
+        let plane = ctx.str_field(reader, "name")?;
+        !reads_plane(ctx, v, &plane)?
+    } else {
+        elementwise
+            && !is_a(ctx, reader, "Sink")
+            && is_elementwise(kind_of(ctx, reader)?.as_deref())?
+    };
+    Ok(if straight {
+        Where::Straight
+    } else {
+        Where::Held
+    })
+}
+
+/// The point at which each node of the walk is evaluated: its own for a node with a home (in `homed`) or that nothing reads,
+/// else the last point at which a reader of it is evaluated, as a node with no home is computed inside whoever reads it.
+fn evaluated(
+    graph: &Graph,
+    points: &HashMap<u32, usize>,
+    homed: &HashSet<u32>,
+) -> HashMap<u32, usize> {
+    let mut at: HashMap<u32, usize> = HashMap::new();
+    for &node in graph.order.iter().rev() {
+        let own = points[&node];
+        let readers = graph.users(node);
+        let point = if homed.contains(&node) || readers.is_empty() {
+            own
+        } else {
+            readers
+                .iter()
+                .map(|u| at.get(&u.user).copied().unwrap_or(points[&u.user]))
+                .fold(own, usize::max)
+        };
+        at.insert(node, point);
+    }
+    at
+}
+
+/// The closed interval of a value: the node that makes it and the last point at which a reader of it is evaluated.
+fn interval_of(
+    graph: &Graph,
+    points: &HashMap<u32, usize>,
+    evaluated: &HashMap<u32, usize>,
+    v: u32,
+) -> (usize, usize) {
+    let start = points[&v];
+    let end = graph
+        .users(v)
+        .iter()
+        .map(|u| evaluated[&u.user])
+        .fold(start, usize::max);
+    (start, end)
+}
+
+/// The twin of every node of the walk that has an earlier one of its structural key, the key the IR gives a value traced
+/// twice and the walk the text is written from merges by: the earlier node. Only a node at the top of the walk, neither a sink
+/// nor a loop and read by no loop or loop body, is folded, as a loop's body holds its nodes by identity.
+fn twins(ctx: &Ctx, graph: &Graph) -> R<HashMap<u32, u32>> {
+    let keys = ctx.structural_keys(&graph.order)?;
+    let (mut first, mut twins) = (HashMap::new(), HashMap::new());
+    for (&node, key) in graph.order.iter().zip(keys) {
+        let at_top =
+            |n: u32| graph.scope.get(&n).copied().flatten().is_none() && !is_a(ctx, n, "Loop");
+        let foldable = at_top(node)
+            && !is_a(ctx, node, "Sink")
+            && graph.users(node).iter().all(|u| at_top(u.user));
+        if !foldable {
+            continue;
+        }
+        let earliest = *first.entry(key).or_insert(node);
+        if earliest != node {
+            twins.insert(node, earliest);
+        }
+    }
+    Ok(twins)
+}
+
+/// The graph with every node that has a twin folded into it: its uses become the twin's, a use by a folded node becomes a use
+/// by its twin, and it leaves the order. The plan then speaks of values, one per key, as the text does.
+fn one_per_value(graph: Graph, twins: &HashMap<u32, u32>) -> Graph {
+    if twins.is_empty() {
+        return graph;
+    }
+    let of = |n: u32| twins.get(&n).copied().unwrap_or(n);
+    let mut users: HashMap<u32, Vec<Use>> = HashMap::new();
+    for (node, uses) in graph.users {
+        let into = users.entry(of(node)).or_default();
+        for usage in uses {
+            let usage = Use {
+                user: of(usage.user),
+                ..usage
+            };
+            let known = into
+                .iter()
+                .any(|u| u.user == usage.user && u.k == usage.k && u.kind == usage.kind);
+            if !known {
+                into.push(usage);
+            }
+        }
+    }
+    Graph {
+        order: graph
+            .order
+            .into_iter()
+            .filter(|n| !twins.contains_key(n))
+            .collect(),
+        users,
+        scope: graph.scope,
+        loops: graph.loops,
+    }
+}
+
+/// The held values and slots under the sinks, each with its class and interval, one per value.
+fn entries(ctx: &Ctx, sinks: &[u32], fold_min: i64) -> R<(Vec<Entry>, Graph)> {
+    let graph = Graph::build(ctx, sinks)?;
+    let twins = twins(ctx, &graph)?;
+    let graph = one_per_value(graph, &twins);
+    let points = points(&graph);
+    let class = |node: u32| -> Class { ctx.nodes[node as usize].dtype.clone() };
+    let mut slot_nodes = HashSet::new();
+    let mut found = vec![];
+    for &lp in &graph.loops {
+        for (j, (carry, next)) in carries(ctx, lp)?
+            .into_iter()
+            .zip(nexts(ctx, lp)?)
+            .enumerate()
+        {
+            slot_nodes.insert(carry);
+            if is_placed_slot(ctx, lp, j)? {
+                // the slot and its next value are placement's
+                slot_nodes.insert(next);
+                continue;
+            }
+            if !is_planned(ctx, carry, fold_min) || is_unchanged_in_memory(ctx, &graph, lp, j)? {
+                continue;
+            }
+            let at = points[&lp];
+            found.push(Entry {
+                holder: Holder::Slot((lp, j)),
+                class: class(carry),
+                interval: (at, at),
+                size: elements(ctx, carry),
+            });
+            if next != carry && slot_nodes.insert(next) {
+                found.push(Entry {
+                    holder: Holder::Value(next),
+                    class: class(next),
+                    interval: (at, at),
+                    size: elements(ctx, next),
+                });
+            }
+        }
+    }
+    let (mut held, mut homed) = (vec![], HashSet::new());
+    for &v in &graph.order {
+        if is_a(ctx, v, "Sink") || is_a(ctx, v, "Loop") || slot_nodes.contains(&v) {
+            homed.insert(v);
+            continue;
+        }
+        if !is_planned(ctx, v, fold_min) {
+            continue;
+        }
+        let place = where_of(ctx, &graph, v)?;
+        if place != Where::Straight {
+            homed.insert(v);
+        }
+        if place == Where::Held {
+            held.push(v);
+        }
+    }
+    let evaluated = evaluated(&graph, &points, &homed);
+    for v in held {
+        found.push(Entry {
+            holder: Holder::Value(v),
+            class: class(v),
+            interval: interval_of(&graph, &points, &evaluated, v),
+            size: elements(ctx, v),
+        });
+    }
+    Ok((found, graph))
+}
+
+/// The next name `hd<k>` that no taken name and no plane under the sinks has.
+fn fresh_name(next: &mut usize, avoid: &HashSet<String>) -> String {
+    loop {
+        let name = format!("{HELD_PREFIX}{next}");
+        *next += 1;
+        if !avoid.contains(&name) {
+            return name;
+        }
+    }
+}
+
+/// The planes of the entries: within each class, the lowest plane whose last interval ends before the entry's starts (R2:
+/// closed intervals, so a result never shares a plane with an operand), the entries taken by their start.
+fn coloured(
+    ctx: &Ctx,
+    unit: HeldUnit,
+    graph: &Graph,
+    found: &mut [Entry],
+    taken: &[String],
+) -> R<(Planes, Vec<HeldPlane>)> {
+    let mut avoid: HashSet<String> = taken.iter().cloned().collect();
+    for &node in &graph.order {
+        if let Ok(name) = ctx.str_field(node, "name") {
+            avoid.insert(name);
+        }
+    }
+    found.sort_by_key(|e| e.interval);
+    let (mut planes, mut held, mut next) = (Planes::default(), Vec::<HeldPlane>::new(), 0);
+    let mut open: BTreeMap<Class, Vec<(usize, usize)>> = BTreeMap::new();
+    for entry in found.iter() {
+        let colours = open.entry(entry.class.clone()).or_default();
+        let at = match colours.iter().position(|&(_, end)| end < entry.interval.0) {
+            Some(free) => free,
+            None => {
+                let element = entry.class.clone();
+                let dtype = HeldDtype::of(&element)?;
+                held.push(HeldPlane {
+                    name: fresh_name(&mut next, &avoid),
+                    dtype,
+                    element,
+                    unit,
+                    size: 0,
+                });
+                colours.push((held.len() - 1, 0));
+                colours.len() - 1
+            }
+        };
+        colours[at].1 = entry.interval.1;
+        let plane = &mut held[colours[at].0];
+        plane.size = plane.size.max(entry.size);
+        planes.held.insert(plane.name.clone());
+        match entry.holder {
+            Holder::Value(v) => planes.of.insert(v, plane.name.clone()),
+            Holder::Slot(slot) => planes.slots.insert(slot, plane.name.clone()),
+        };
+    }
+    Ok((planes, held))
+}
+
+/// The sinks with every held value placed in its plane, and the held planes in the order they were made. `unit` is what the
+/// stage the sinks belong to ranges over (a whole unit's sinks range over the samples): a stage cut from a unit reads the
+/// values it needs as cells at its own unit index, so its graph does not say whether that index is a sample's or a key's. A kernel that holds
+/// nothing comes back as given with no plane.
+///
+/// # Errors
+/// Refuses a held value of a dtype no plane dtype holds, and what the rewrite refuses.
+pub fn held_plan(
+    ctx: &mut Ctx,
+    sinks: &[u32],
+    unit: HeldUnit,
+    fold_min: i64,
+    taken: &[String],
+) -> R<(Vec<u32>, Vec<HeldPlane>)> {
+    let (_, held) = planned(ctx, sinks, unit, fold_min, taken)?;
+    placed(ctx, sinks, (unit, fold_min, taken), held)
+}
+
+/// The planes of the held values under the sinks, nothing made yet.
+fn planned(
+    ctx: &Ctx,
+    sinks: &[u32],
+    unit: HeldUnit,
+    fold_min: i64,
+    taken: &[String],
+) -> R<(Planes, Vec<HeldPlane>)> {
+    if sinks.is_empty() {
+        return Ok((Planes::default(), vec![]));
+    }
+    let (mut found, graph) = entries(ctx, sinks, fold_min)?;
+    coloured(ctx, unit, &graph, &mut found, taken)
+}
+
+/// The sinks with each value once (every twin replaced by its earlier node) and the values of `held`, the plan of the sinks,
+/// placed in their planes; the sinks as given when nothing is held.
+fn placed(
+    ctx: &mut Ctx,
+    sinks: &[u32],
+    (unit, fold_min, taken): (HeldUnit, i64, &[String]),
+    held: Vec<HeldPlane>,
+) -> R<(Vec<u32>, Vec<HeldPlane>)> {
+    if held.is_empty() {
+        return Ok((sinks.to_vec(), held));
+    }
+    let twins = twins(ctx, &Graph::build(ctx, sinks)?)?;
+    let once = if twins.is_empty() {
+        sinks.to_vec()
+    } else {
+        ctx.substitute(sinks, &twins)?
+    };
+    let (planes, again) = planned(ctx, &once, unit, fold_min, taken)?;
+    if again != held {
+        return refuse(format!(
+            "the plan of the sinks with each value once, {again:?}, is not the plan counted for them, {held:?}"
+        ));
+    }
+    let planes = &planes;
+    let none = (HashSet::new(), BTreeMap::new());
+    let rules = Rules {
+        planes,
+        carried: &none.0,
+        sunk: &none.1,
+        each: |_, node| Ok(node),
+        on_loop: None,
+    };
+    Ok((rewritten(ctx, &once, &rules)?, held))
+}
+
+/// The door's record of `plane`; a name that does not fit the record is refused.
+fn record_of(plane: &HeldPlane) -> R<rw_held_plane> {
+    let bytes = plane.name.as_bytes();
+    if bytes.len() >= NAME_CAP {
+        return refuse(format!(
+            "held plane name {:?} does not fit {NAME_CAP} bytes",
+            plane.name
+        ));
+    }
+    let mut name = [0 as c_char; NAME_CAP];
+    for (to, &from) in name.iter_mut().zip(bytes) {
+        *to = from as c_char;
+    }
+    Ok(rw_held_plane {
+        name,
+        dtype: plane.dtype as i32,
+        unit: plane.unit as i32,
+        size: plane.size,
+    })
+}
+
+/// The held plan of a unit's or stage's sinks; see `raptor_wings.h`.
+///
+/// # Safety
+/// `ctx` is a live context from the IR door, or null (then the call refuses); every other pointer is valid for the reads and
+/// writes `raptor_wings.h` gives it, `made` holds `cap` nodes and `planes` holds `pcap` records.
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn rw_held_plan(
+    ctx: *mut Ctx,
+    sinks: *const u32,
+    nsinks: usize,
+    unit: i32,
+    fold_min: i64,
+    taken: *const c_char,
+    made: *mut u32,
+    cap: usize,
+    count: *mut usize,
+    planes: *mut rw_held_plane,
+    pcap: usize,
+    npl: *mut usize,
+) -> i32 {
+    guard(ctx, |ctx| {
+        if (nsinks > 0 && sinks.is_null()) || count.is_null() || npl.is_null() {
+            return Err(Fault::BadArg("sinks, count or npl is NULL".into()));
+        }
+        let given = if nsinks == 0 {
+            &[][..]
+        } else {
+            unsafe { std::slice::from_raw_parts(sinks, nsinks) }
+        };
+        let taken: Vec<String> = name_of(taken, "taken")?.lines().map(String::from).collect();
+        let unit = HeldUnit::of_code(unit)?;
+        let (_, held) = planned(ctx, given, unit, fold_min, &taken)?;
+        unsafe {
+            *count = nsinks;
+            *npl = held.len();
+        }
+        let short =
+            |buf_null: bool, room: usize, need: usize| room < need || (buf_null && need > 0);
+        if short(made.is_null(), cap, nsinks) || short(planes.is_null(), pcap, held.len()) {
+            // nothing is made until both of the caller's buffers can hold the answer
+            return Err(Fault::Truncated);
+        }
+        let (new, held) = placed(ctx, given, (unit, fold_min, &taken), held)?;
+        let records = held.iter().map(record_of).collect::<R<Vec<_>>>()?;
+        unsafe {
+            std::ptr::copy_nonoverlapping(new.as_ptr(), made, new.len());
+            std::ptr::copy_nonoverlapping(records.as_ptr(), planes, records.len());
+        }
+        Ok(())
+    })
+}

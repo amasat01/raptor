@@ -1,7 +1,8 @@
 //! The working-set figure of a kernel against the values the Python model recorded for the same graphs.
 //!
 //! Oracle: `tests/data/working_set_oracle.json`, the figure of the Python model (`op_bytes` and the rolled-site test of the old IR
-//! package) for each kernel under several fold thresholds and forms. Each case holds the kernel's IR dump, its sinks and its walk order
+//! package) for each kernel under several fold thresholds and forms, with every value of more entries than the threshold
+//! counted 0 (held, read where it lies or written straight, never on the stack; 18 figures moved with that rule). Each case holds the kernel's IR dump, its sinks and its walk order
 //! as positions in the dump (the library's own test reads the sinks).
 use codec::json::{parse, J};
 use raptor_door::decl::{rx_ctx_free, rx_ctx_new, rx_last_error, rx_load, RX_OK};

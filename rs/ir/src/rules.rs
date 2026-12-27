@@ -51,6 +51,17 @@ enum Item {
     Tangents,
     /// No value: an operand without a tangent, a branch that yields nothing.
     Nil,
+    /// An index of a `grid` body, standing for every row or every column of the matrix at once.
+    Index(Axis),
+}
+
+/// Which index of a `grid` an `Item::Index` stands for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Axis {
+    /// The row index `i`: entry (i, j) of the matrix reads its value at i.
+    Row,
+    /// The column index `j`: entry (i, j) of the matrix reads its value at j.
+    Col,
 }
 
 /// A refusal of the template evaluator.
@@ -107,6 +118,11 @@ struct Interp<'a> {
     operands: Vec<u32>,
     /// The (operand, tangent) pairs the caller handed in; an operand not listed has no tangent.
     tangents: &'a [(u32, u32)],
+    /// The branches of a `grid` body being built, innermost last: the table that chooses, and whether the branch is the one
+    /// taken where the table holds true.
+    guards: Vec<(u32, bool)>,
+    /// The extent m of the `grid` being built.
+    grid_extent: i64,
 }
 
 impl<'a> Interp<'a> {
@@ -117,6 +133,8 @@ impl<'a> Interp<'a> {
             env: vec![],
             operands: vec![],
             tangents,
+            guards: vec![],
+            grid_extent: 0,
         }
     }
 
@@ -150,9 +168,76 @@ impl<'a> Interp<'a> {
         self.ctx.new_from(ci, &given)
     }
 
-    /// An op of `kind` over `args` carrying `lit`.
+    /// An op of `kind` over `args` carrying `lit`. Inside a branch of a `grid` body a division divides by 1 at every entry the
+    /// branch is not taken at, so no entry, taken or not, divides by zero (nor does a derivative through it make `0 * inf`); the
+    /// entries taken divide by the same value as before.
     fn make(&mut self, kind: &str, args: &[u32], lit: Lit) -> Res<u32> {
-        self.ctx.make_op(kind, args, &lit)
+        if kind != "div" || self.guards.is_empty() || args.len() != 2 {
+            return self.ctx.make_op(kind, args, &lit);
+        }
+        let mut denominator = args[1];
+        for (table, taken) in self.guards.clone() {
+            let one = self.konst(Lit::Float(1.0), &self.dtype(denominator)?)?;
+            denominator = match taken {
+                true => self.table_select(table, denominator, one)?,
+                false => self.table_select(table, one, denominator)?,
+            };
+        }
+        self.ctx.make_op(kind, &[args[0], denominator], &lit)
+    }
+
+    /// `table ? a : b` entry by entry over the matrix of the table's shape, a rank-0 branch spread over it.
+    fn table_select(&mut self, table: u32, a: u32, b: u32) -> Res<u32> {
+        let shape = self.shape(table)?;
+        let spread = |s: &mut Self, x: u32| -> Res<u32> {
+            match s.shape(x)?.is_empty() {
+                true => s.make("splat", &[x], shape_lit(&shape)),
+                false => Ok(x),
+            }
+        };
+        let (a, b) = (spread(self, a)?, spread(self, b)?);
+        let dtype = self.dtype(a)?;
+        if self.dtype(b)? != dtype {
+            return bad("the branches of a grid's comparison have two dtypes");
+        }
+        self.select(table, a, b, ttype_val(&dtype, &shape, None))
+    }
+
+    /// The constant m by m table of `row op column` over the indices of a `grid`: one truth constant per value, read at every entry.
+    fn index_table(&mut self, op: &str, x: Axis, y: Axis, m: i64) -> Res<u32> {
+        let (truth, falsity) = (
+            self.konst(Lit::Bool(true), "bool")?,
+            self.konst(Lit::Bool(false), "bool")?,
+        );
+        let mut entries = vec![];
+        for i in 0..m {
+            for j in 0..m {
+                let at = |axis: Axis| if axis == Axis::Row { i } else { j };
+                let (x, y) = (at(x), at(y));
+                let holds = match op {
+                    "eq" => x == y,
+                    "lt" => x < y,
+                    "le" => x <= y,
+                    "gt" => x > y,
+                    "ge" => x >= y,
+                    other => return bad(&format!("ifcmp has no comparison {other:?}")),
+                };
+                entries.push(if holds { truth } else { falsity });
+            }
+        }
+        self.make("vec", &entries, shape_lit(&[m, m]))
+    }
+
+    /// The matrix whose entry (i, j) is the entry of the vector `v` at the index `axis`: `outer(v, ones)` for the row,
+    /// `outer(ones, v)` for the column, each entry `v_k * 1`, which is `v_k` exactly.
+    fn along(&mut self, axis: Axis, v: u32) -> Res<u32> {
+        let m = self.shape(v)?.first().copied().unwrap_or(0);
+        let one = self.konst(Lit::Float(1.0), &self.dtype(v)?)?;
+        let ones = self.make("splat", &[one], shape_lit(&[m]))?;
+        match axis {
+            Axis::Row => self.make("outer", &[v, ones], Lit::None),
+            Axis::Col => self.make("outer", &[ones, v], Lit::None),
+        }
     }
 
     /// `cond ? a : b` typed as `ty`.
@@ -421,22 +506,29 @@ impl<'a> Interp<'a> {
         }
     }
 
-    /// `["grid", f, i, j, body]`: the m by m matrix of `body` over the indices, m the extent of `f`.
+    /// `["grid", f, i, j, body]`: the m by m matrix of `body` over the indices, m the extent of `f`. The body is built ONCE,
+    /// over the two indices standing for every row and every column: a comparison of the indices is a constant table that
+    /// selects, an entry of a vector at an index is an outer product with ones, the matrix at (i, j) is the matrix, and a
+    /// constant stays itself (spread over the matrix where a whole matrix is needed). Each entry is the same scalar op on the
+    /// same operands as the entry built alone.
     fn grid(&mut self, a: &[J]) -> Res<Item> {
         let f = self.node(part(a, 1)?)?;
         let m = self.shape(f)?.first().copied().unwrap_or(0);
         let (ni, nj) = (text_part(a, 2)?, text_part(a, 3)?);
-        let mut parts = vec![];
-        for i in 0..m {
-            for j in 0..m {
-                parts.push(self.scoped(|s| {
-                    s.env.push((ni.clone(), Item::Int(i)));
-                    s.env.push((nj.clone(), Item::Int(j)));
-                    s.node(part(a, 4)?)
-                })?)
-            }
+        self.grid_extent = m;
+        let body = self.scoped(|s| {
+            s.env.push((ni, Item::Index(Axis::Row)));
+            s.env.push((nj, Item::Index(Axis::Col)));
+            s.node(part(a, 4)?)
+        })?;
+        if self.shape(body)?.is_empty() {
+            return Ok(Item::Node(self.make(
+                "splat",
+                &[body],
+                shape_lit(&[m, m]),
+            )?));
         }
-        Ok(Item::Node(self.make("vec", &parts, shape_lit(&[m, m]))?))
+        Ok(Item::Node(body))
     }
 
     /// `["call", def, args...]`: the body of the manifest def over fresh names bound to the arguments.
@@ -512,7 +604,13 @@ impl<'a> Interp<'a> {
                 self.ev(part(a, if eq { 3 } else { 4 })?)
             }
             "ifcmp" => {
-                let (x, y) = (self.int(part(a, 2)?)?, self.int(part(a, 3)?)?);
+                let (x, y) = match (self.ev(part(a, 2)?)?, self.ev(part(a, 3)?)?) {
+                    (Item::Int(x), Item::Int(y)) => (x, y),
+                    (Item::Index(x), Item::Index(y)) => {
+                        return self.grid_branch(a, x, y).map(Item::Node)
+                    }
+                    _ => return bad("ifcmp compares two integers or two grid indices"),
+                };
                 let ok = match text_part(a, 1)?.as_str() {
                     "eq" => x == y,
                     "lt" => x < y,
@@ -549,6 +647,20 @@ impl<'a> Interp<'a> {
         }
     }
 
+    /// `["ifcmp", op, x, y, a, b]` over two indices of a `grid`: `select(T, a, b)`, T the table of `x op y`, each branch built
+    /// under its guard (see `make`).
+    fn grid_branch(&mut self, a: &[J], x: Axis, y: Axis) -> Res<u32> {
+        let table = self.index_table(&text_part(a, 1)?, x, y, self.grid_extent)?;
+        let branch = |s: &mut Self, at: usize, taken: bool| -> Res<u32> {
+            s.guards.push((table, taken));
+            let out = s.node(part(a, at)?);
+            s.guards.pop();
+            out
+        };
+        let (on_true, on_false) = (branch(self, 4, true)?, branch(self, 5, false)?);
+        self.table_select(table, on_true, on_false)
+    }
+
     /// The forms that read a literal, a shape or an extent, and the scalar constants.
     fn value_form(&mut self, head: &str, a: &[J]) -> Res<Item> {
         match head {
@@ -576,10 +688,11 @@ impl<'a> Interp<'a> {
                 let x = self.node(part(a, 1)?)?;
                 Ok(Item::Int(self.shape(x)?.first().copied().unwrap_or(0)))
             }
-            "tup" => {
-                let (x, y) = (self.int(part(a, 1)?)?, self.int(part(a, 2)?)?);
-                Ok(Item::Lit(shape_lit(&[x, y])))
-            }
+            "tup" => match (self.ev(part(a, 1)?)?, self.ev(part(a, 2)?)?) {
+                (Item::Int(x), Item::Int(y)) => Ok(Item::Lit(shape_lit(&[x, y]))),
+                (x @ Item::Index(_), y @ Item::Index(_)) => Ok(Item::List(vec![x, y])),
+                _ => bad("tup takes two integers or two grid indices"),
+            },
             _ => self.shape_form(head, a),
         }
     }
@@ -647,9 +760,29 @@ impl<'a> Interp<'a> {
     fn node_form(&mut self, head: &str, a: &[J]) -> Res<u32> {
         match head {
             "opl" => {
-                let lit = self.literal(part(a, 2)?)?.unwrap_or(Lit::None);
+                let kind = text_part(a, 1)?;
+                let lit = match (kind.as_str(), self.ev(part(a, 2)?)?) {
+                    ("component", Item::Index(axis)) => {
+                        let v = self.node(part(a, 3)?)?;
+                        return self.along(axis, v);
+                    }
+                    ("component", Item::List(pair)) => {
+                        let m = self.node(part(a, 3)?)?;
+                        return match pair[..] {
+                            [Item::Index(Axis::Row), Item::Index(Axis::Col)] => Ok(m),
+                            [Item::Index(Axis::Col), Item::Index(Axis::Row)] => {
+                                self.make("transpose", &[m], Lit::None)
+                            }
+                            _ => bad("a matrix entry at the grid indices reads them once each"),
+                        };
+                    }
+                    (_, Item::Lit(l)) => l,
+                    (_, Item::Int(i)) => Lit::Int(i128::from(i)),
+                    (_, Item::Nil) => Lit::None,
+                    _ => return bad("a literal was expected"),
+                };
                 let v = self.args(a, 3)?;
-                self.make(&text_part(a, 1)?, &v, lit)
+                self.make(&kind, &v, lit)
             }
             "k" => {
                 let v = self.node(part(a, 1)?)?;
@@ -863,7 +996,8 @@ fn into_node(v: Item) -> Res<u32> {
 
 impl Ctx {
     /// The factor `table`/`kind` names over the nodes bound in `bound`, the names in `absent` standing for no value. The nodes it
-    /// yields in order: one for a factor, the live entries for `bin_jvp`, the pairs flattened for `bin_vjp`.
+    /// yields in order: one for a factor or a def of `defs` (its parameters bound by name), the live entries for `bin_jvp`, the
+    /// pairs flattened for `bin_vjp`.
     pub fn rule_factor(
         &mut self,
         table: &str,
@@ -891,6 +1025,11 @@ impl Ctx {
                 Ok(out)
             }
             "bin_vjp" => it.pairs(t.arr()),
+            "defs" => {
+                Ok(vec![it.node(
+                    t.get("body").map_or_else(|| bad("a def has no body"), Ok)?,
+                )?])
+            }
             _ => Ok(vec![it.node(t)?]),
         }
     }

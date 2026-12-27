@@ -320,6 +320,63 @@ fn slotwise_zero_is_a_vec_or_splat_of_zero_literals() {
     unsafe { rx_ctx_free(c.cast()) };
 }
 
+/// Oracle: the rule of the held plan written by hand: a lane's slice holds at most the fold threshold, so a vector of
+/// 32 * (16 + 1) elements keeps the thread form, asked for or not, and one of 32 * 16 is still held sliced, 16 per lane.
+#[test]
+fn slice_sinks_holds_no_slice_wider_than_the_fold_threshold() {
+    for (length, sliced) in [(32 * 17, false), (32 * 16, true)] {
+        let c = unsafe { rx_ctx_new() }.cast::<Ctx>();
+        assert_eq!(unsafe { raptor_wings::declare::rw_declare_kinds(c) }, 0);
+        let x = make(c, "Leaf", "f64", &[length], &[], "((\"kind\", \"vocab_read\"), (\"role\", \"plane_in\"), (\"name\", \"x\"), (\"quantity\", None), (\"wire_index\", 0), (\"sorted\", False))");
+        let square = make(
+            c,
+            "Op",
+            "f64",
+            &[length],
+            &[x, x],
+            "((\"kind\", \"mul\"), (\"literal\", None))",
+        );
+        let sink = make(
+            c,
+            "Assign",
+            "f64",
+            &[length],
+            &[square],
+            "((\"kind\", \"assign\"), (\"name\", \"y\"), (\"role\", \"mutable\"))",
+        );
+        for explicit in [1, 0] {
+            let (mut out, mut count, mut found) = ([0u32; 1], 0usize, 0);
+            let status = unsafe {
+                raptor_wings::lanes::slice::rw_lanes_slice_sinks(
+                    c,
+                    &sink,
+                    1,
+                    32,
+                    128,
+                    128,
+                    16,
+                    explicit,
+                    out.as_mut_ptr(),
+                    1,
+                    &mut count,
+                    &mut found,
+                )
+            };
+            assert_eq!(
+                (status, found),
+                (0, i32::from(sliced)),
+                "{length} elements, explicit {explicit}"
+            );
+            if sliced {
+                let node = |h: u32| unsafe { &(&*c).nodes[h as usize] };
+                assert_eq!(class_of(c, out[0]), "WarpStore");
+                assert_eq!(node(node(out[0]).ops[0]).shape, [16]);
+            }
+        }
+        unsafe { rx_ctx_free(c.cast()) };
+    }
+}
+
 /// The class name of a node.
 fn class_of(c: *mut Ctx, node: u32) -> String {
     let ctx = unsafe { &*c };
@@ -366,6 +423,7 @@ fn slice_sinks_holds_a_wide_value_across_the_warp() {
             32,
             128,
             128,
+            16,
             explicit,
             out.as_mut_ptr(),
             2,

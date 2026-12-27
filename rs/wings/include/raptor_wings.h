@@ -99,7 +99,8 @@ int rw_chain_cuts(rx_ctx* ctx, const rx_node* sinks, size_t nsinks, const size_t
 int rw_stages(rx_ctx* ctx, const rx_node* sinks, size_t nsinks, const char* facts, char* buf, size_t cap, size_t* len);
 /* The plan of the matrices of more elements than the core's held.THREAD_ELEMENTS_MAX that no stage holds on its stack. Every such
    value is read where it lies (an input or team plane, a placed vector, a constant table), written straight into the plane of its
-   one reader (a team store or copy, or a store of an elementwise value whose expression does not read that plane), or HELD: in
+   one reader (a team store or copy, or a store of an index form whose expression does not read that plane), computed at its
+   readers' index or passed to a product as a view (rw_held_class: AT_READER, VIEW; no plane), or HELD: in
    the sample's (or the run's, or the key's) slice of a plane `hd<k>`, as a `resident` op over the value and a `table_read` lookup
    leaf naming the plane, made in ctx. unit is what the stage the sinks belong to ranges over: RW_HELD_SAMPLE for a whole unit or
    a stage over the samples, RW_HELD_ONCE for a stage that runs once, RW_HELD_KEY for a stage over keys (a stage cut from a unit
@@ -118,6 +119,17 @@ enum { RW_HELD_NAME_CAP = 16 };
 typedef struct { char name[RW_HELD_NAME_CAP]; int32_t dtype; int32_t unit; int64_t size; } rw_held_plane;
 int rw_held_plan(rx_ctx* ctx, const rx_node* sinks, size_t nsinks, int32_t unit, const char* taken,
                  rx_node* made, size_t cap, size_t* count, rw_held_plane* planes, size_t pcap, size_t* npl);
+/* The class the held plan gives node under the sinks a writer writes (the sinks rw_held_plan made, or any sinks), in *class:
+   RW_HELD_CLASS_UNPLANNED for a value of at most held.THREAD_ELEMENTS_MAX elements or of rank below two, whose form the writer's
+   own rules decide; IN_MEMORY, read where it lies; STRAIGHT, written into its one reader's plane (a resident's, or the slice a
+   store or team store of the whole value writes); AT_READER, a rank-two matrix computed at each reader's index inside the
+   reader's element loop (an elementwise op or select, a splat, a transpose at the swapped index, an outer product of two
+   vectors as a[r] * b[c]); VIEW, a transpose a product reads, passed to the product as its view of the operand; HELD, a value
+   that needs a plane: on sinks rw_held_plan made, a HELD value is one no resident places, which a writer refuses; FACTOR, a
+   factorisation the thread form keeps. A node not under the sinks is refused. */
+enum { RW_HELD_CLASS_UNPLANNED = 0, RW_HELD_CLASS_IN_MEMORY = 1, RW_HELD_CLASS_STRAIGHT = 2, RW_HELD_CLASS_AT_READER = 3,
+       RW_HELD_CLASS_VIEW = 4, RW_HELD_CLASS_HELD = 5, RW_HELD_CLASS_FACTOR = 6 };
+int rw_held_class(rx_ctx* ctx, const rx_node* sinks, size_t nsinks, rx_node node, int32_t* class);
 
 #ifdef __cplusplus
 }

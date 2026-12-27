@@ -68,7 +68,8 @@ fn binds_a_held_plane(c: &Ctx, sinks: &[u32]) -> bool {
 }
 
 /// Oracle: the classes of section 3 (probe P1's eight walks): at n = 4 nothing is above the threshold; at n = 33 an elementwise
-/// value with one store is written straight, a product stored into a plane that is not scratch is held, and a value read twice is held.
+/// value with one store is written straight, and so is one of values in memory stored twice (each store computes it at its own
+/// index); a product stored into a plane that is not scratch is held.
 #[test]
 fn the_eight_walks_of_the_placement_probe_hold_what_the_classes_say() {
     for (n, kind, readers, held) in [
@@ -77,7 +78,7 @@ fn the_eight_walks_of_the_placement_probe_hold_what_the_classes_say() {
         (4, "mm", 1, 0),
         (4, "mm", 2, 0),
         (33, "add", 1, 0),
-        (33, "add", 2, 1),
+        (33, "add", 2, 0),
         (33, "mm", 1, 1),
         (33, "mm", 2, 1),
     ] {
@@ -107,7 +108,7 @@ fn the_eight_walks_of_the_placement_probe_hold_what_the_classes_say() {
     }
 }
 
-/// Oracle: the ruling of 64 elements, by hand: a product read twice (held whenever the plan decides it) of 8 x 8 = 64 elements
+/// Oracle: the ruling of 64 elements, by hand: a product read whole by two sums (held whenever the plan decides it) of 8 x 8 = 64 elements
 /// stays in the thread, of 9 x 9 = 81 is held in one plane of 81, and so is a rank-three value of 2 x 4 x 8 = 64 against one of
 /// 2 x 5 x 9 = 90.
 #[test]
@@ -140,7 +141,12 @@ fn a_matrix_of_at_most_64_elements_stays_in_the_thread_and_a_larger_one_is_held(
                 "(('kind', 'mul'), ('literal', None))",
             )
             .unwrap();
-        let sinks: Vec<u32> = (0..2).map(|k| assign(c, &format!("y{k}"), value)).collect();
+        let sinks: Vec<u32> = (0..2)
+            .map(|k| {
+                let sum = c.make_op("sum", &[value], &Val::None).unwrap();
+                assign(c, &format!("y{k}"), sum)
+            })
+            .collect();
         let found = planes(c, &sinks);
         assert_eq!(
             found.iter().map(|p| p.size).collect::<Vec<_>>(),
@@ -749,12 +755,12 @@ fn team_store(c: &mut Ctx, value: u32) -> u32 {
         .unwrap()
 }
 
-/// Oracle: section 3.4 on the reverse stages of lu(det) and chol(L) at 33: a team store copies an item into its slice, and only
-/// a library result (a product, a solve, a field read) is written straight there. The masked product of chol(L) (an elementwise
-/// `mul`), the transpose of chol(L)'s fifth stage and the mask of lu(det) (a `vec` of selects) are held, one plane each; the
-/// product itself is written straight.
+/// Oracle: section 3.4 on the reverse stages of lu(det) and chol(L) at 33: a team store writes its slice, so a library result (a
+/// product, a solve, a field read) is written straight there, and so is a value the store writes element by element at its own
+/// index: the masked product of chol(L) (an elementwise `mul`) and the transpose of chol(L)'s fifth stage. The mask of lu(det)
+/// (a `vec` of selects, an assembled matrix) is held, one plane.
 #[test]
-fn only_a_library_result_is_written_straight_into_a_team_plane() {
+fn a_library_result_and_a_value_written_by_element_go_straight_into_a_team_plane() {
     let mask = |c: &mut Ctx| {
         let (on, one, zero) = (
             c.make("Const", "bool", &[], None, &[], "(('literal', True),)")
@@ -771,7 +777,7 @@ fn only_a_library_result_is_written_straight_into_a_team_plane() {
         c.make("Op", "f64", &[33, 33], None, &vec![entry; 1089], fields)
             .unwrap()
     };
-    for (kind, held) in [("mm", 0), ("mul", 1), ("transpose", 1), ("vec", 1)] {
+    for (kind, held) in [("mm", 0), ("mul", 0), ("transpose", 0), ("vec", 1)] {
         let c = fresh();
         let (a, b) = (input(c, "a", 33), input(c, "b", 33));
         let value = if kind == "vec" {

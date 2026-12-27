@@ -206,6 +206,22 @@
    "eq",
    "ne"
   ],
+  "RECOMPUTED_AT_READERS": [
+   "add",
+   "sub",
+   "mul",
+   "neg",
+   "select",
+   "lt",
+   "le",
+   "gt",
+   "ge",
+   "eq",
+   "ne",
+   "splat",
+   "transpose",
+   "outer"
+  ],
   "LOGICAL": [
    "land",
    "lor",

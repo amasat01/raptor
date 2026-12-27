@@ -98,8 +98,13 @@ pub struct HeldPlane {
 enum Where {
     /// Read where it lies.
     InMemory,
-    /// Written into its one reader's plane (a plane placement put it in included), or computed in its reader's element loop.
+    /// Written into its one reader's plane: a plane placement put it in, or the slice a store or team store of the whole value
+    /// writes.
     Straight,
+    /// Computed at each reader's index, inside the reader's element loop (`RW_HELD_CLASS_AT_READER`).
+    AtReader,
+    /// A transpose a product reads: the product's view of its operand, which lies unchanged in memory until the product.
+    View,
     /// In a slice of a held plane.
     Held,
     /// A factorisation: the thread form keeps its struct in the thread as its work, and its parts are read from there.
@@ -183,9 +188,127 @@ fn points(graph: &Graph) -> HashMap<u32, usize> {
 /// Whether the op kind acts on each element alone (a comparison included).
 fn is_elementwise(kind: Option<&str>) -> R<bool> {
     let Some(kind) = kind else { return Ok(false) };
-    let compare = raptor_ir::consts::names("COMPARE")
-        .ok_or(Fault::Refused("the core lists no COMPARE kinds".into()))?;
-    Ok(ELEMENTWISE.contains(&kind) || compare.contains(&kind))
+    if ELEMENTWISE.contains(&kind) {
+        return Ok(true);
+    }
+    for list in ["COMPARE", "ELEMENTWISE_BINARY", "UNARY_MATH"] {
+        let kinds = raptor_ir::consts::names(list)
+            .ok_or_else(|| Fault::Refused(format!("the core lists no {list} kinds")))?;
+        if kinds.contains(&kind) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// Whether each element of `v` at an index is one scalar expression of its operands' elements, so its reader can compute it
+/// there: an elementwise op or a select, a splat (its scalar), a transpose (its operand at the swapped index) and the outer
+/// product of two vectors (`a[r] * b[c]`).
+fn is_index_form(ctx: &Ctx, v: u32) -> R<bool> {
+    let kind = kind_of(ctx, v)?;
+    Ok(match kind.as_deref() {
+        Some("splat" | "transpose") => true,
+        Some("outer") => ctx.nodes[v as usize]
+            .ops
+            .iter()
+            .all(|&o| ctx.nodes[o as usize].shape.len() == 1),
+        other => is_elementwise(other)?,
+    })
+}
+
+/// Whether the reader is a store or team store of a whole value into the plane its `name` field names.
+fn is_store(ctx: &Ctx, reader: u32) -> R<bool> {
+    Ok(is_a(ctx, reader, "TeamStore")
+        || is_a(ctx, reader, "TeamCopy")
+        || is_update_of(ctx, reader, "store")?
+        || is_a(ctx, reader, "Assign"))
+}
+
+/// Whether the use `u` of `v` reads `v` at the index it writes: a store or team store of the whole value that `v` does not
+/// read (R1), an elementwise reader of `v`'s shape, or a transpose that is not a product's view.
+fn reads_at_index(ctx: &Ctx, graph: &Graph, v: u32, u: &Use) -> R<bool> {
+    if u.kind != Kind::Operand {
+        return Ok(false);
+    }
+    let reader = u.user;
+    if is_store(ctx, reader)? {
+        return Ok(u.k == 0 && !reads_plane(ctx, v, &ctx.str_field(reader, "name")?)?);
+    }
+    if !is_index_form(ctx, reader)? || kind_of(ctx, reader)?.as_deref() == Some("outer") {
+        return Ok(false);
+    }
+    if kind_of(ctx, reader)?.as_deref() == Some("transpose") {
+        return Ok(!is_view(ctx, graph, reader)?);
+    }
+    Ok(ctx.nodes[reader as usize].shape == ctx.nodes[v as usize].shape)
+}
+
+/// Whether the use is a product's read of its operand.
+fn is_product_read(ctx: &Ctx, u: &Use) -> R<bool> {
+    Ok(u.kind == Kind::Operand && matches!(kind_of(ctx, u.user)?.as_deref(), Some("mm" | "mv")))
+}
+
+/// Whether the transpose `t` is read by a product, which reads it as its view of `t`'s operand.
+fn is_view(ctx: &Ctx, graph: &Graph, t: u32) -> R<bool> {
+    for u in graph.users(t) {
+        if is_product_read(ctx, u)? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// Whether every plane the expression of `v` reads is left unchanged between `v`'s point of the walk and `reader`'s: no store
+/// or team store into it lies between them, so computing `v` again at `reader`, or reading through a view there, gives the
+/// value `v` has at its own point.
+fn unchanged_until(ctx: &Ctx, graph: &Graph, v: u32, reader: u32) -> R<bool> {
+    let position = |n: u32| graph.order.iter().position(|&m| m == n);
+    let (Some(from), Some(to)) = (position(v), position(reader)) else {
+        return Ok(true);
+    };
+    let read: HashSet<String> = Graph::build(ctx, &[v])?
+        .order
+        .into_iter()
+        .filter(|&n| is_a(ctx, n, "Leaf") || is_a(ctx, n, "TeamRead"))
+        .filter_map(|n| ctx.str_field(n, "name").ok())
+        .collect();
+    for &node in &graph.order[from..to] {
+        if is_store(ctx, node)? && read.contains(&ctx.str_field(node, "name")?) {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+/// Whether `v` is computed at its readers' index (AT_READER): a rank-two index form every reader reads at the index it
+/// writes, with every plane it reads unchanged until each reader; read by several readers, only a kind the core lists as
+/// worth computing again (`RECOMPUTED_AT_READERS`) whose operands are each read where they lie (in memory, held, a vector or a
+/// value the thread keeps), so computing it at each reader costs a few operations per element, no more than a plane's read.
+fn at_readers(ctx: &Ctx, graph: &Graph, v: u32) -> R<bool> {
+    let users = graph.users(v);
+    if users.is_empty() || ctx.nodes[v as usize].shape.len() != 2 || !is_index_form(ctx, v)? {
+        return Ok(false);
+    }
+    for u in users {
+        if !reads_at_index(ctx, graph, v, u)? || !unchanged_until(ctx, graph, v, u.user)? {
+            return Ok(false);
+        }
+    }
+    if users.len() == 1 {
+        return Ok(true);
+    }
+    let recomputed = raptor_ir::consts::names("RECOMPUTED_AT_READERS").ok_or(Fault::Refused(
+        "the core lists no RECOMPUTED_AT_READERS kinds".into(),
+    ))?;
+    if !kind_of(ctx, v)?.is_some_and(|k| recomputed.contains(&k.as_str())) {
+        return Ok(false);
+    }
+    for &o in &ctx.nodes[v as usize].ops {
+        if is_planned(ctx, o) && where_of(ctx, graph, o)? == Where::AtReader {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }
 
 /// Whether the expression of `value` reads the plane `plane` (R1: a value is never written straight into a plane it reads).
@@ -308,38 +431,39 @@ fn where_of(ctx: &Ctx, graph: &Graph, v: u32) -> R<Where> {
     if is_a(ctx, v, "Leaf") || is_a(ctx, v, "TeamRead") || placed || table {
         return Ok(Where::InMemory);
     }
-    let [only] = graph.users(v) else {
-        return Ok(Where::Held);
-    };
-    if only.kind != Kind::Operand {
-        return Ok(Where::Held);
+    if let [only] = graph.users(v) {
+        if only.kind == Kind::Operand && only.k == 0 && is_a_resident(ctx, only.user)? {
+            // placement put the value in a plane: it is written there, never held
+            return Ok(Where::Straight);
+        }
+        // a store writes its slice: a library result into a team plane through an item of the slice, and an index form by
+        // the store's loop at each index (R1: never into a plane its expression reads)
+        let team = is_a(ctx, only.user, "TeamStore") || is_a(ctx, only.user, "TeamCopy");
+        let library = team && kind.as_deref().is_some_and(is_library_result);
+        let by_index = is_index_form(ctx, v)? && is_store(ctx, only.user)?;
+        if only.kind == Kind::Operand && only.k == 0 && (library || by_index) {
+            let plane = ctx.str_field(only.user, "name")?;
+            if !reads_plane(ctx, v, &plane)? {
+                return Ok(Where::Straight);
+            }
+        }
     }
-    let reader = only.user;
-    if only.k == 0 && is_a_resident(ctx, reader)? {
-        // placement put the value in a plane: it is written there, never held
-        return Ok(Where::Straight);
+    if at_readers(ctx, graph, v)? {
+        return Ok(Where::AtReader);
     }
-    // a team store copies an item into its slice; only a library result is written straight there, through an item of the slice
-    let library = kind.as_deref().is_some_and(is_library_result);
-    let team = is_a(ctx, reader, "TeamStore") || is_a(ctx, reader, "TeamCopy");
-    let team_store = library && team;
-    let store = only.k == 0
-        && !team
-        && (is_update_of(ctx, reader, "store")? || is_a(ctx, reader, "Assign"));
-    let elementwise = is_elementwise(kind.as_deref())?;
-    let straight = if team_store || (elementwise && store) {
-        let plane = ctx.str_field(reader, "name")?;
-        !reads_plane(ctx, v, &plane)?
-    } else {
-        elementwise
-            && !is_a(ctx, reader, "Sink")
-            && is_elementwise(kind_of(ctx, reader)?.as_deref())?
-    };
-    Ok(if straight {
-        Where::Straight
-    } else {
-        Where::Held
-    })
+    if kind.as_deref() == Some("transpose") && is_view(ctx, graph, v)? {
+        let operand = ctx.nodes[v as usize].ops[0];
+        let mut fits =
+            !is_planned(ctx, operand) || where_of(ctx, graph, operand)? != Where::AtReader;
+        for u in graph.users(v) {
+            let read = is_product_read(ctx, u)? || reads_at_index(ctx, graph, v, u)?;
+            fits &= read && unchanged_until(ctx, graph, v, u.user)?;
+        }
+        if fits {
+            return Ok(Where::View);
+        }
+    }
+    Ok(Where::Held)
 }
 
 /// The closed span of walk points at which the writer computes a node: where it may read the node's operands and write its value.
@@ -573,7 +697,7 @@ fn entries(ctx: &Ctx, sinks: &[u32]) -> R<(Vec<Entry>, Graph)> {
             continue;
         }
         let place = where_of(ctx, &graph, v)?;
-        if place != Where::Straight {
+        if !matches!(place, Where::Straight | Where::AtReader | Where::View) {
             homed.insert(v);
         }
         if place == Where::Held {
@@ -801,6 +925,59 @@ fn record_of(plane: &HeldPlane) -> R<rw_held_plane> {
         dtype: plane.dtype as i32,
         unit: plane.unit as i32,
         size: plane.size,
+    })
+}
+
+/// The class the plan gives `node` under the sinks, as the door's code (`RW_HELD_CLASS_*` of `raptor_wings.h`).
+pub(crate) fn class_of(ctx: &Ctx, sinks: &[u32], node: u32) -> R<i32> {
+    let graph = Graph::build(ctx, sinks)?;
+    let twins = twins(ctx, &graph, &keys_of(ctx, &graph)?);
+    let graph = one_per_value(graph, &twins);
+    let node = twins.get(&node).copied().unwrap_or(node);
+    if !graph.order.contains(&node) {
+        return refuse(format!("node {node} is not under the sinks"));
+    }
+    if held_factor(ctx, &graph, node)?.is_some() {
+        return Ok(5);
+    }
+    if !is_planned(ctx, node) {
+        return Ok(0);
+    }
+    Ok(match where_of(ctx, &graph, node)? {
+        Where::InMemory => 1,
+        Where::Straight => 2,
+        Where::AtReader => 3,
+        Where::View => 4,
+        Where::Held => 5,
+        Where::Thread => 6,
+    })
+}
+
+/// The class of a node under the sinks; see `raptor_wings.h`.
+///
+/// # Safety
+/// `ctx` is a live context from the IR door, or null (then the call refuses); `sinks` holds `nsinks` nodes and `class` is
+/// valid for one write.
+#[no_mangle]
+pub unsafe extern "C" fn rw_held_class(
+    ctx: *mut Ctx,
+    sinks: *const u32,
+    nsinks: usize,
+    node: u32,
+    class: *mut i32,
+) -> i32 {
+    guard(ctx, |ctx| {
+        if (nsinks > 0 && sinks.is_null()) || class.is_null() {
+            return Err(Fault::BadArg("sinks or class is NULL".into()));
+        }
+        let given = if nsinks == 0 {
+            &[][..]
+        } else {
+            unsafe { std::slice::from_raw_parts(sinks, nsinks) }
+        };
+        let found = class_of(ctx, given, node)?;
+        unsafe { *class = found };
+        Ok(())
     })
 }
 

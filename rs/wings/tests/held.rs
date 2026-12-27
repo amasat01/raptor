@@ -685,8 +685,8 @@ fn a_slot_that_passes_a_plane_read_unchanged_is_that_plane_and_never_held() {
     assert_eq!(made, [sink]);
 }
 
-/// Oracle: the user's ruling and section 2 (Q2): a vector is placement's; one placement left in the thread stays there. A
-/// vector of 512 computed entries read twice holds no plane, where a matrix of 33 x 33 read twice holds one.
+/// Oracle: the plan holds matrices only: a vector is placement's, and one placement left in the thread stays there. A vector
+/// of 512 computed entries read twice holds no plane, where a matrix of 33 x 33 read twice holds one.
 #[test]
 fn a_vector_placement_left_in_the_thread_is_never_held_and_a_matrix_is() {
     for (shape, held) in [(vec![512], 0), (vec![33, 33], 1)] {
@@ -820,4 +820,167 @@ fn equal_held_values_are_one_value_in_one_plane() {
             found.iter().map(|p| p.name.as_str()).collect();
         assert_eq!(names.len(), found.len(), "{kind}: each plane listed once");
     }
+}
+
+/// The held plane the node is placed in: the name of the plane a `resident` op binds it to, else none.
+fn plane_of(c: &Ctx, node: u32) -> Option<String> {
+    if !c.str_field(node, "kind").is_ok_and(|k| k == "resident") {
+        return None;
+    }
+    c.str_field(c.nodes[node as usize].ops[1], "name").ok()
+}
+
+/// The node `k` operands down the path `path` from `node`.
+fn down(c: &Ctx, node: u32, path: &[usize]) -> u32 {
+    path.iter().fold(node, |n, &k| c.nodes[n as usize].ops[k])
+}
+
+/// A loop of 512 trips carrying two matrices of 33 x 33 from `inits`, each next value the product of the two carries, and its
+/// two values after the loop.
+fn two_carried_products(c: &mut Ctx, inits: [u32; 2]) -> [u32; 2] {
+    let index = c
+        .make(
+            "LoopIndex",
+            "int32",
+            &[],
+            None,
+            &[],
+            "(('depth', 0), ('name', '_'), ('bounds', (0, 512)))",
+        )
+        .unwrap();
+    let carries: Vec<u32> = (0..2)
+        .map(|slot| {
+            let fields = format!("(('depth', 0), ('slot', {slot}), ('name', 'c{slot}'))");
+            c.make("LoopCarry", "f64", &[33, 33], None, &[], &fields)
+                .unwrap()
+        })
+        .collect();
+    let nexts = [
+        op(c, "mm", carries[0], carries[1]),
+        op(c, "mm", carries[1], carries[0]),
+    ];
+    let parts = raptor_ir::build::LoopParts {
+        index,
+        carries: &carries,
+        inits: &inits,
+        nexts: &nexts,
+        range: (0, 512, 1),
+        body_sinks: &[],
+        exit_cond: None,
+        exit_values: &[],
+        count: None,
+        count_tail: false,
+        dynamic: None,
+    };
+    let lp = c.build_loop(&parts).unwrap();
+    [0, 1].map(|slot| {
+        let fields = format!("(('kind', 'loop_value'), ('literal', {slot}))");
+        c.make("LoopValue", "f64", &[33, 33], None, &[lp], &fields)
+            .unwrap()
+    })
+}
+
+/// The plane the rewritten loop under the loop value `value` gives carry `slot`: the plane its initial value is placed in.
+fn slot_plane(c: &Ctx, value: u32, slot: usize) -> Option<String> {
+    let lp = c.nodes[value as usize].ops[0];
+    plane_of(c, c.nodes[lp as usize].ops[slot])
+}
+
+/// Oracle: the writer reads a loop's value of a held carry in the carry's slice, so the carry's plane lives until that value
+/// is read last: `Q`, made after the loop while the second loop value is still to be stored, never takes the second carry's plane.
+#[test]
+fn a_held_carry_lives_until_its_loop_value_is_read_last() {
+    let c = fresh();
+    let (a, b) = (input(c, "a", 33), input(c, "b", 33));
+    let [first, second] = two_carried_products(c, [a, b]);
+    let h = op(c, "mm", first, a);
+    let g = op(c, "mm", h, h);
+    let q = op(c, "mm", g, h);
+    let sinks = [assign(c, "y0", q), assign(c, "y1", second)];
+    let (made, found) = held_plan(c, &sinks, HeldUnit::Sample, FOLD_MIN, &[]).unwrap();
+    let carry = slot_plane(c, down(c, made[1], &[0, 0]), 1);
+    let q_plane = plane_of(c, down(c, made[0], &[0]));
+    assert!(carry.is_some() && q_plane.is_some(), "{found:?}");
+    assert_ne!(carry, q_plane, "{found:?}");
+}
+
+/// Oracle: the writer writes a carry's initial value into the carry's plane where that value is made, before the loop, and reads
+/// a held initial value's carry through the value's own plane: `Z`, made after the first initial value, never takes the first
+/// carry's plane, and `R`, made after the loop while the second carry is still to be stored, never takes the plane of `Q`.
+#[test]
+fn a_held_carry_lives_from_its_initial_value_and_through_that_value_s_plane() {
+    let c = fresh();
+    let (a, b) = (input(c, "a", 33), input(c, "b", 33));
+    let z = op(c, "mm", a, b);
+    let q = op(c, "mm", z, z);
+    let [first, second] = two_carried_products(c, [a, q]);
+    let r = op(c, "mm", first, first);
+    let sinks = [assign(c, "r", r), assign(c, "y1", second)];
+    let (made, found) = held_plan(c, &sinks, HeldUnit::Sample, FOLD_MIN, &[]).unwrap();
+    let value = down(c, made[1], &[0, 0]);
+    let carry = slot_plane(c, value, 0);
+    let lp = c.nodes[value as usize].ops[0];
+    let q_placed = down(c, lp, &[1, 0]);
+    let z_plane = plane_of(c, down(c, q_placed, &[0, 0]));
+    let (q_plane, r_plane) = (plane_of(c, q_placed), plane_of(c, down(c, made[0], &[0])));
+    assert!(carry.is_some() && z_plane.is_some(), "{found:?}");
+    assert_ne!(carry, z_plane, "Z and the first carry: {found:?}");
+    assert!(q_plane.is_some() && r_plane.is_some(), "{found:?}");
+    assert_ne!(q_plane, r_plane, "Q and R: {found:?}");
+}
+
+/// A per-sample selector.
+fn selector(c: &mut Ctx) -> u32 {
+    let fields = "(('kind', 'vocab_read'), ('role', 'plane_in'), ('name', 'k'), ('quantity', None), ('wire_index', 0), ('sorted', False))";
+    c.make("Leaf", "i32", &[], None, &[], fields).unwrap()
+}
+
+/// The dispatch of `key` over the two matrices `arms`.
+fn dispatch(c: &mut Ctx, key: u32, arms: [u32; 2]) -> u32 {
+    let shape = c.nodes[arms[0] as usize].shape.clone();
+    c.make(
+        "Dispatch",
+        "f64",
+        &shape,
+        None,
+        &[key, arms[0], arms[1]],
+        "()",
+    )
+    .unwrap()
+}
+
+/// Oracle: the writer writes dispatches of one selector in one switch at the first one's point: `D2`, made at `D1`'s point,
+/// never takes `D1`'s plane.
+#[test]
+fn dispatches_of_one_selector_are_live_from_the_first_one_s_point() {
+    let c = fresh();
+    let (a, b, key) = (input(c, "a", 33), input(c, "b", 33), selector(c));
+    let (d1, d2) = (dispatch(c, key, [a, b]), dispatch(c, key, [b, a]));
+    let (z, y) = (op(c, "mm", d1, d1), op(c, "mm", d2, d2));
+    let sinks = [assign(c, "z", z), assign(c, "y", y)];
+    let (made, found) = held_plan(c, &sinks, HeldUnit::Sample, FOLD_MIN, &[]).unwrap();
+    let first = plane_of(c, down(c, made[0], &[0, 0, 0]));
+    let second = plane_of(c, down(c, made[1], &[0, 0, 0]));
+    assert!(first.is_some() && second.is_some(), "{found:?}");
+    assert_ne!(first, second, "{found:?}");
+}
+
+/// Oracle: the writer computes an arm of a dispatch inside its case, at the dispatch's point: `X`, which the arm `H` reads,
+/// lives until the dispatch, so `W`, made before it, never takes `X`'s plane.
+#[test]
+fn a_value_an_arm_reads_lives_until_the_dispatch_computes_the_arm() {
+    let c = fresh();
+    let (a, b, key) = (input(c, "a", 33), input(c, "b", 33), selector(c));
+    let x = op(c, "mm", a, b);
+    let h = op(c, "mm", x, a);
+    let w = op(c, "mm", b, a);
+    let d = dispatch(c, key, [h, w]);
+    let sinks = [assign(c, "x", x), assign(c, "d", d), assign(c, "w", w)];
+    let (made, found) = held_plan(c, &sinks, HeldUnit::Sample, FOLD_MIN, &[]).unwrap();
+    let (x_plane, w_plane) = (
+        plane_of(c, down(c, made[0], &[0])),
+        plane_of(c, down(c, made[2], &[0])),
+    );
+    assert!(x_plane.is_some() && w_plane.is_some(), "{found:?}");
+    assert_ne!(x_plane, w_plane, "{found:?}");
 }

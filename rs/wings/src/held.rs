@@ -115,7 +115,7 @@ struct Entry {
     holder: Holder,
     /// The class of planes it may take.
     class: Class,
-    /// The node that makes it and the node that reads it last, as positions of the walk.
+    /// The first walk point at which the writer may write its plane and the last at which it may read it.
     interval: (usize, usize),
     /// Its elements.
     size: i64,
@@ -255,53 +255,140 @@ fn where_of(ctx: &Ctx, graph: &Graph, v: u32) -> R<Where> {
     })
 }
 
-/// The point at which each node of the walk is evaluated: its own for a node with a home (in `homed`) or that nothing reads,
-/// else the last point at which a reader of it is evaluated, as a node with no home is computed inside whoever reads it.
-fn evaluated(
+/// The closed span of walk points at which the writer computes a node: where it may read the node's operands and write its value.
+type Span = (usize, usize);
+
+/// The smallest span holding both.
+fn hull(a: Span, b: Span) -> Span {
+    (a.0.min(b.0), a.1.max(b.1))
+}
+
+/// The structural key of every node of the walk, the key the walk the text is written from merges equal values by.
+fn keys_of(ctx: &Ctx, graph: &Graph) -> R<HashMap<u32, i64>> {
+    let keys = ctx.structural_keys(&graph.order)?;
+    Ok(graph.order.iter().copied().zip(keys).collect())
+}
+
+/// The dispatches the writer may write in one switch, at the first one's point: those of one scope whose selectors are one
+/// value and whose operand counts agree, each group in walk order (the writer's groups are parts of these).
+fn selector_groups(ctx: &Ctx, graph: &Graph, keys: &HashMap<u32, i64>) -> Vec<Vec<u32>> {
+    let mut groups: BTreeMap<(Option<u32>, i64, usize), Vec<u32>> = BTreeMap::new();
+    for &node in &graph.order {
+        let operands = &ctx.nodes[node as usize].ops;
+        let selector = operands.first().and_then(|s| keys.get(s));
+        let (true, Some(&selector)) = (is_a(ctx, node, "Dispatch"), selector) else {
+            continue;
+        };
+        let scope = graph.scope.get(&node).copied().flatten();
+        groups
+            .entry((scope, selector, operands.len()))
+            .or_default()
+            .push(node);
+    }
+    groups.into_values().collect()
+}
+
+/// The span of every node of the walk. A node is computed at its own point, with three exceptions the writer makes:
+/// - a group of dispatches of one selector is written in one switch at its first member's point, and every node its arms read
+///   may be computed inside a case or ahead of the switch: each spans the group's points;
+/// - nodes of one structural key are one value of the walk, written at the first and read at every one's point: each spans all;
+/// - a node with no home (not in `homed`) is computed inside whoever reads it: it spans to its last reader's span.
+fn spans(
+    ctx: &Ctx,
     graph: &Graph,
     points: &HashMap<u32, usize>,
     homed: &HashSet<u32>,
-) -> HashMap<u32, usize> {
-    let mut at: HashMap<u32, usize> = HashMap::new();
-    for &node in graph.order.iter().rev() {
-        let own = points[&node];
-        let readers = graph.users(node);
-        let point = if homed.contains(&node) || readers.is_empty() {
-            own
-        } else {
-            readers
-                .iter()
-                .map(|u| at.get(&u.user).copied().unwrap_or(points[&u.user]))
-                .fold(own, usize::max)
-        };
-        at.insert(node, point);
+    keys: &HashMap<u32, i64>,
+) -> HashMap<u32, Span> {
+    let mut spans: HashMap<u32, Span> = graph
+        .order
+        .iter()
+        .map(|&n| (n, (points[&n], points[&n])))
+        .collect();
+    for group in selector_groups(ctx, graph, keys) {
+        let at = group
+            .iter()
+            .map(|m| (points[m], points[m]))
+            .fold((usize::MAX, 0), hull);
+        let (mut stack, mut seen) = (group.clone(), HashSet::new());
+        while let Some(node) = stack.pop() {
+            let Some(span) = spans.get_mut(&node).filter(|_| seen.insert(node)) else {
+                continue;
+            };
+            *span = hull(*span, at);
+            let operands = &ctx.nodes[node as usize].ops;
+            let read = if group.contains(&node) {
+                &operands[1..]
+            } else {
+                &operands[..]
+            };
+            stack.extend(read.iter().copied());
+        }
     }
-    at
+    let mut values: HashMap<i64, Vec<u32>> = HashMap::new();
+    for &node in &graph.order {
+        if !is_a(ctx, node, "Sink") {
+            values.entry(keys[&node]).or_default().push(node);
+        }
+    }
+    for nodes in values.values().filter(|nodes| nodes.len() > 1) {
+        let at = nodes.iter().map(|n| spans[n]).fold((usize::MAX, 0), hull);
+        for &node in nodes {
+            spans.insert(node, at);
+        }
+    }
+    for &node in graph.order.iter().rev() {
+        if homed.contains(&node) {
+            continue;
+        }
+        let last = graph
+            .users(node)
+            .iter()
+            .filter_map(|u| spans.get(&u.user))
+            .fold(spans[&node].1, |last, s| last.max(s.1));
+        spans.insert(node, (spans[&node].0, last));
+    }
+    spans
 }
 
-/// The closed interval of a value: the node that makes it and the last point at which a reader of it is evaluated.
-fn interval_of(
-    graph: &Graph,
-    points: &HashMap<u32, usize>,
-    evaluated: &HashMap<u32, usize>,
-    v: u32,
-) -> (usize, usize) {
-    let start = points[&v];
-    let end = graph
+/// The closed span over which the writer may write or read the value of `v`: its own span and the spans of its readers.
+fn reach(graph: &Graph, spans: &HashMap<u32, Span>, v: u32) -> Span {
+    graph
         .users(v)
         .iter()
-        .map(|u| evaluated[&u.user])
-        .fold(start, usize::max);
-    (start, end)
+        .filter_map(|u| spans.get(&u.user))
+        .fold(spans[&v], |at, &s| (at.0, at.1.max(s.1)))
+}
+
+/// The closed interval of the slot `j` of the loop `lp`: the writer writes its initial value into the slot's plane where that
+/// value is made, and reads every value the loop leaves in the slot from the slot's plane, so it runs from the initial value's
+/// span to the last read of those values, and over the loop.
+fn slot_interval(
+    ctx: &Ctx,
+    graph: &Graph,
+    spans: &HashMap<u32, Span>,
+    (lp, j): Slot,
+    init: u32,
+) -> Span {
+    let at = spans[&lp];
+    let mut interval = hull(at, spans.get(&init).copied().unwrap_or(at));
+    for &v in &graph.order {
+        let left = is_a(ctx, v, "LoopValue")
+            && ctx.nodes[v as usize].ops.first() == Some(&lp)
+            && literal_int(ctx, v) == Some(j as i64);
+        if left {
+            interval = hull(interval, reach(graph, spans, v));
+        }
+    }
+    interval
 }
 
 /// The twin of every node of the walk that has an earlier one of its structural key, the key the IR gives a value traced
 /// twice and the walk the text is written from merges by: the earlier node. Only a node at the top of the walk, neither a sink
 /// nor a loop and read by no loop or loop body, is folded, as a loop's body holds its nodes by identity.
-fn twins(ctx: &Ctx, graph: &Graph) -> R<HashMap<u32, u32>> {
-    let keys = ctx.structural_keys(&graph.order)?;
+fn twins(ctx: &Ctx, graph: &Graph, keys: &HashMap<u32, i64>) -> HashMap<u32, u32> {
     let (mut first, mut twins) = (HashMap::new(), HashMap::new());
-    for (&node, key) in graph.order.iter().zip(keys) {
+    for &node in &graph.order {
         let at_top =
             |n: u32| graph.scope.get(&n).copied().flatten().is_none() && !is_a(ctx, n, "Loop");
         let foldable = at_top(node)
@@ -310,12 +397,12 @@ fn twins(ctx: &Ctx, graph: &Graph) -> R<HashMap<u32, u32>> {
         if !foldable {
             continue;
         }
-        let earliest = *first.entry(key).or_insert(node);
+        let earliest = *first.entry(keys[&node]).or_insert(node);
         if earliest != node {
             twins.insert(node, earliest);
         }
     }
-    Ok(twins)
+    twins
 }
 
 /// The graph with every node that has a twin folded into it: its uses become the twin's, a use by a folded node becomes a use
@@ -356,16 +443,18 @@ fn one_per_value(graph: Graph, twins: &HashMap<u32, u32>) -> Graph {
 /// The held values and slots under the sinks, each with its class and interval, one per value.
 fn entries(ctx: &Ctx, sinks: &[u32], fold_min: i64) -> R<(Vec<Entry>, Graph)> {
     let graph = Graph::build(ctx, sinks)?;
-    let twins = twins(ctx, &graph)?;
+    let keys = keys_of(ctx, &graph)?;
+    let twins = twins(ctx, &graph, &keys);
     let graph = one_per_value(graph, &twins);
     let points = points(&graph);
     let class = |node: u32| -> Class { ctx.nodes[node as usize].dtype.clone() };
     let mut slot_nodes = HashSet::new();
-    let mut found = vec![];
+    let mut slots = vec![];
     for &lp in &graph.loops {
-        for (j, (carry, next)) in carries(ctx, lp)?
+        for (j, ((carry, next), init)) in carries(ctx, lp)?
             .into_iter()
             .zip(nexts(ctx, lp)?)
+            .zip(inits(ctx, lp)?)
             .enumerate()
         {
             slot_nodes.insert(carry);
@@ -377,21 +466,9 @@ fn entries(ctx: &Ctx, sinks: &[u32], fold_min: i64) -> R<(Vec<Entry>, Graph)> {
             if !is_planned(ctx, carry, fold_min) || is_unchanged_in_memory(ctx, &graph, lp, j)? {
                 continue;
             }
-            let at = points[&lp];
-            found.push(Entry {
-                holder: Holder::Slot((lp, j)),
-                class: class(carry),
-                interval: (at, at),
-                size: elements(ctx, carry),
-            });
-            if next != carry && slot_nodes.insert(next) {
-                found.push(Entry {
-                    holder: Holder::Value(next),
-                    class: class(next),
-                    interval: (at, at),
-                    size: elements(ctx, next),
-                });
-            }
+            let next = (next != carry && slot_nodes.insert(next)).then_some(next);
+            let init = twins.get(&init).copied().unwrap_or(init);
+            slots.push(((lp, j), carry, next, init));
         }
     }
     let (mut held, mut homed) = (vec![], HashSet::new());
@@ -411,12 +488,49 @@ fn entries(ctx: &Ctx, sinks: &[u32], fold_min: i64) -> R<(Vec<Entry>, Graph)> {
             held.push(v);
         }
     }
-    let evaluated = evaluated(&graph, &points, &homed);
+    let spans = spans(ctx, &graph, &points, &homed, &keys);
+    let mut values: HashMap<i64, Vec<u32>> = HashMap::new();
+    for &node in &graph.order {
+        values.entry(keys[&node]).or_default().push(node);
+    }
+    // a value is read wherever a node of its key is read, the walk the text is written from having one node per key
+    let mut intervals: HashMap<u32, Span> = held
+        .iter()
+        .map(|&v| {
+            let at = values[&keys[&v]]
+                .iter()
+                .map(|&m| reach(&graph, &spans, m))
+                .fold(spans[&v], hull);
+            (v, at)
+        })
+        .collect();
+    let mut found = vec![];
+    for (slot, carry, next, init) in slots {
+        let interval = slot_interval(ctx, &graph, &spans, slot, init);
+        // a held initial value is the plane the writer reads the slot through, so it lives as long as the slot
+        if let Some(at) = intervals.get_mut(&init) {
+            *at = hull(*at, interval);
+        }
+        found.push(Entry {
+            holder: Holder::Slot(slot),
+            class: class(carry),
+            interval,
+            size: elements(ctx, carry),
+        });
+        if let Some(next) = next {
+            found.push(Entry {
+                holder: Holder::Value(next),
+                class: class(next),
+                interval,
+                size: elements(ctx, next),
+            });
+        }
+    }
     for v in held {
         found.push(Entry {
             holder: Holder::Value(v),
             class: class(v),
-            interval: interval_of(&graph, &points, &evaluated, v),
+            interval: intervals[&v],
             size: elements(ctx, v),
         });
     }
@@ -526,7 +640,8 @@ fn placed(
     if held.is_empty() {
         return Ok((sinks.to_vec(), held));
     }
-    let twins = twins(ctx, &Graph::build(ctx, sinks)?)?;
+    let graph = Graph::build(ctx, sinks)?;
+    let twins = twins(ctx, &graph, &keys_of(ctx, &graph)?);
     let once = if twins.is_empty() {
         sinks.to_vec()
     } else {

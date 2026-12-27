@@ -41,7 +41,7 @@ int rw_lstsq_lowered(rx_ctx* ctx, const rx_node* sinks, size_t nsinks, const int
 /* The sinks of a kernel in the warp form (one warp serves a sample; every wide value is held sliced across the warp's lanes: element j of
    lane l is element j * warp + l), made in ctx, whose dialect must declare warp_lane and warp_store. A value is sliced when it is a vector
    of a whole number of warps and at least slice_min long. A kernel with a sliced value whose slice (its length / warp) is more than
-   fold_min elements (the build's rolled_fold_min, as rw_held_plan reads it) is not in the form, explicit or not: *found is 0 and
+   fold_min elements (the build's rolled_fold_min) is not in the form, explicit or not: *found is 0 and
    the kernel keeps the thread form, where rw_held_plan plans its wide values. *found is 0 when a node has no rule in the form, or the automatic choice (explicit
    0) declines the kernel (only run-time indexed writes, or nothing sliced wider than team_min); then nothing is returned. A commit becomes a warp
    store, a sum, dot or norm of sliced values a sum over the lanes of each lane's partial sum. buf must hold nsinks nodes (else RX_TRUNC,
@@ -60,8 +60,9 @@ int rw_scatter_plan(rx_ctx* ctx, const char* target, char* buf, size_t cap, size
    the walk has no such loop or more than one. */
 int rw_step_fp64_ops(rx_ctx* ctx, rx_walk walk, int64_t* out);
 /* The bytes of per-sample storage the kernel of the walk declares for its library results: every linear-algebra node at its own
-   size, each product or reduction site rolled under fold_min and form (as rw_fold_rolled), and each built matrix with more
-   entries than fold_min. fold_min is NULL when the facts name no threshold (refused under form "auto"). */
+   size, each product or reduction site rolled under fold_min and form (as rw_fold_rolled), and nothing for a value the held plan
+   keeps off the stack: a matrix of more entries than the core's held.THREAD_ELEMENTS_MAX, or a vector of more than fold_min.
+   fold_min is NULL when the facts name no threshold (refused under form "auto"; nothing is held then). */
 int rw_working_set_bytes(rx_ctx* ctx, rx_walk walk, const int64_t* fold_min /* NULL */, const char* form, int64_t* out);
 
 /* The JSON answers below are the records of the door's declarations crate, written by the text protocol; RX_ABSENT where the
@@ -96,21 +97,26 @@ int rw_chain_cuts(rx_ctx* ctx, const rx_node* sinks, size_t nsinks, const size_t
    log cannot hold, or a block payload whose stages are not planned. facts is a StageFacts record (JSON). The split makes nodes
    in ctx on every call: on RX_TRUNC (*len set) a caller calls again with a larger buffer and reads the second call's answer. */
 int rw_stages(rx_ctx* ctx, const rx_node* sinks, size_t nsinks, const char* facts, char* buf, size_t cap, size_t* len);
-/* The plan of the values of more than fold_min elements (the build's rolled_fold_min) that no stage holds on its stack. Every such
+/* The plan of the matrices of more elements than the core's held.THREAD_ELEMENTS_MAX that no stage holds on its stack. Every such
    value is read where it lies (an input or team plane, a placed vector, a constant table), written straight into the plane of its
    one reader (a team store or copy, or a store of an elementwise value whose expression does not read that plane), or HELD: in
    the sample's (or the run's, or the key's) slice of a plane `hd<k>`, as a `resident` op over the value and a `table_read` lookup
    leaf naming the plane, made in ctx. unit is what the stage the sinks belong to ranges over: RW_HELD_SAMPLE for a whole unit or
    a stage over the samples, RW_HELD_ONCE for a stage that runs once, RW_HELD_KEY for a stage over keys (a stage cut from a unit
    reads its cells at its own unit index, so its graph does not say which); every plane of the call has it, another code is
-   refused. A carried slot of a loop is held in two planes, the carry and its next value. Held values share a plane only within
+   refused. A carried slot of a loop is held in two planes, the carry and its next value. A factorisation made ahead of a loop
+   that reads it, of more elements than the core's held.THREAD_ELEMENTS_MAX and of an operand that differs per sample, is held by its
+   parts (the core's LINALG_HELD_PARTS: kind, part, plane, extent; an eigh no eigh_v reads is the kind eigh_values): one
+   `resident` op over the factorisation and one lookup leaf per kind of plane it has a part in, in the order real (the
+   factorisation's dtype), int32 (the status word last), work (the factorisation's dtype, read only where it is made), each
+   plane's parts in the table's order; qr has no row and keeps the thread form. Held values share a plane only within
    one dtype and only when their closed intervals [made, read last] share no node, a loop counting as one node for its body. taken holds the names to avoid, one per line. made must hold nsinks nodes and planes the
    planes (*count and *npl are set; RX_TRUNC when either is too small, nothing made). A plane's size is the elements of one slice. */
 enum { RW_HELD_SAMPLE = 0, RW_HELD_ONCE = 1, RW_HELD_KEY = 2 };
 enum { RW_HELD_REAL = 0, RW_HELD_BOOL = 1, RW_HELD_INT32 = 2, RW_HELD_INT64 = 3, RW_HELD_UINT32 = 4, RW_HELD_UINT64 = 5 };
 enum { RW_HELD_NAME_CAP = 16 };
 typedef struct { char name[RW_HELD_NAME_CAP]; int32_t dtype; int32_t unit; int64_t size; } rw_held_plane;
-int rw_held_plan(rx_ctx* ctx, const rx_node* sinks, size_t nsinks, int32_t unit, int64_t fold_min, const char* taken,
+int rw_held_plan(rx_ctx* ctx, const rx_node* sinks, size_t nsinks, int32_t unit, const char* taken,
                  rx_node* made, size_t cap, size_t* count, rw_held_plane* planes, size_t pcap, size_t* npl);
 
 #ifdef __cplusplus

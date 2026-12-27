@@ -1029,8 +1029,8 @@ fn constants_by_name() {
     unsafe { rx_ctx_free(c.cast()) };
 }
 
-/// A list constant answers its texts one by one, a string constant its one text; an unknown name is
-/// refused.
+/// A list constant answers its texts one by one, a string constant its one text, an integer fact its decimal text (a writer
+/// reads the held plan's limit so); an unknown name is refused.
 fn constant_names(c: *mut Ctx) {
     let names = |n: &str| {
         let n = CString::new(n).unwrap();
@@ -1077,6 +1077,10 @@ fn constant_names(c: *mut Ctx) {
         )
     );
     assert_eq!(names("PARAM_CELL"), (RX_OK, vec!["param_cell".to_string()]));
+    assert_eq!(
+        names("held.THREAD_ELEMENTS_MAX"),
+        (RX_OK, vec![rcore::facts::THREAD_ELEMENTS_MAX.to_string()])
+    );
     assert_eq!(names("NOPE").0, RX_REFUSED);
     assert_eq!(err(c), "raptor owns no list of names under \"NOPE\"");
 }

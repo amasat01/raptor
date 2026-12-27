@@ -7,7 +7,7 @@ use crate::construct::refs;
 use crate::is_a;
 use crate::place::{kind_of, one_index, Graph};
 use crate::plan::Slot;
-use crate::planes::{place_node, plane_leaf, Planes};
+use crate::planes::{place_node, place_parts, plane_leaf, Planes};
 use crate::slots::{carries, inits, nexts};
 use crate::wide::{gather, rank};
 use raptor_ir::build::LoopParts;
@@ -154,6 +154,9 @@ impl Rewriter<'_, '_> {
         if let Some(name) = self.rules.planes.of.get(&node) {
             let form = self.rules.planes.form_of(name);
             new = place_node(self.ctx, new, node, name, form)?;
+        }
+        if let Some(parts) = self.rules.planes.parts.get(&node) {
+            new = place_parts(self.ctx, new, parts)?;
         }
         self.memo.insert(node, new);
         Ok(())

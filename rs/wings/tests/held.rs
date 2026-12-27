@@ -3,12 +3,15 @@
 use raptor_door::decl::{rx_ctx_free, rx_ctx_new};
 use raptor_ir::record::Ctx;
 use raptor_ir::value::{ttype_val, Val};
+use raptor_wings::blocks::LinalgForm;
 use raptor_wings::declare::rw_declare_kinds;
-use raptor_wings::held::{held_plan, HeldPlane, HeldUnit};
+use raptor_wings::held::{held_plan, HeldDtype, HeldPlane, HeldUnit};
+use raptor_wings::stages::{stages, StageFacts, Stages};
+use raptor_wings::team::TeamLimits;
 use raptor_wings::working_set::working_set_bytes;
 
-/// The build's fold threshold on every backend.
-const FOLD_MIN: i64 = 16;
+/// The build's loop-rolling threshold on every backend, which the working-set figure reads for rolled sites.
+const ROLLED_FOLD_MIN: i64 = 16;
 
 /// A fresh context with the kinds declared.
 fn fresh() -> &'static mut Ctx {
@@ -43,9 +46,7 @@ fn assign(c: &mut Ctx, name: &str, value: u32) -> u32 {
 
 /// The planes of the sinks' held plan.
 fn planes(c: &mut Ctx, sinks: &[u32]) -> Vec<HeldPlane> {
-    held_plan(c, sinks, HeldUnit::Sample, FOLD_MIN, &[])
-        .unwrap()
-        .1
+    held_plan(c, sinks, HeldUnit::Sample, &[]).unwrap().1
 }
 
 /// Whether the walk under the sinks binds a held plane by a lookup leaf.
@@ -86,7 +87,7 @@ fn the_eight_walks_of_the_placement_probe_hold_what_the_classes_say() {
         let sinks: Vec<u32> = (0..readers)
             .map(|k| assign(c, &format!("y{k}"), value))
             .collect();
-        let (made, found) = held_plan(c, &sinks, HeldUnit::Sample, FOLD_MIN, &[]).unwrap();
+        let (made, found) = held_plan(c, &sinks, HeldUnit::Sample, &[]).unwrap();
         assert_eq!(
             found.len(),
             held,
@@ -101,6 +102,50 @@ fn the_eight_walks_of_the_placement_probe_hold_what_the_classes_say() {
             made == sinks,
             held == 0,
             "n={n} {kind} read {readers} times"
+        );
+        unsafe { rx_ctx_free((c as *mut Ctx).cast()) };
+    }
+}
+
+/// Oracle: the ruling of 64 elements, by hand: a product read twice (held whenever the plan decides it) of 8 x 8 = 64 elements
+/// stays in the thread, of 9 x 9 = 81 is held in one plane of 81, and so is a rank-three value of 2 x 4 x 8 = 64 against one of
+/// 2 x 5 x 9 = 90.
+#[test]
+fn a_matrix_of_at_most_64_elements_stays_in_the_thread_and_a_larger_one_is_held() {
+    for (shape, held) in [
+        (vec![8, 8], vec![]),
+        (vec![9, 9], vec![81]),
+        (vec![2, 4, 8], vec![]),
+        (vec![2, 5, 9], vec![90]),
+    ] {
+        let c = fresh();
+        let fields = |name: &str| {
+            format!(
+                "(('kind', 'vocab_read'), ('role', 'plane_in'), ('name', '{name}'), ('quantity', None), ('wire_index', 0), ('sorted', False))"
+            )
+        };
+        let a = c
+            .make("Leaf", "f64", &shape, None, &[], &fields("a"))
+            .unwrap();
+        let b = c
+            .make("Leaf", "f64", &shape, None, &[], &fields("b"))
+            .unwrap();
+        let value = c
+            .make(
+                "Op",
+                "f64",
+                &shape,
+                None,
+                &[a, b],
+                "(('kind', 'mul'), ('literal', None))",
+            )
+            .unwrap();
+        let sinks: Vec<u32> = (0..2).map(|k| assign(c, &format!("y{k}"), value)).collect();
+        let found = planes(c, &sinks);
+        assert_eq!(
+            found.iter().map(|p| p.size).collect::<Vec<_>>(),
+            held,
+            "{shape:?}: {found:?}"
         );
         unsafe { rx_ctx_free((c as *mut Ctx).cast()) };
     }
@@ -196,7 +241,7 @@ fn every_plane_has_the_unit_of_the_stage_it_is_planned_for() {
         let c = fresh();
         let cells = cell_vector(c);
         let sink = stored_outer(c, cells, cells);
-        let found = held_plan(c, &[sink], unit, FOLD_MIN, &[]).unwrap().1;
+        let found = held_plan(c, &[sink], unit, &[]).unwrap().1;
         assert!(
             !found.is_empty() && found.iter().all(|p| p.unit == unit),
             "{unit:?}: {found:?}"
@@ -207,9 +252,7 @@ fn every_plane_has_the_unit_of_the_stage_it_is_planned_for() {
     let fields = "(('kind', 'vocab_read'), ('role', 'plane_in'), ('name', 'x'), ('quantity', None), ('wire_index', 0), ('sorted', False))";
     let per_sample = c.make("Leaf", "f64", &[33], None, &[], fields).unwrap();
     let sink = stored_outer(c, cells, per_sample);
-    let found = held_plan(c, &[sink], HeldUnit::Sample, FOLD_MIN, &[])
-        .unwrap()
-        .1;
+    let found = held_plan(c, &[sink], HeldUnit::Sample, &[]).unwrap().1;
     assert!(
         !found.is_empty() && found.iter().all(|p| p.unit == HeldUnit::Sample),
         "{found:?}"
@@ -231,7 +274,6 @@ fn a_unit_the_door_does_not_name_is_refused_by_name() {
             &sink,
             1,
             7,
-            FOLD_MIN,
             c"".as_ptr(),
             made.as_mut_ptr(),
             1,
@@ -290,7 +332,7 @@ fn a_carried_matrix_takes_two_planes() {
         dynamic: None,
     };
     let lp = c.build_loop(&parts).unwrap();
-    let (made, found) = held_plan(c, &[lp], HeldUnit::Sample, FOLD_MIN, &[]).unwrap();
+    let (made, found) = held_plan(c, &[lp], HeldUnit::Sample, &[]).unwrap();
     assert_eq!(
         found.iter().map(|p| p.size).collect::<Vec<_>>(),
         [1089, 1089],
@@ -310,7 +352,7 @@ fn the_cholesky_adjoint_stage_of_order_33_holds_nothing_on_its_stack() {
     let sink = assign(c, "out", scaled);
     let order = [l, g, product, scaled, sink];
     assert_eq!(
-        working_set_bytes(c, &order, Some(FOLD_MIN), "auto").unwrap(),
+        working_set_bytes(c, &order, Some(ROLLED_FOLD_MIN), "auto").unwrap(),
         0
     );
 }
@@ -407,8 +449,7 @@ fn a_product_placement_put_in_a_window_is_written_there_and_never_held() {
         )
         .unwrap();
     let sink = assign(c, "out", first);
-    let (made, found) =
-        held_plan(c, &[sink], HeldUnit::Sample, FOLD_MIN, &["hwd0".into()]).unwrap();
+    let (made, found) = held_plan(c, &[sink], HeldUnit::Sample, &["hwd0".into()]).unwrap();
     assert_eq!(found, [], "the product is the window's");
     assert_eq!(made, [sink]);
 }
@@ -472,17 +513,16 @@ fn a_carried_vector_placement_put_in_a_window_and_its_values_are_never_held() {
     let shifted = op_of(c, "add", &[placed_scaled, s]);
     let placed_shifted = in_window(c, shifted);
     let sink = assign(c, "bf", placed_shifted);
-    let (made, found) =
-        held_plan(c, &[sink], HeldUnit::Sample, FOLD_MIN, &["hwd0".into()]).unwrap();
+    let (made, found) = held_plan(c, &[sink], HeldUnit::Sample, &["hwd0".into()]).unwrap();
     assert_eq!(found, [], "the vector and its values are the window's");
     assert_eq!(made, [sink]);
 }
 
-/// Oracle: the thread form keeps a factorisation as its work struct (section 4): the values-only eigen solve of order 32 holds
-/// no plane for the `eigh` node, and its parts above the threshold follow the ordinary rules: `w`, a vector, is placement's and
-/// takes no plane; `V`, read by two stores, takes one plane of 1024.
+/// Oracle: the thread form keeps a factorisation no loop reads as its work struct (section 4): the values-only eigen solve of
+/// order 32 holds no plane for the `eigh` node, and its parts above the threshold follow the ordinary rules: `w`, a vector, is
+/// placement's and takes no plane; `V`, read by two stores, takes one plane of 1024.
 #[test]
-fn a_factorisation_is_never_held_and_its_parts_follow_the_ordinary_rules() {
+fn a_factorisation_no_loop_reads_is_never_held_and_its_parts_follow_the_ordinary_rules() {
     for (part, stores, sizes) in [("eigh_w", 1, vec![]), ("eigh_v", 2, vec![1024])] {
         let c = fresh();
         let a = input(c, "A", 32);
@@ -680,7 +720,7 @@ fn a_slot_that_passes_a_plane_read_unchanged_is_that_plane_and_never_held() {
             "(('kind', 'assign'), ('name', 'c'), ('role', 'mutable'))",
         )
         .unwrap();
-    let (made, found) = held_plan(c, &[sink], HeldUnit::Sample, FOLD_MIN, &[]).unwrap();
+    let (made, found) = held_plan(c, &[sink], HeldUnit::Sample, &[]).unwrap();
     assert_eq!(found, [], "the slot is the plane bf");
     assert_eq!(made, [sink]);
 }
@@ -810,7 +850,7 @@ fn equal_held_values_are_one_value_in_one_plane() {
             assign(c, "o1", first_product),
             assign(c, "o2", second_product),
         ];
-        let (made, found) = held_plan(c, &sinks, HeldUnit::Sample, FOLD_MIN, &[]).unwrap();
+        let (made, found) = held_plan(c, &sinks, HeldUnit::Sample, &[]).unwrap();
         assert_eq!(
             count_of_kind(c, &made, kind),
             1,
@@ -897,7 +937,7 @@ fn a_held_carry_lives_until_its_loop_value_is_read_last() {
     let g = op(c, "mm", h, h);
     let q = op(c, "mm", g, h);
     let sinks = [assign(c, "y0", q), assign(c, "y1", second)];
-    let (made, found) = held_plan(c, &sinks, HeldUnit::Sample, FOLD_MIN, &[]).unwrap();
+    let (made, found) = held_plan(c, &sinks, HeldUnit::Sample, &[]).unwrap();
     let carry = slot_plane(c, down(c, made[1], &[0, 0]), 1);
     let q_plane = plane_of(c, down(c, made[0], &[0]));
     assert!(carry.is_some() && q_plane.is_some(), "{found:?}");
@@ -916,7 +956,7 @@ fn a_held_carry_lives_from_its_initial_value_and_through_that_value_s_plane() {
     let [first, second] = two_carried_products(c, [a, q]);
     let r = op(c, "mm", first, first);
     let sinks = [assign(c, "r", r), assign(c, "y1", second)];
-    let (made, found) = held_plan(c, &sinks, HeldUnit::Sample, FOLD_MIN, &[]).unwrap();
+    let (made, found) = held_plan(c, &sinks, HeldUnit::Sample, &[]).unwrap();
     let value = down(c, made[1], &[0, 0]);
     let carry = slot_plane(c, value, 0);
     let lp = c.nodes[value as usize].ops[0];
@@ -958,7 +998,7 @@ fn dispatches_of_one_selector_are_live_from_the_first_one_s_point() {
     let (d1, d2) = (dispatch(c, key, [a, b]), dispatch(c, key, [b, a]));
     let (z, y) = (op(c, "mm", d1, d1), op(c, "mm", d2, d2));
     let sinks = [assign(c, "z", z), assign(c, "y", y)];
-    let (made, found) = held_plan(c, &sinks, HeldUnit::Sample, FOLD_MIN, &[]).unwrap();
+    let (made, found) = held_plan(c, &sinks, HeldUnit::Sample, &[]).unwrap();
     let first = plane_of(c, down(c, made[0], &[0, 0, 0]));
     let second = plane_of(c, down(c, made[1], &[0, 0, 0]));
     assert!(first.is_some() && second.is_some(), "{found:?}");
@@ -976,11 +1016,348 @@ fn a_value_an_arm_reads_lives_until_the_dispatch_computes_the_arm() {
     let w = op(c, "mm", b, a);
     let d = dispatch(c, key, [h, w]);
     let sinks = [assign(c, "x", x), assign(c, "d", d), assign(c, "w", w)];
-    let (made, found) = held_plan(c, &sinks, HeldUnit::Sample, FOLD_MIN, &[]).unwrap();
+    let (made, found) = held_plan(c, &sinks, HeldUnit::Sample, &[]).unwrap();
     let (x_plane, w_plane) = (
         plane_of(c, down(c, made[0], &[0])),
         plane_of(c, down(c, made[2], &[0])),
     );
     assert!(x_plane.is_some() && w_plane.is_some(), "{found:?}");
     assert_ne!(x_plane, w_plane, "{found:?}");
+}
+
+/// The elements of the largest matrix that stays in the thread, as the core states it.
+const THREAD_ELEMENTS_MAX: i64 = rcore::facts::THREAD_ELEMENTS_MAX;
+
+/// The factorisation `kind` of the square matrix `operand`, typed as the IR types it.
+fn factor(c: &mut Ctx, kind: &str, operand: u32) -> u32 {
+    let n = c.nodes[operand as usize].shape[0];
+    let tag = match kind {
+        "lu" => "lu_factor",
+        "eigh" => "eigh_factor",
+        "qr" => "qr_factor",
+        _ => "chol_factor",
+    };
+    let fields = format!("(('kind', '{kind}'), ('literal', None))");
+    c.make("Op", "f64", &[n, n], Some(tag), &[operand], &fields)
+        .unwrap()
+}
+
+/// The parts of a loop of three steps carrying the matrix `x`, whose next value is `step` of the carry; built by the core's
+/// constructor, which makes every value of the step that no carry changes a boundary value, made ahead of the loop.
+fn steps(c: &mut Ctx, x: u32, step: impl Fn(&mut Ctx, u32) -> u32) -> u32 {
+    let index = c
+        .make(
+            "LoopIndex",
+            "int32",
+            &[],
+            None,
+            &[],
+            "(('depth', 0), ('name', '_'), ('bounds', (0, 3)))",
+        )
+        .unwrap();
+    let shape = c.nodes[x as usize].shape.clone();
+    let carry = c
+        .make(
+            "LoopCarry",
+            "f64",
+            &shape,
+            None,
+            &[],
+            "(('depth', 0), ('slot', 0), ('name', 'x'))",
+        )
+        .unwrap();
+    let next = step(c, carry);
+    let parts = raptor_ir::build::LoopParts {
+        index,
+        carries: &[carry],
+        inits: &[x],
+        nexts: &[next],
+        range: (0, 3, 1),
+        body_sinks: &[],
+        exit_cond: None,
+        exit_values: &[],
+        count: None,
+        count_tail: false,
+        dynamic: None,
+    };
+    c.build_loop(&parts).unwrap()
+}
+
+/// The store of the loop's value of its carry.
+fn stored(c: &mut Ctx, lp: u32) -> u32 {
+    let shape = c.nodes[c.nodes[lp as usize].ops[0] as usize].shape.clone();
+    let value = c
+        .make(
+            "LoopValue",
+            "f64",
+            &shape,
+            None,
+            &[lp],
+            "(('kind', 'loop_value'), ('literal', 0))",
+        )
+        .unwrap();
+    assign(c, "y", value)
+}
+
+/// The store after a loop of three steps whose next value is `consumer` over the factor `f`, made ahead of the loop, and the
+/// carried matrix `x` (plus `g` when given, a matrix the loop reads made after `f`).
+fn stepped(c: &mut Ctx, f: u32, consumer: &str, x: u32, g: Option<u32>) -> u32 {
+    let lp = steps(c, x, |c, carry| {
+        let solved = op_of(c, consumer, &[f, carry]);
+        g.map_or(solved, |g| op(c, "add", solved, g))
+    });
+    stored(c, lp)
+}
+
+/// The loop `lp` made again with the boundary values `free`, as the core's constructor would leave them had it not taken a
+/// projection of a factor ahead of the loop (a factor's projections never change in a step).
+fn with_boundary(c: &mut Ctx, lp: u32, free: &[u32]) -> u32 {
+    let mut given = vec![];
+    for name in [
+        "index",
+        "carries",
+        "inits",
+        "nexts",
+        "start",
+        "stop",
+        "step",
+        "free",
+        "body_sinks",
+        "exit_cond",
+        "exit_values",
+        "count",
+        "count_tail",
+        "dynamic",
+    ] {
+        let value = if name == "free" {
+            Val::Tuple(free.iter().map(|&n| Val::Node(n)).collect())
+        } else {
+            c.field(lp, name).unwrap()
+        };
+        given.push((name.to_string(), value));
+    }
+    let class = c.table.find("Loop").unwrap();
+    c.new_from(class, &given).unwrap()
+}
+
+/// The planes the `resident` op over the factorisation `kind` under the sinks binds, in its leaves' order, the held planes
+/// found as the plan lists them; empty when no such op places one.
+fn factor_planes(c: &Ctx, sinks: &[u32], found: &[HeldPlane], kind: &str) -> Vec<HeldPlane> {
+    let (mut stack, mut seen) = (sinks.to_vec(), std::collections::HashSet::new());
+    while let Some(node) = stack.pop() {
+        if !seen.insert(node) {
+            continue;
+        }
+        let operands = &c.nodes[node as usize].ops;
+        let resident = c.str_field(node, "kind").is_ok_and(|k| k == "resident");
+        if resident && c.str_field(operands[0], "kind").is_ok_and(|k| k == kind) {
+            return operands[1..]
+                .iter()
+                .map(|&leaf| {
+                    let name = c.str_field(leaf, "name").unwrap();
+                    found.iter().find(|p| p.name == name).unwrap().clone()
+                })
+                .collect();
+        }
+        stack.extend(operands.iter().copied());
+    }
+    vec![]
+}
+
+/// The plane of the value `value` under the sinks: the plane a `resident` op over it binds.
+fn plane_under(c: &Ctx, sinks: &[u32], value: u32) -> Option<String> {
+    let (mut stack, mut seen) = (sinks.to_vec(), std::collections::HashSet::new());
+    while let Some(node) = stack.pop() {
+        if !seen.insert(node) {
+            continue;
+        }
+        if c.nodes[node as usize].ops.first() == Some(&value) && plane_of(c, node).is_some() {
+            return plane_of(c, node);
+        }
+        stack.extend(c.nodes[node as usize].ops.iter().copied());
+    }
+    None
+}
+
+/// The (dtype, size) of each plane.
+fn dtypes_and_sizes(planes: &[HeldPlane]) -> Vec<(HeldDtype, i64)> {
+    planes.iter().map(|p| (p.dtype, p.size)).collect()
+}
+
+/// Oracle: section 11's table, by hand: `lu(a @ a)` made ahead of a loop whose steps solve with it is held in place, its matrix
+/// in a REAL plane of n^2 and its pivots then status word in an INT32 plane of n + 1, at each order above the thread's.
+#[test]
+fn a_factorisation_a_loop_reads_is_held_in_a_real_plane_and_an_int32_plane() {
+    for n in [9, 16, 32] {
+        let c = fresh();
+        let (a, x) = (input(c, "a", n), input(c, "x", n));
+        let m = op(c, "mm", a, a);
+        let f = factor(c, "lu", m);
+        let sink = stepped(c, f, "lu_solve", x, None);
+        let (made, found) = held_plan(c, &[sink], HeldUnit::Sample, &[]).unwrap();
+        assert_eq!(
+            dtypes_and_sizes(&factor_planes(c, &made, &found, "lu")),
+            [(HeldDtype::Real, n * n), (HeldDtype::Int32, n + 1)],
+            "n={n}: {found:?}"
+        );
+    }
+}
+
+/// Oracle: the writer factors in the head and reads the factor in every step, so its planes live from the factorisation across
+/// the loop: `g`, made after `lu(a)` and read by the loop, never takes the factor's REAL plane, while nothing else is live
+/// when `g` is made.
+#[test]
+fn a_held_factorisation_lives_across_the_loop_that_reads_it() {
+    let c = fresh();
+    let (a, b, x) = (input(c, "a", 16), input(c, "b", 16), input(c, "x", 16));
+    let f = factor(c, "lu", a);
+    let g = op(c, "mm", b, b);
+    let sink = stepped(c, f, "lu_solve", x, Some(g));
+    let (made, found) = held_plan(c, &[sink], HeldUnit::Sample, &[]).unwrap();
+    let parts = factor_planes(c, &made, &found, "lu");
+    let g_plane = plane_under(c, &made, g);
+    assert!(!parts.is_empty() && g_plane.is_some(), "{found:?}");
+    assert_ne!(Some(&parts[0].name), g_plane.as_ref(), "{found:?}");
+}
+
+/// Oracle: section 11's table, by hand, for the Cholesky factors: the factor in a REAL plane of n^2, its status word in an
+/// INT32 plane of 1.
+#[test]
+fn a_cholesky_factor_a_loop_reads_is_held_by_the_table() {
+    for kind in ["chol", "chol_from"] {
+        for n in [9, 32] {
+            let c = fresh();
+            let (a, x) = (input(c, "a", n), input(c, "x", n));
+            let m = op(c, "mm", a, a);
+            let f = factor(c, kind, m);
+            let sink = stepped(c, f, "cho_solve", x, None);
+            let (made, found) = held_plan(c, &[sink], HeldUnit::Sample, &[]).unwrap();
+            assert_eq!(
+                dtypes_and_sizes(&factor_planes(c, &made, &found, kind)),
+                [(HeldDtype::Real, n * n), (HeldDtype::Int32, 1)],
+                "{kind} n={n}: {found:?}"
+            );
+        }
+    }
+}
+
+/// Oracle: section 11's table, by hand, for the eigen solve a loop reads: read by its vectors, `V` then `w` in a REAL plane of
+/// n^2 + n; read by its values only, `w` in a REAL plane of n; the status word in an INT32 plane of 1; and the working copy `s`
+/// in a REAL plane of n^2 that lives only where the head factors, so `g`, made after the factorisation and read by the loop,
+/// takes that plane.
+#[test]
+fn an_eigen_solve_a_loop_reads_is_held_by_the_table_its_working_copy_in_the_head() {
+    for (part, real) in [("eigh_v", 16 * 16 + 16), ("eigh_w", 16)] {
+        let c = fresh();
+        let (a, b, x) = (input(c, "a", 16), input(c, "b", 16), input(c, "x", 16));
+        let f = factor(c, "eigh", a);
+        let g = op(c, "mm", b, b);
+        let lp = steps(c, x, |c, carry| {
+            let shape: &[i64] = if part == "eigh_v" { &[16, 16] } else { &[16] };
+            let fields = format!("(('kind', '{part}'), ('literal', None))");
+            let read = c.make("Op", "f64", shape, None, &[f], &fields).unwrap();
+            let turned = op_of(c, "mul", &[carry, read]);
+            op(c, "add", turned, g)
+        });
+        let lp = with_boundary(c, lp, &[f, g]);
+        let sink = stored(c, lp);
+        let (made, found) = held_plan(c, &[sink], HeldUnit::Sample, &[]).unwrap();
+        let parts = factor_planes(c, &made, &found, "eigh");
+        assert_eq!(
+            dtypes_and_sizes(&parts),
+            [
+                (HeldDtype::Real, real),
+                (HeldDtype::Int32, 1),
+                (HeldDtype::Real, 16 * 16)
+            ],
+            "{part}: {found:?}"
+        );
+        assert_eq!(
+            plane_under(c, &made, g).as_ref(),
+            Some(&parts[2].name),
+            "{part}: {found:?}"
+        );
+    }
+}
+
+/// Oracle: section 11 and the ruling of 64 elements, what stays: a factorisation of at most 64 elements (order 8), and one of an
+/// operand that is the same for every sample, stay in the thread although a loop reads them: no plane holds the factor.
+#[test]
+fn a_small_factorisation_and_one_of_a_sample_free_operand_stay_in_the_thread() {
+    let uniform = |c: &mut Ctx, n: i64| {
+        let fields = "(('kind', 'vocab_read'), ('role', 'uniform'), ('name', 'u'), ('quantity', None), ('wire_index', 0), ('sorted', False))";
+        c.make("Leaf", "f64", &[n, n], None, &[], fields).unwrap()
+    };
+    let cases = (2..)
+        .take_while(|n| n * n <= THREAD_ELEMENTS_MAX)
+        .map(|n| (n, false))
+        .chain([(16, true), (32, true)]);
+    for (n, sample_free) in cases {
+        let c = fresh();
+        let a = if sample_free {
+            uniform(c, n)
+        } else {
+            input(c, "a", n)
+        };
+        let x = input(c, "x", n);
+        let m = op(c, "mm", a, a);
+        let f = factor(c, "lu", m);
+        let sink = stepped(c, f, "lu_solve", x, None);
+        let (made, found) = held_plan(c, &[sink], HeldUnit::Sample, &[]).unwrap();
+        assert_eq!(
+            factor_planes(c, &made, &found, "lu"),
+            [],
+            "n={n} sample-free={sample_free}"
+        );
+    }
+}
+
+/// Oracle: section 11, what stays refused by name: a loop reading a factor above the thread form's order (lu at n = 33), or a QR
+/// factor at any order, is refused by the cut, as a team works them in a launch of its own; the held plan holds no QR factor.
+#[test]
+fn a_loop_reading_a_factor_of_order_33_or_a_qr_factor_is_refused_by_name() {
+    let team = TeamLimits {
+        form: LinalgForm::Auto,
+        max_dim: 32,
+        team_max_dim: 4096,
+        copy_threads: 256,
+        team_threads: 128,
+        team_threads_large: 256,
+        forced: 0,
+        warp_threads: None,
+        warp_eigh: vec![],
+    };
+    let facts = StageFacts {
+        routed: false,
+        serial: false,
+        team,
+        in_place: true,
+        active_set: false,
+        scatter: (256, 32),
+        winners: vec![],
+        companions: vec![],
+        index_width: rcore::integers::IndexWidth::of_bits(32).unwrap(),
+    };
+    for (kind, consumer, n) in [
+        ("lu", "lu_solve", 33),
+        ("qr", "qr_solve", 5),
+        ("qr", "qr_solve", 16),
+    ] {
+        let c = fresh();
+        let (a, x) = (input(c, "a", n), input(c, "x", n));
+        let f = factor(c, kind, a);
+        let sink = stepped(c, f, consumer, x, None);
+        let (made, found) = held_plan(c, &[sink], HeldUnit::Sample, &[]).unwrap();
+        if kind == "qr" {
+            assert_eq!(factor_planes(c, &made, &found, kind), [], "n={n}");
+        }
+        let Stages::Refused(why) = stages(c, &[sink], &facts).unwrap() else {
+            panic!("{kind} n={n}: not refused")
+        };
+        assert!(
+            why.contains(&format!("op \"{consumer}\" at n={n}"))
+                && why.contains("cannot sit inside a loop of the body"),
+            "{why}"
+        );
+    }
 }

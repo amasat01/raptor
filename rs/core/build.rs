@@ -188,7 +188,7 @@ fn emit_constants(m: &json::J, t: &IntegerTable, out: &mut String) {
 fn emit_facts(m: &json::J, out: &mut String) {
     // the facts: an integer, a string or a list of strings, as a typed constant of `facts` (the name after the group)
     out.push_str(
-        "/// A fact of the manifest: an integer, a string or a list of strings.\npub enum Fact {\n    /// An integer fact.\n    I(i64),\n    /// A string fact.\n    S(&'static str),\n    /// A list fact.\n    L(&'static [&'static str]),\n}\n/// The facts of the manifest as typed constants, named after the part past the group.\npub mod facts {\n",
+        "/// A fact of the manifest: an integer, a string or a list of strings.\npub enum Fact {\n    /// An integer fact, and its decimal text.\n    I(i64, &'static str),\n    /// A string fact.\n    S(&'static str),\n    /// A list fact.\n    L(&'static [&'static str]),\n}\n/// The facts of the manifest as typed constants, named after the part past the group.\npub mod facts {\n",
     );
     let mut rows = String::new();
     for (k, v) in m.get("consts").unwrap().obj() {
@@ -203,10 +203,11 @@ fn emit_facts(m: &json::J, out: &mut String) {
         rows.push_str(&format!(
             "    ({}, {}),\n",
             q(k),
-            if kind == "L" {
-                format!("Fact::L(&facts::{name})")
-            } else {
-                format!("Fact::{kind}(facts::{name})")
+            match v {
+                json::J::Num(n) =>
+                    format!("Fact::I(facts::{name}, {})", q(&(*n as i64).to_string())),
+                _ if kind == "L" => format!("Fact::L(&facts::{name})"),
+                _ => format!("Fact::{kind}(facts::{name})"),
             }
         ));
         match v {

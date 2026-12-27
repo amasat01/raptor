@@ -44,7 +44,7 @@ pub fn constant(name: &str) -> Option<String> {
         return Some(o);
     }
     FACT_ROWS.iter().find(|f| f.0 == name).map(|f| match &f.1 {
-        Fact::I(i) => i.to_string(),
+        Fact::I(i, _) => i.to_string(),
         Fact::S(s) => {
             let mut o = String::new();
             json_str(s, &mut o);
@@ -83,7 +83,7 @@ pub unsafe extern "C" fn rx_const(
     })
 }
 
-/// The texts of a constant that is a list of strings (a string constant answers its one text), in
+/// The texts of a constant that is a list of strings (a string constant answers its one text, an integer fact its decimal text), in
 /// order, each NUL-terminated, back to back
 /// in `buf`; `*count` is the number of texts and `*len` the bytes they take with their NULs (the
 /// text protocol: `cap` is at least `*len + 1`, RX_TRUNC when smaller). Refuses a name raptor owns
@@ -170,7 +170,7 @@ fn composed_names(name: &str) -> Option<Vec<&'static str>> {
 }
 
 /// The texts of a constant that is a list of strings, or the one text of a constant that is a
-/// string; `None` for any other name or kind (an integer).
+/// string or of an integer fact (its decimal text); `None` for any other name.
 pub fn names(name: &str) -> Option<Vec<&'static str>> {
     if let Some(composed) = composed_names(name) {
         return Some(composed);
@@ -184,7 +184,8 @@ pub fn names(name: &str) -> Option<Vec<&'static str>> {
     match FACT_ROWS.iter().find(|f| f.0 == name).map(|f| &f.1) {
         Some(Fact::L(l)) => Some(l.to_vec()),
         Some(Fact::S(s)) => Some(vec![*s]),
-        _ => None,
+        Some(Fact::I(_, text)) => Some(vec![*text]),
+        None => None,
     }
 }
 

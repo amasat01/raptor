@@ -1,14 +1,16 @@
-//! The held plan: where every matrix (a value of rank 2 or more) of more than the fold threshold `L` elements lives, so that no
-//! stage holds a matrix-sized value on its stack; a vector is placement's, and stays in the thread when placement leaves it. Each
+//! The held plan: where every matrix (a value of rank 2 or more) of more elements than the thread keeps (the core's
+//! `held.THREAD_ELEMENTS_MAX`) lives, so that no stage holds a larger value on its stack; a vector is placement's, and stays in the thread when placement leaves it. Each
 //! such matrix is read where it lies (IN MEMORY), written straight into the plane of its one reader
 //! (WRITTEN STRAIGHT), or HELD in a per-sample plane `hd<k>`, the catch-all. What placement put in a plane is never held, nor is a
-//! factorisation, which the thread form keeps as its work struct. Held values share planes by liveness within a class
+//! factorisation, which the thread form keeps as its work struct, unless a loop reads it: then its parts are held, by the core's
+//! table `LINALG_HELD_PARTS`, factored once ahead of the loop and read in place by every step. Held values share planes by liveness within a class
 //! (the stage's unit, which the caller states, and the dtype); the rewrite is placement's (`rewrite.rs`), binding each held plane by a `table_read` lookup leaf.
 use crate::place::{is_a_resident, kind_of, Graph, Kind, Use, ELEMENTWISE};
 use crate::plan::Slot;
 use crate::planes::Planes;
 use crate::rewrite::{rewritten, Rules};
 use crate::slots::{carries, inits, literal_int, nexts};
+use crate::stages::per_sample;
 use crate::{factorisations, is_a, is_library_result, is_update_of, name_of, R};
 use raptor_door::decl::{rw_held_plane, RW_HELD_NAME_CAP};
 use raptor_ir::door::guard;
@@ -21,6 +23,13 @@ const HELD_PREFIX: &str = "hd";
 
 /// The bytes of a held plane's name in the door's record, its terminating zero included.
 const NAME_CAP: usize = RW_HELD_NAME_CAP as usize;
+
+/// The kinds of plane a held factorisation's parts take, in the order its `resident` op binds them: the reals it keeps, its
+/// integer words (the status word last), and the reals only the factorisation works in, which live where it is made.
+pub(crate) const FACTOR_PLANES: [&str; 3] = ["real", "int32", "work"];
+
+/// The position of the working reals in `FACTOR_PLANES`.
+const WORK: usize = 2;
 
 /// What one slice of a held plane stands for.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
@@ -107,6 +116,8 @@ enum Holder {
     Value(u32),
     /// Carry `j` of a loop.
     Slot(Slot),
+    /// The parts of a factorisation in the kind of plane `FACTOR_PLANES[k]`.
+    Part(u32, usize),
 }
 
 /// A held value or slot with its class, its closed interval of nodes and its elements.
@@ -126,10 +137,14 @@ fn elements(ctx: &Ctx, node: u32) -> i64 {
     ctx.nodes[node as usize].shape.iter().product()
 }
 
-/// Whether the plan decides where the node's value lives: a matrix (rank 2 or more) of more than `fold_min` elements. A vector
+/// The elements of the largest matrix that stays in the thread (the core's `held.THREAD_ELEMENTS_MAX`): a writer refuses a
+/// larger matrix the plan holds nowhere by this number.
+pub const THREAD_ELEMENTS_MAX: i64 = rcore::facts::THREAD_ELEMENTS_MAX;
+
+/// Whether the plan decides where the node's value lives: a matrix (rank 2 or more) of more than `THREAD_ELEMENTS_MAX` elements. A vector
 /// is placement's, and stays in the thread when placement leaves it there.
-fn is_planned(ctx: &Ctx, node: u32, fold_min: i64) -> bool {
-    ctx.nodes[node as usize].shape.len() >= 2 && elements(ctx, node) > fold_min
+pub(crate) fn is_planned(ctx: &Ctx, node: u32) -> bool {
+    ctx.nodes[node as usize].shape.len() >= 2 && elements(ctx, node) > THREAD_ELEMENTS_MAX
 }
 
 impl HeldUnit {
@@ -202,6 +217,78 @@ fn is_value_of_placed_slot(ctx: &Ctx, v: u32) -> R<bool> {
         return Ok(false);
     };
     is_placed_slot(ctx, ctx.nodes[v as usize].ops[0], j as usize)
+}
+
+/// The row of `LINALG_HELD_PARTS` the factorisation `f` takes: its kind, an `eigh` none of whose readers takes its vectors being
+/// `eigh_values`.
+fn parts_kind(ctx: &Ctx, graph: &Graph, f: u32) -> R<String> {
+    let kind = kind_of(ctx, f)?.unwrap_or_default();
+    if kind != "eigh" {
+        return Ok(kind);
+    }
+    for u in graph.users(f) {
+        if kind_of(ctx, u.user)?.as_deref() == Some("eigh_v") {
+            return Ok(kind);
+        }
+    }
+    Ok("eigh_values".into())
+}
+
+/// The elements of each kind of plane of `FACTOR_PLANES` the factorisation `f` takes (0 where it has no part): the sums of the
+/// extents of its rows in the core's table `LINALG_HELD_PARTS` (kind, part, plane, extent); none when the table has no row for
+/// it (QR, which only a team works).
+fn factor_sizes(ctx: &Ctx, graph: &Graph, f: u32) -> R<Option<[i64; 3]>> {
+    let key = parts_kind(ctx, graph, f)?;
+    let n = ctx.nodes[f as usize].shape[0];
+    let table = raptor_ir::consts::names("LINALG_HELD_PARTS")
+        .ok_or(Fault::Refused("the core lists no LINALG_HELD_PARTS".into()))?;
+    let (mut sizes, mut found) = ([0; 3], false);
+    for row in table.chunks(4) {
+        let &[kind, part, plane, extent] = row else {
+            return refuse("LINALG_HELD_PARTS is not rows of kind, part, plane and extent");
+        };
+        if kind != key {
+            continue;
+        }
+        let Some(at) = FACTOR_PLANES.iter().position(|&p| p == plane) else {
+            return refuse(format!(
+                "part {part:?} of {kind:?} takes the plane {plane:?}, none of {FACTOR_PLANES:?}"
+            ));
+        };
+        sizes[at] += match extent {
+            "n*n" => n * n,
+            "n" => n,
+            "1" => 1,
+            other => {
+                return refuse(format!(
+                    "part {part:?} of {kind:?} has the extent {other:?}, none of n*n, n and 1"
+                ))
+            }
+        };
+        found = true;
+    }
+    Ok(found.then_some(sizes))
+}
+
+/// The planes the factorisation `v` takes when its parts are held: a factorisation made at the top, of more elements than the
+/// thread keeps, of an operand that differs per sample, that a loop reads (a factor of a sample-free operand, one the thread
+/// keeps and one a loop makes again in every step keep today's form); none for any other node.
+fn held_factor(ctx: &Ctx, graph: &Graph, v: u32) -> R<Option<[i64; 3]>> {
+    let factorisation = kind_of(ctx, v)?
+        .as_deref()
+        .is_some_and(|k| factorisations().contains(&k));
+    if !factorisation || elements(ctx, v) <= THREAD_ELEMENTS_MAX {
+        return Ok(None);
+    }
+    let at_top = graph.scope.get(&v).copied().flatten().is_none();
+    let looped = graph
+        .users(v)
+        .iter()
+        .any(|u| u.kind == Kind::Boundary && is_a(ctx, u.user, "Loop"));
+    if !at_top || !looped || !per_sample(ctx, ctx.nodes[v as usize].ops[0])? {
+        return Ok(None);
+    }
+    factor_sizes(ctx, graph, v)
 }
 
 /// Where the value `v` above the threshold lives (the classes are tried in order, HELD last).
@@ -441,7 +528,7 @@ fn one_per_value(graph: Graph, twins: &HashMap<u32, u32>) -> Graph {
 }
 
 /// The held values and slots under the sinks, each with its class and interval, one per value.
-fn entries(ctx: &Ctx, sinks: &[u32], fold_min: i64) -> R<(Vec<Entry>, Graph)> {
+fn entries(ctx: &Ctx, sinks: &[u32]) -> R<(Vec<Entry>, Graph)> {
     let graph = Graph::build(ctx, sinks)?;
     let keys = keys_of(ctx, &graph)?;
     let twins = twins(ctx, &graph, &keys);
@@ -463,7 +550,7 @@ fn entries(ctx: &Ctx, sinks: &[u32], fold_min: i64) -> R<(Vec<Entry>, Graph)> {
                 slot_nodes.insert(next);
                 continue;
             }
-            if !is_planned(ctx, carry, fold_min) || is_unchanged_in_memory(ctx, &graph, lp, j)? {
+            if !is_planned(ctx, carry) || is_unchanged_in_memory(ctx, &graph, lp, j)? {
                 continue;
             }
             let next = (next != carry && slot_nodes.insert(next)).then_some(next);
@@ -471,13 +558,18 @@ fn entries(ctx: &Ctx, sinks: &[u32], fold_min: i64) -> R<(Vec<Entry>, Graph)> {
             slots.push(((lp, j), carry, next, init));
         }
     }
-    let (mut held, mut homed) = (vec![], HashSet::new());
+    let (mut held, mut factors, mut homed) = (vec![], vec![], HashSet::new());
     for &v in &graph.order {
         if is_a(ctx, v, "Sink") || is_a(ctx, v, "Loop") || slot_nodes.contains(&v) {
             homed.insert(v);
             continue;
         }
-        if !is_planned(ctx, v, fold_min) {
+        if let Some(sizes) = held_factor(ctx, &graph, v)? {
+            homed.insert(v);
+            factors.push((v, sizes));
+            continue;
+        }
+        if !is_planned(ctx, v) {
             continue;
         }
         let place = where_of(ctx, &graph, v)?;
@@ -496,6 +588,7 @@ fn entries(ctx: &Ctx, sinks: &[u32], fold_min: i64) -> R<(Vec<Entry>, Graph)> {
     // a value is read wherever a node of its key is read, the walk the text is written from having one node per key
     let mut intervals: HashMap<u32, Span> = held
         .iter()
+        .chain(factors.iter().map(|(f, _)| f))
         .map(|&v| {
             let at = values[&keys[&v]]
                 .iter()
@@ -534,6 +627,22 @@ fn entries(ctx: &Ctx, sinks: &[u32], fold_min: i64) -> R<(Vec<Entry>, Graph)> {
             size: elements(ctx, v),
         });
     }
+    for (f, sizes) in factors {
+        for (k, size) in sizes.into_iter().enumerate().filter(|&(_, size)| size > 0) {
+            // the head factors in place, then every step reads the parts; the working reals serve the factorisation alone
+            let (class, interval) = match FACTOR_PLANES[k] {
+                "int32" => ("int32".to_string(), intervals[&f]),
+                _ if k == WORK => (class(f), spans[&f]),
+                _ => (class(f), intervals[&f]),
+            };
+            found.push(Entry {
+                holder: Holder::Part(f, k),
+                class,
+                interval,
+                size,
+            });
+        }
+    }
     Ok((found, graph))
 }
 
@@ -565,6 +674,7 @@ fn coloured(
     }
     found.sort_by_key(|e| e.interval);
     let (mut planes, mut held, mut next) = (Planes::default(), Vec::<HeldPlane>::new(), 0);
+    let mut parts: BTreeMap<(u32, usize), (String, String)> = BTreeMap::new();
     let mut open: BTreeMap<Class, Vec<(usize, usize)>> = BTreeMap::new();
     for entry in found.iter() {
         let colours = open.entry(entry.class.clone()).or_default();
@@ -589,9 +699,19 @@ fn coloured(
         plane.size = plane.size.max(entry.size);
         planes.held.insert(plane.name.clone());
         match entry.holder {
-            Holder::Value(v) => planes.of.insert(v, plane.name.clone()),
-            Holder::Slot(slot) => planes.slots.insert(slot, plane.name.clone()),
-        };
+            Holder::Value(v) => {
+                planes.of.insert(v, plane.name.clone());
+            }
+            Holder::Slot(slot) => {
+                planes.slots.insert(slot, plane.name.clone());
+            }
+            Holder::Part(f, k) => {
+                parts.insert((f, k), (plane.name.clone(), entry.class.clone()));
+            }
+        }
+    }
+    for ((f, _), part) in parts {
+        planes.parts.entry(f).or_default().push(part);
     }
     Ok((planes, held))
 }
@@ -607,11 +727,10 @@ pub fn held_plan(
     ctx: &mut Ctx,
     sinks: &[u32],
     unit: HeldUnit,
-    fold_min: i64,
     taken: &[String],
 ) -> R<(Vec<u32>, Vec<HeldPlane>)> {
-    let (_, held) = planned(ctx, sinks, unit, fold_min, taken)?;
-    placed(ctx, sinks, (unit, fold_min, taken), held)
+    let (_, held) = planned(ctx, sinks, unit, taken)?;
+    placed(ctx, sinks, (unit, taken), held)
 }
 
 /// The planes of the held values under the sinks, nothing made yet.
@@ -619,13 +738,12 @@ fn planned(
     ctx: &Ctx,
     sinks: &[u32],
     unit: HeldUnit,
-    fold_min: i64,
     taken: &[String],
 ) -> R<(Planes, Vec<HeldPlane>)> {
     if sinks.is_empty() {
         return Ok((Planes::default(), vec![]));
     }
-    let (mut found, graph) = entries(ctx, sinks, fold_min)?;
+    let (mut found, graph) = entries(ctx, sinks)?;
     coloured(ctx, unit, &graph, &mut found, taken)
 }
 
@@ -634,7 +752,7 @@ fn planned(
 fn placed(
     ctx: &mut Ctx,
     sinks: &[u32],
-    (unit, fold_min, taken): (HeldUnit, i64, &[String]),
+    (unit, taken): (HeldUnit, &[String]),
     held: Vec<HeldPlane>,
 ) -> R<(Vec<u32>, Vec<HeldPlane>)> {
     if held.is_empty() {
@@ -647,7 +765,7 @@ fn placed(
     } else {
         ctx.substitute(sinks, &twins)?
     };
-    let (planes, again) = planned(ctx, &once, unit, fold_min, taken)?;
+    let (planes, again) = planned(ctx, &once, unit, taken)?;
     if again != held {
         return refuse(format!(
             "the plan of the sinks with each value once, {again:?}, is not the plan counted for them, {held:?}"
@@ -698,7 +816,6 @@ pub unsafe extern "C" fn rw_held_plan(
     sinks: *const u32,
     nsinks: usize,
     unit: i32,
-    fold_min: i64,
     taken: *const c_char,
     made: *mut u32,
     cap: usize,
@@ -718,7 +835,7 @@ pub unsafe extern "C" fn rw_held_plan(
         };
         let taken: Vec<String> = name_of(taken, "taken")?.lines().map(String::from).collect();
         let unit = HeldUnit::of_code(unit)?;
-        let (_, held) = planned(ctx, given, unit, fold_min, &taken)?;
+        let (_, held) = planned(ctx, given, unit, &taken)?;
         unsafe {
             *count = nsinks;
             *npl = held.len();
@@ -729,7 +846,7 @@ pub unsafe extern "C" fn rw_held_plan(
             // nothing is made until both of the caller's buffers can hold the answer
             return Err(Fault::Truncated);
         }
-        let (new, held) = placed(ctx, given, (unit, fold_min, &taken), held)?;
+        let (new, held) = placed(ctx, given, (unit, &taken), held)?;
         let records = held.iter().map(record_of).collect::<R<Vec<_>>>()?;
         unsafe {
             std::ptr::copy_nonoverlapping(new.as_ptr(), made, new.len());

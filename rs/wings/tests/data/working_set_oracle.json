@@ -85,7 +85,7 @@
      "rolled_fold_min": 16
     },
     {
-     "bytes": 88,
+     "bytes": 160,
      "form": "auto",
      "rolled_fold_min": 4
     },
@@ -126,7 +126,7 @@
      "rolled_fold_min": 16
     },
     {
-     "bytes": 164,
+     "bytes": 292,
      "form": "auto",
      "rolled_fold_min": 4
     },
@@ -165,7 +165,7 @@
      "rolled_fold_min": 16
     },
     {
-     "bytes": 196,
+     "bytes": 268,
      "form": "auto",
      "rolled_fold_min": 4
     },
@@ -203,7 +203,7 @@
      "rolled_fold_min": 16
     },
     {
-     "bytes": 100,
+     "bytes": 172,
      "form": "auto",
      "rolled_fold_min": 4
     },
@@ -317,17 +317,17 @@
    "dump": "raptor.ir.dump/3\nn|Leaf|f64|(5, 5)|None|()|(('kind', 'vocab_read'), ('role', 'plane_in'), ('name', 'A'), ('quantity', None), ('wire_index', 0), ('sorted', False))\nn|Leaf|f64|(5, 5)|None|()|(('kind', 'vocab_read'), ('role', 'plane_in'), ('name', 'B'), ('quantity', None), ('wire_index', 0), ('sorted', False))\nn|Op|f64|(5, 5)|None|(#0, #1)|(('kind', 'mm'), ('literal', None))\nn|Assign|f64|(5, 5)|None|(#2,)|(('kind', 'assign'), ('role', 'mutable'), ('name', 'C'))\nroot|#0\nroot|#1\nroot|#2\nroot|#3\n",
    "figures": [
     {
-     "bytes": 0,
+     "bytes": 200,
      "form": "auto",
      "rolled_fold_min": 16
     },
     {
-     "bytes": 0,
+     "bytes": 200,
      "form": "auto",
      "rolled_fold_min": 4
     },
     {
-     "bytes": 0,
+     "bytes": 200,
      "form": "rolled",
      "rolled_fold_min": 16
     },
@@ -539,17 +539,17 @@
    "dump": "raptor.ir.dump/3\nn|Leaf|f32|(5, 5)|None|()|(('kind', 'vocab_read'), ('role', 'plane_in'), ('name', 'A'), ('quantity', None), ('wire_index', 0), ('sorted', False))\nn|Leaf|f32|(5, 5)|None|()|(('kind', 'vocab_read'), ('role', 'plane_in'), ('name', 'B'), ('quantity', None), ('wire_index', 0), ('sorted', False))\nn|Op|f32|(5, 5)|None|(#0, #1)|(('kind', 'mm'), ('literal', None))\nn|Assign|f32|(5, 5)|None|(#2,)|(('kind', 'assign'), ('role', 'mutable'), ('name', 'C'))\nroot|#0\nroot|#1\nroot|#2\nroot|#3\n",
    "figures": [
     {
-     "bytes": 0,
+     "bytes": 100,
      "form": "auto",
      "rolled_fold_min": 16
     },
     {
-     "bytes": 0,
+     "bytes": 100,
      "form": "auto",
      "rolled_fold_min": 4
     },
     {
-     "bytes": 0,
+     "bytes": 100,
      "form": "rolled",
      "rolled_fold_min": 16
     },

@@ -279,7 +279,7 @@ fn reads(ctx: &Ctx, roots: &[u32]) -> R<HashSet<String>> {
 }
 
 /// Whether the value depends on the sample.
-fn per_sample(ctx: &Ctx, node: u32) -> R<bool> {
+pub(crate) fn per_sample(ctx: &Ctx, node: u32) -> R<bool> {
     let (mut stack, mut seen) = (vec![node], HashSet::new());
     while let Some(next) = stack.pop() {
         if !seen.insert(next) {

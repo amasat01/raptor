@@ -22,6 +22,9 @@ pub(crate) struct Planes {
     pub scratch: HashMap<String, i64>,
     /// The per-sample planes a held value or slot lives in (see `held`).
     pub held: HashSet<String>,
+    /// The planes of each held factorisation, one per kind of part in the order of `held::FACTOR_PLANES`, each with the IR
+    /// dtype of its elements.
+    pub parts: HashMap<u32, Vec<(String, String)>>,
 }
 
 /// How a plane is bound in the walk.
@@ -275,13 +278,7 @@ pub(crate) fn assign_planes(
 pub(crate) fn plane_leaf(ctx: &mut Ctx, original: u32, name: &str, form: LeafForm) -> Outcome<u32> {
     let NodeType { dtype, shape, tag } = type_parts(ctx, original);
     if form == LeafForm::Held {
-        let leaf = vec![
-            ("kind", Val::Str("table_read".into())),
-            ("role", Val::Str("lookup".into())),
-            ("name", Val::Str(name.into())),
-            ("ttype", ttype_val(&dtype, &[], None)),
-        ];
-        return build(ctx, "Leaf", leaf);
+        return held_leaf(ctx, name, &dtype);
     }
     let scratch = form == LeafForm::Scratch;
     let role = if scratch { "wide_in" } else { "mutable" };
@@ -295,6 +292,30 @@ pub(crate) fn plane_leaf(ctx: &mut Ctx, original: u32, name: &str, form: LeafFor
          (\"role\", {role:?}), (\"sorted\", False), (\"wire_index\", 0), (\"axes\", ()))"
     );
     ctx.make("Leaf", &dtype, &shape, tag.as_deref(), &[], &fields)
+}
+
+/// The lookup leaf of the held plane `name` of `dtype` elements, read at the sample's slice.
+fn held_leaf(ctx: &mut Ctx, name: &str, dtype: &str) -> Outcome<u32> {
+    let leaf = vec![
+        ("kind", Val::Str("table_read".into())),
+        ("role", Val::Str("lookup".into())),
+        ("name", Val::Str(name.into())),
+        ("ttype", ttype_val(dtype, &[], None)),
+    ];
+    build(ctx, "Leaf", leaf)
+}
+
+/// The `resident` op placing the factorisation `value` in its held planes `parts` (name and dtype, in the order of
+/// `held::FACTOR_PLANES`): an operand of the value, then one lookup leaf per plane.
+pub(crate) fn place_parts(ctx: &mut Ctx, value: u32, parts: &[(String, String)]) -> Outcome<u32> {
+    let mut operands = vec![value];
+    for (name, dtype) in parts {
+        operands.push(held_leaf(ctx, name, dtype)?);
+    }
+    let NodeType { dtype, shape, tag } = type_parts(ctx, value);
+    let first = parts.first().map_or("", |(name, _)| name.as_str());
+    let fields = format!("((\"kind\", {RESIDENT_KIND:?}), (\"literal\", {first:?}))");
+    ctx.make("Op", &dtype, &shape, tag.as_deref(), &operands, &fields)
 }
 
 /// The `resident` op placing `value` in the plane `name`; `original` has the type the plane's

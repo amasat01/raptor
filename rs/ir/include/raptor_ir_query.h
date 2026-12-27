@@ -59,7 +59,7 @@ int rx_zeroes_plane(rx_ctx* ctx, rx_node node, int* out);
    `dispatches` listing names, in its order. */
 int rx_dispatch_nodes(rx_ctx* ctx, rx_walk walk, rx_node* buf, size_t cap, size_t* n);
 
-/* A constant raptor owns that is a list of strings (a string constant answers its one text): *count texts, each NUL-terminated, back to back in buf; *len is
+/* A constant raptor owns that is a list of strings (a string constant answers its one text, an integer fact its decimal text): *count texts, each NUL-terminated, back to back in buf; *len is
    the bytes they take with their NULs (the text protocol: cap is at least *len + 1). A name that is no such
    list is a refusal. */
 int rx_const_names(rx_ctx* ctx, const char* name, char* buf, size_t cap, size_t* len, size_t* count);

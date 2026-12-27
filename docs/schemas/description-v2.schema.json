@@ -531,6 +531,15 @@
     "door_made": {
       "description": "A member the lowering states when the unit has it; the reader accepts it under this name and checks no value."
     },
+    "held_slots": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "minItems": 1,
+      "uniqueItems": true,
+      "description": "The slots of the unit's held planes (hd0, hd1, ...), stated only when the unit has some: the backend's entry makes each plane and binds its slot, so no caller binds them and slots does not list them."
+    },
     "schema_version": {
       "not": {},
       "description": "Never stated: a document that states schema_version is a sidecar of the 0.7 line, and fails this schema."

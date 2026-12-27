@@ -86,3 +86,314 @@ fn a_view_is_named_and_a_value_the_sinks_do_not_place_answers_held() {
     assert_eq!(planes.len(), 1);
     assert_eq!(class(c, &made, product), RW_HELD_CLASS_STRAIGHT);
 }
+
+/// The order of the factorised matrices of the step rows: 81 elements, above the thread's 64.
+const STEP_N: i64 = 9;
+
+/// The real constant `value`.
+fn real(c: &mut Ctx, value: f64) -> u32 {
+    c.make(
+        "Const",
+        "f64",
+        &[],
+        None,
+        &[],
+        &format!("(('literal', {value:?}),)"),
+    )
+    .unwrap()
+}
+
+/// What the factorisation `kind` gives a solve of the vector `x` by it.
+fn solved(c: &mut Ctx, kind: &str, f: u32, x: u32) -> u32 {
+    match kind {
+        "lu" => op(c, "lu_solve", &[f, x]),
+        "chol" => op(c, "cho_solve", &[f, x]),
+        _ => {
+            let vectors = op(c, "eigh_v", &[f]);
+            op(c, "mv", &[vectors, x])
+        }
+    }
+}
+
+/// `m = a * (1 + 0.001 t)`, the matrix of the step's time `t`.
+fn of_time(c: &mut Ctx, a: u32, t: u32) -> u32 {
+    let (one, rate) = (real(c, 1.0), real(c, 0.001));
+    let scaled = op(c, "mul", &[rate, t]);
+    let factor = op(c, "add", &[one, scaled]);
+    op(c, "mul", &[a, factor])
+}
+
+/// A loop of 3 steps carrying the vector `x` and the time `t`, whose next values `body` makes from the two carries; the
+/// sink stores the vector it leaves.
+fn stepped(c: &mut Ctx, body: impl FnOnce(&mut Ctx, u32, u32) -> u32) -> u32 {
+    stepped_storing(c, |c, x, t| (body(c, x, t), vec![]))
+}
+
+/// `stepped` whose body also gives the stores it makes in every trip.
+fn stepped_storing(c: &mut Ctx, body: impl FnOnce(&mut Ctx, u32, u32) -> (u32, Vec<u32>)) -> u32 {
+    let x0 = input(c, "x0", &[STEP_N]);
+    let zero = real(c, 0.0);
+    let index = c
+        .make(
+            "LoopIndex",
+            "int32",
+            &[],
+            None,
+            &[],
+            "(('depth', 0), ('name', '_'), ('bounds', (0, 3)))",
+        )
+        .unwrap();
+    let x = c
+        .make(
+            "LoopCarry",
+            "f64",
+            &[STEP_N],
+            None,
+            &[],
+            "(('depth', 0), ('slot', 0), ('name', 'x'))",
+        )
+        .unwrap();
+    let t = c
+        .make(
+            "LoopCarry",
+            "f64",
+            &[],
+            None,
+            &[],
+            "(('depth', 0), ('slot', 1), ('name', 't'))",
+        )
+        .unwrap();
+    let (next_x, body_sinks) = body(c, x, t);
+    let one = real(c, 1.0);
+    let next_t = op(c, "add", &[t, one]);
+    let parts = raptor_ir::build::LoopParts {
+        index,
+        carries: &[x, t],
+        inits: &[x0, zero],
+        nexts: &[next_x, next_t],
+        range: (0, 3, 1),
+        body_sinks: &body_sinks,
+        exit_cond: None,
+        exit_values: &[],
+        count: None,
+        count_tail: false,
+        dynamic: None,
+    };
+    let lp = c.build_loop(&parts).unwrap();
+    let value = c
+        .make(
+            "LoopValue",
+            "f64",
+            &[STEP_N],
+            None,
+            &[lp],
+            "(('kind', 'loop_value'), ('literal', 0))",
+        )
+        .unwrap();
+    assign(c, "y", value)
+}
+
+/// Oracle: the class is the plan's for every node under the sinks, a loop's body included: the matrix a step computes and
+/// factorises is answered, not refused.
+#[test]
+fn a_value_a_step_computes_has_its_class() {
+    let c = fresh();
+    let a = input(c, "a", &[STEP_N, STEP_N]);
+    let mut m = 0;
+    let sink = stepped(c, |c, x, t| {
+        m = of_time(c, a, t);
+        let f = op(c, "lu", &[m]);
+        solved(c, "lu", f, x)
+    });
+    assert_eq!(class(c, &[sink], m), RW_HELD_CLASS_STRAIGHT);
+}
+
+/// Oracle: lu and chol factor their operand in place in their own storage (the core's `LINALG_IN_PLACE`), so a matrix one of
+/// them alone reads is written straight into that storage (STRAIGHT, no plane of its own): at n = 9 in a step and outside
+/// one the plan holds nothing; a factorisation held by its parts (made ahead of a loop that reads it) takes only its parts'
+/// real plane. Before: one plane more in every case, the matrix itself.
+#[test]
+fn a_matrix_a_factorisation_alone_reads_is_written_into_the_factor() {
+    for (kind, vectors) in [("lu", 0), ("chol", 0)] {
+        let c = fresh();
+        let (a, t) = (input(c, "a", &[STEP_N, STEP_N]), input(c, "t", &[]));
+        let m = of_time(c, a, t);
+        let f = op(c, kind, &[m]);
+        let x = input(c, "x", &[STEP_N]);
+        let s = solved(c, kind, f, x);
+        let sink = assign(c, "y", s);
+        let (_, found) = held_plan(c, &[sink], HeldUnit::Sample, &[]).unwrap();
+        assert_eq!(found.len(), vectors, "{kind} outside a step: {found:?}");
+        assert_eq!(
+            class(c, &[sink], m),
+            RW_HELD_CLASS_STRAIGHT,
+            "{kind} outside a step"
+        );
+        let c = fresh();
+        let a = input(c, "a", &[STEP_N, STEP_N]);
+        let mut m = 0;
+        let sink = stepped(c, |c, x, t| {
+            m = of_time(c, a, t);
+            let f = op(c, kind, &[m]);
+            solved(c, kind, f, x)
+        });
+        let (_, found) = held_plan(c, &[sink], HeldUnit::Sample, &[]).unwrap();
+        assert_eq!(found.len(), vectors, "{kind} in a step: {found:?}");
+        assert_eq!(
+            class(c, &[sink], m),
+            RW_HELD_CLASS_STRAIGHT,
+            "{kind} in a step"
+        );
+        let c = fresh();
+        let (a, t) = (input(c, "a", &[STEP_N, STEP_N]), input(c, "t", &[]));
+        let m = of_time(c, a, t);
+        let f = op(c, kind, &[m]);
+        let sink = stepped(c, |c, x, _| solved(c, kind, f, x));
+        let (_, found) = held_plan(c, &[sink], HeldUnit::Sample, &[]).unwrap();
+        let reals = found.iter().filter(|p| p.element == "f64").count();
+        assert_eq!(reals, 1, "{kind} held by its parts: {found:?}");
+        assert_eq!(
+            class(c, &[sink], m),
+            RW_HELD_CLASS_STRAIGHT,
+            "{kind} held by its parts"
+        );
+    }
+}
+
+/// Oracle: eigh copies its operand into a work part and chol_from has no in-place form, so the matrix either reads is HELD
+/// as before: at n = 9, outside a step, in a step and held by its parts, the planes the plan gave before a factorisation took
+/// its operand in place (eigh 81 / 81 + 81 / 81; chol_from 81 / 81 / 81 + 81 and a status word).
+#[test]
+fn a_matrix_eigh_or_chol_from_reads_is_held_as_before() {
+    for (kind, solve, counts) in [
+        ("eigh", "eigh", [1, 2, 1]),
+        ("chol_from", "chol", [1, 1, 3]),
+    ] {
+        let c = fresh();
+        let (a, t) = (input(c, "a", &[STEP_N, STEP_N]), input(c, "t", &[]));
+        let m = of_time(c, a, t);
+        let f = op(c, kind, &[m]);
+        let x = input(c, "x", &[STEP_N]);
+        let s = solved(c, solve, f, x);
+        let sink = assign(c, "y", s);
+        let (_, found) = held_plan(c, &[sink], HeldUnit::Sample, &[]).unwrap();
+        assert_eq!(found.len(), counts[0], "{kind} outside a step: {found:?}");
+        assert_eq!(
+            class(c, &[sink], m),
+            RW_HELD_CLASS_HELD,
+            "{kind} outside a step"
+        );
+        let c = fresh();
+        let a = input(c, "a", &[STEP_N, STEP_N]);
+        let mut m = 0;
+        let sink = stepped(c, |c, x, t| {
+            m = of_time(c, a, t);
+            let f = op(c, kind, &[m]);
+            solved(c, solve, f, x)
+        });
+        let (_, found) = held_plan(c, &[sink], HeldUnit::Sample, &[]).unwrap();
+        assert_eq!(found.len(), counts[1], "{kind} in a step: {found:?}");
+        assert_eq!(class(c, &[sink], m), RW_HELD_CLASS_HELD, "{kind} in a step");
+        let c = fresh();
+        let (a, t) = (input(c, "a", &[STEP_N, STEP_N]), input(c, "t", &[]));
+        let m = of_time(c, a, t);
+        let f = op(c, kind, &[m]);
+        let sink = stepped(c, |c, x, _| solved(c, solve, f, x));
+        let (_, found) = held_plan(c, &[sink], HeldUnit::Sample, &[]).unwrap();
+        assert_eq!(
+            found.len(),
+            counts[2],
+            "{kind} held by its parts: {found:?}"
+        );
+        assert_eq!(
+            class(c, &[sink], m),
+            RW_HELD_CLASS_HELD,
+            "{kind} held by its parts"
+        );
+    }
+}
+
+/// Oracle: a store in a loop's body is made again in every trip, after the trip's reads, and the next trip reads the plane
+/// again: `m = k + t` stored in the body while the body reads the prior `m` through `exp(m)`, held as it has two readers, is
+/// held too, though `exp(m)` lies ahead of the store in the trip.
+#[test]
+fn a_store_in_a_loop_body_whose_plane_the_body_reads_is_held() {
+    let c = fresh();
+    let k = input(c, "k", &[STEP_N, STEP_N]);
+    let fields = "(('kind', 'table_read'), ('role', 'mutable'), ('name', 'm'))";
+    let m = c
+        .make("Leaf", "f64", &[STEP_N, STEP_N], None, &[], fields)
+        .unwrap();
+    let (mut grown, mut next) = (0, 0);
+    let sink = stepped_storing(c, |c, x, t| {
+        grown = op(c, "exp", &[m]);
+        let less = op(c, "sub", &[grown, k]);
+        let (once, twice) = (op(c, "mv", &[grown, x]), op(c, "mv", &[less, x]));
+        next = op(c, "add", &[k, t]);
+        (op(c, "add", &[once, twice]), vec![assign(c, "m", next)])
+    });
+    assert_eq!(class(c, &[sink], grown), RW_HELD_CLASS_HELD, "exp(m)");
+    assert_eq!(class(c, &[sink], next), RW_HELD_CLASS_HELD, "m = k + t");
+}
+
+/// Oracle: the back edge of a loop. A value made ahead of a loop and read in its body would be computed again in every trip,
+/// and a store into its operand's plane later in the body reaches the next trip's reader: it is HELD, read in place in every
+/// trip: the loop takes it as a boundary operand, which no reader reads at an index. A value of the trip and its reader see one
+/// trip's walk, values crossing trips only through carries, which are other nodes: computed at its reader (AT_READER).
+#[test]
+fn a_value_read_in_a_loop_it_is_made_ahead_of_is_held_and_one_made_in_the_trip_is_not() {
+    let c = fresh();
+    let (a, b) = (
+        input(c, "a", &[STEP_N, STEP_N]),
+        input(c, "b", &[STEP_N, STEP_N]),
+    );
+    let ahead = op(c, "add", &[a, b]);
+    let mut inside = 0;
+    let sink = stepped(c, |c, x, t| {
+        let row = op(c, "mul", &[ahead, t]);
+        inside = op(c, "mul", &[b, t]);
+        let both = op(c, "add", &[row, inside]);
+        op(c, "mv", &[both, x])
+    });
+    assert_eq!(class(c, &[sink], ahead), RW_HELD_CLASS_HELD);
+    assert_eq!(class(c, &[sink], inside), RW_HELD_CLASS_AT_READER);
+}
+
+/// Oracle: R1 of section 3.1: a value is written in place only when nothing reads the plane afterwards in its old meaning. A
+/// leaf of a mutable plane reads its value when the launch starts, and a whole-value store is committed at its own point, so
+/// writing the value in place by element would show the new value to every other read of that plane: a value stored into
+/// `y` while another sink reads `y` is HELD, and so is one whose own expression reads `y`; one stored in a kernel with a loop
+/// and no other read of its plane is STRAIGHT.
+#[test]
+fn a_value_stored_into_a_plane_the_unit_also_reads_is_held() {
+    let c = fresh();
+    let (a, b) = (input(c, "a", &[N, N]), input(c, "b", &[N, N]));
+    let fields = "(('kind', 'table_read'), ('role', 'mutable'), ('name', 'y'))";
+    let y = c.make("Leaf", "f64", &[N, N], None, &[], fields).unwrap();
+    let v = op(c, "add", &[a, b]);
+    let other = op(c, "mul", &[y, b]);
+    let sinks = [assign(c, "z", other), assign(c, "y", v)];
+    assert_eq!(
+        class(c, &sinks, v),
+        RW_HELD_CLASS_HELD,
+        "another sink reads y"
+    );
+    let reads = op(c, "add", &[y, b]);
+    let sinks = [assign(c, "y", reads)];
+    assert_eq!(
+        class(c, &sinks, reads),
+        RW_HELD_CLASS_HELD,
+        "its expression reads y"
+    );
+    let c = fresh();
+    let (a, b) = (input(c, "a", &[N, N]), input(c, "b", &[N, N]));
+    let v = op(c, "add", &[a, b]);
+    let stored = assign(c, "w", v);
+    let small = input(c, "s", &[STEP_N, STEP_N]);
+    let looped = stepped(c, |c, x, _| op(c, "mv", &[small, x]));
+    assert_eq!(
+        class(c, &[stored, looped], v),
+        RW_HELD_CLASS_STRAIGHT,
+        "a kernel with a loop"
+    );
+}

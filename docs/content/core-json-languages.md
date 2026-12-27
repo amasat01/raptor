@@ -14,7 +14,7 @@ The file is named `raptor`, its contract number is 3.
 | `contract` | one value | the number of the IR's meaning: kinds, dtypes, fields and rules. A whole number from 1; the build refuses anything else |
 | `dialect` | one value | the dialect the core kinds belong to |
 | `integers` | 2 | the integer types and the width of the address type |
-| `consts` | 92 | vocabularies the checks test membership in, and the facts shared by the crates |
+| `consts` | 93 | vocabularies the checks test membership in, and the facts shared by the crates |
 | `checks` | 3 | named checks a construction program can call |
 | `op_feathers` | 0 | feathers stated per operation name; empty today and read by no code |
 | `kinds` | 35 | one row per kind |
@@ -157,9 +157,9 @@ A feather is a named property a kind states. The list is closed: it is the const
 
 ## Constants and facts
 
-`consts` holds 92 names. A name without a dot is a constant: a list of strings, or one string. A name written `group.NAME` is a fact: one value, an integer, a string or a list of strings, that the library compiles into the module `facts` of the core crate and reads from there. A check reads a constant by its name.
+`consts` holds 93 names. A name without a dot is a constant: a list of strings, or one string. A name written `group.NAME` is a fact: one value, an integer, a string or a list of strings, that the library compiles into the module `facts` of the core crate and reads from there. A check reads a constant by its name.
 
-### List constants (62)
+### List constants (63)
 
 | name | entries |
 |---|---|
@@ -211,6 +211,7 @@ A feather is a named property a kind states. The list is closed: it is the const
 | `INT_UNARY` | 1 |
 | `CAST_TARGETS` | 6 |
 | `LINALG_FACTORISATIONS` | 5 |
+| `LINALG_IN_PLACE` | 2 |
 | `LINALG_HELD_PARTS` | 56 |
 | `LINALG_CONSUMERS` | 7 |
 | `LINALG_PROJECTIONS` | 8 |

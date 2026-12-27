@@ -277,6 +277,10 @@
    "chol_from",
    "qr"
   ],
+  "LINALG_IN_PLACE": [
+   "lu",
+   "chol"
+  ],
   "LINALG_HELD_PARTS": [
    "lu",
    "a",

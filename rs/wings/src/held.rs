@@ -232,7 +232,7 @@ fn reads_at_index(ctx: &Ctx, graph: &Graph, v: u32, u: &Use) -> R<bool> {
     }
     let reader = u.user;
     if is_store(ctx, reader)? {
-        return Ok(u.k == 0 && !reads_plane(ctx, v, &ctx.str_field(reader, "name")?)?);
+        return Ok(u.k == 0 && !reads_prior(ctx, graph, &ctx.str_field(reader, "name")?)?);
     }
     if !is_index_form(ctx, reader)? || kind_of(ctx, reader)?.as_deref() == Some("outer") {
         return Ok(false);
@@ -241,6 +241,17 @@ fn reads_at_index(ctx: &Ctx, graph: &Graph, v: u32, u: &Use) -> R<bool> {
         return Ok(!is_view(ctx, graph, reader)?);
     }
     Ok(ctx.nodes[reader as usize].shape == ctx.nodes[v as usize].shape)
+}
+
+/// Whether the node is a factorisation the core lists in `LINALG_IN_PLACE`: one the library factors in place in its own
+/// matrix storage, which its matrix operand can be written straight into.
+fn takes_operand_into_storage(ctx: &Ctx, node: u32) -> R<bool> {
+    let Some(kind) = kind_of(ctx, node)? else {
+        return Ok(false);
+    };
+    let in_place = raptor_ir::consts::names("LINALG_IN_PLACE")
+        .ok_or(Fault::Refused("the core lists no LINALG_IN_PLACE".into()))?;
+    Ok(in_place.contains(&kind.as_str()))
 }
 
 /// Whether the use is a product's read of its operand.
@@ -311,14 +322,50 @@ fn at_readers(ctx: &Ctx, graph: &Graph, v: u32) -> R<bool> {
     Ok(true)
 }
 
-/// Whether the expression of `value` reads the plane `plane` (R1: a value is never written straight into a plane it reads).
-fn reads_plane(ctx: &Ctx, value: u32, plane: &str) -> R<bool> {
-    for node in Graph::build(ctx, &[value])?.order {
-        if is_a(ctx, node, "Leaf") && ctx.str_field(node, "name").is_ok_and(|name| name == plane) {
-            return Ok(true);
+/// Whether the unit reads the prior value of the plane `plane` anywhere, the stored value's own expression or any other reader
+/// (R1: a value is written in place only when nothing reads the plane afterwards in its old meaning).
+fn reads_prior(ctx: &Ctx, graph: &Graph, plane: &str) -> R<bool> {
+    Ok(graph.order.iter().any(|&node| {
+        is_a(ctx, node, "Leaf") && ctx.str_field(node, "name").is_ok_and(|name| name == plane)
+    }))
+}
+
+/// Whether every read of the prior value of `plane` in the unit is made ahead of `store`, the store of `v` into it, so writing
+/// `v` straight leaves each as it was (R1): a leaf of the plane is read only by values the plan holds, each at the top of the
+/// walk, outside `v`'s expression and at a point before the store's (a held value is made once, at its point). A store in a
+/// loop's body is read again by the next trip, and a value computed at its reader or written into a sink reads the plane at
+/// that reader's point, so either leaves the store held.
+fn read_ahead_of(ctx: &Ctx, graph: &Graph, v: u32, store: u32, plane: &str) -> R<bool> {
+    if !reads_prior(ctx, graph, plane)? {
+        return Ok(true);
+    }
+    let top = |n: u32| graph.scope.get(&n).copied().flatten().is_none();
+    if !top(store) {
+        return Ok(false);
+    }
+    let own: HashSet<u32> = Graph::build(ctx, &[v])?.order.into_iter().collect();
+    let at = points(graph);
+    let Some(&stored_at) = at.get(&store) else {
+        return Ok(false);
+    };
+    for &leaf in &graph.order {
+        let named = ctx.str_field(leaf, "name").is_ok_and(|name| name == plane);
+        if !is_a(ctx, leaf, "Leaf") || !named {
+            continue;
+        }
+        for u in graph.users(leaf) {
+            let r = u.user;
+            let ahead = u.kind == Kind::Operand
+                && top(r)
+                && !own.contains(&r)
+                && at.get(&r).is_some_and(|&p| p < stored_at)
+                && is_planned(ctx, r);
+            if !ahead || where_of(ctx, graph, r)? != Where::Held {
+                return Ok(false);
+            }
         }
     }
-    Ok(false)
+    Ok(true)
 }
 
 /// Whether placement put the slot `j` of the loop `lp` in a plane: its initial or its next value is placed there.
@@ -441,9 +488,19 @@ fn where_of(ctx: &Ctx, graph: &Graph, v: u32) -> R<Where> {
         let team = is_a(ctx, only.user, "TeamStore") || is_a(ctx, only.user, "TeamCopy");
         let library = team && kind.as_deref().is_some_and(is_library_result);
         let by_index = is_index_form(ctx, v)? && is_store(ctx, only.user)?;
+        // a factorisation copies its operand into its own matrix storage and works there: an index form only it reads is
+        // written straight into that storage (the thread's struct, or the held factor's real plane)
+        let into_factor = only.kind == Kind::Operand
+            && only.k == 0
+            && ctx.nodes[v as usize].shape.len() == 2
+            && is_index_form(ctx, v)?
+            && takes_operand_into_storage(ctx, only.user)?;
+        if into_factor {
+            return Ok(Where::Straight);
+        }
         if only.kind == Kind::Operand && only.k == 0 && (library || by_index) {
             let plane = ctx.str_field(only.user, "name")?;
-            if !reads_plane(ctx, v, &plane)? {
+            if read_ahead_of(ctx, graph, v, only.user, &plane)? {
                 return Ok(Where::Straight);
             }
         }

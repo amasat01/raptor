@@ -335,3 +335,109 @@ fn a_value_stored_into_a_plane_its_expression_reads_is_held_through_values_writt
         "bar_A = -(o + o^T) / 2 + bar_A"
     );
 }
+
+/// A leaf of the plane `name` as the unit reads it: an input, or the prior value of a mutable plane.
+fn unit_leaf(c: &mut Ctx, name: &str, kind: &str, role: &str) -> u32 {
+    let fields = format!("(('kind', '{kind}'), ('role', '{role}'), ('name', '{name}'))");
+    c.make("Leaf", "f64", &[N, N], None, &[], &fields).unwrap()
+}
+
+/// Oracle: R1 of section 3.1 by hand: `B = 2 A` stored whole while another sink reads the prior `B` (before or after the
+/// store in the walk) would overwrite `B` before that read if written in place: the value is held, one plane. With no other
+/// read of `B` it is written straight, no plane.
+#[test]
+fn a_store_into_a_plane_another_reader_reads_at_its_prior_value_is_held() {
+    for (other_reads_b, first, held) in [(true, true, 1), (true, false, 1), (false, true, 0)] {
+        let c = fresh();
+        let a = unit_leaf(c, "A", "table_read", "plane_in");
+        let prior = unit_leaf(c, "B", "prior_read", "mutable");
+        let v = scaled(c, a, 2.0);
+        let read = if other_reads_b { prior } else { a };
+        let other = op(c, "add", &[read, a]);
+        let (store, elsewhere) = (assign(c, "B", v), assign(c, "C", other));
+        let sinks = if first {
+            [store, elsewhere]
+        } else {
+            [elsewhere, store]
+        };
+        let found = planes(c, &sinks);
+        assert_eq!(
+            found.len(),
+            held,
+            "other reads B: {other_reads_b}, store first: {first}: {found:?}"
+        );
+    }
+}
+
+/// Oracle: the walk's order by hand: a held value is made once, at its point, so a store into the plane it read may be written
+/// straight after it. `d = 2 m` read by `y1 = d` and `y2 = d + k`, with `m = k + 1` stored between them: `d` is held (one
+/// plane) and made ahead of the store, which nothing else reads ahead of, so the store is written straight: one plane.
+#[test]
+fn a_store_after_the_held_value_that_reads_the_plane_s_prior_value_is_written_straight() {
+    let c = fresh();
+    let (m, k) = (plane_read(c, "m", "mutable"), input(c, "k", &[N, N]));
+    let doubled = scaled(c, m, 2.0);
+    let one = real(c, 1.0);
+    let next = op(c, "add", &[k, one]);
+    let later = op(c, "add", &[doubled, k]);
+    let sinks = [
+        assign(c, "y1", doubled),
+        assign(c, "m", next),
+        assign(c, "y2", later),
+    ];
+    let found = planes(c, &sinks);
+    assert_eq!(found.len(), 1, "{found:?}");
+}
+
+/// Oracle: the walk's order by hand: a reader of the prior `m` computed at its reader after the store would read the new `m`.
+/// `u = 2 m` read only by `y2 = u + k`, after the store `m = k + 1`, is computed at `y2`: the store is held (one plane). Read
+/// also by `y1 = u - k` ahead of the store, `u` is held ahead of it instead and the store is written straight (one plane).
+#[test]
+fn a_store_ahead_of_a_value_computed_at_its_reader_that_reads_the_plane_is_held() {
+    for read_ahead in [false, true] {
+        let c = fresh();
+        let (m, k) = (plane_read(c, "m", "mutable"), input(c, "k", &[N, N]));
+        let u = scaled(c, m, 2.0);
+        let one = real(c, 1.0);
+        let next = op(c, "add", &[k, one]);
+        let later = op(c, "add", &[u, k]);
+        let mut sinks = vec![assign(c, "m", next), assign(c, "y2", later)];
+        if read_ahead {
+            let first = op(c, "sub", &[u, k]);
+            sinks.insert(0, assign(c, "y1", first));
+        }
+        let found = planes(c, &sinks);
+        assert_eq!(found.len(), 1, "read ahead: {read_ahead}: {found:?}");
+    }
+}
+
+/// Oracle: the walk's order by hand: `u = m + k` feeds `h = exp(u)`, held as it has two readers. Read also by `y2 = u - k`
+/// after the store `m = 2 k`, `u` is held ahead of the store, which is written straight (two planes: `u` and `h`); read only
+/// by `h`, `u` is computed at `h`, so the plane is read through a value the plan does not hold and the store is held (two
+/// planes: `h` and the store).
+#[test]
+fn a_store_after_a_held_value_whose_operand_reads_the_plane_is_held_unless_the_operand_is() {
+    for read_after in [true, false] {
+        let c = fresh();
+        let (m, k) = (plane_read(c, "m", "mutable"), input(c, "k", &[N, N]));
+        let u = op(c, "add", &[m, k]);
+        let h = op(c, "exp", &[u]);
+        let next = scaled(c, k, 2.0);
+        let (first, last) = (op(c, "mul", &[h, k]), op(c, "sub", &[h, k]));
+        let mut sinks = vec![
+            assign(c, "y1", first),
+            assign(c, "m", next),
+            assign(c, "y3", last),
+        ];
+        if read_after {
+            let again = op(c, "sub", &[u, k]);
+            sinks.push(assign(c, "y2", again));
+        }
+        let found = planes(c, &sinks);
+        assert_eq!(
+            found.len(),
+            2,
+            "u read after the store: {read_after}: {found:?}"
+        );
+    }
+}

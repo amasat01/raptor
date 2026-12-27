@@ -840,3 +840,96 @@ fn a_store_that_is_not_per_key_over_the_planes_axes_is_no_keys_stage() {
     }
     unsafe { rx_ctx_free(c.cast()) };
 }
+
+/// The value of an integer expression of a stage's text, each slot bound as the target binds it in a stage over keys: the sample
+/// index is the key, the sample count is the count of keys, and a plane's extent is its own length.
+fn index_at(c: &Ctx, node: u32, (key, keys, length): (i64, i64, i64)) -> i64 {
+    let record = &c.nodes[node as usize];
+    let class = c.table.classes[record.class].name.as_str();
+    let operand = |k: usize| index_at(c, record.ops[k], (key, keys, length));
+    match (class, c.str_field(node, "kind").ok().as_deref()) {
+        ("SampleIndex", _) => key,
+        ("AxisExtent", _) => length,
+        ("Leaf", _) if c.str_field(node, "role").is_ok_and(|r| r == "nsamples") => keys,
+        ("Const", _) => match c.field(node, "literal").unwrap() {
+            raptor_ir::value::Val::Int(n) => n as i64,
+            other => panic!("an index constant of {other:?}"),
+        },
+        (_, Some("cast")) => operand(0),
+        (_, Some("add")) => operand(0) + operand(1),
+        (_, Some("sub")) => operand(0) - operand(1),
+        (_, Some("mul")) => operand(0) * operand(1),
+        (_, Some("div")) => operand(0) / operand(1),
+        other => panic!("no index rule for {other:?}"),
+    }
+}
+
+/// The reads of keyed cells under the node: the index each `At` reads its plane at.
+fn cell_reads(c: &Ctx, root: u32) -> Vec<u32> {
+    let (mut stack, mut seen, mut found) = (vec![root], std::collections::HashSet::new(), vec![]);
+    while let Some(node) = stack.pop() {
+        if !seen.insert(node) {
+            continue;
+        }
+        let record = &c.nodes[node as usize];
+        if c.table.classes[record.class].name == "At" {
+            found.push(record.ops[1]);
+        }
+        stack.extend(record.ops.iter().copied());
+    }
+    found
+}
+
+/// Oracle: the layout the keyed fold writes, by hand: component `k` of key `j` at `j + k * keys`, the keys counted over the run's
+/// samples (8 rows of 64 columns). A stage over the keys, whose sample count is the count of keys, reads component `k` of key `j`
+/// at that same place, so the stride is the plane's count of keys and not a quotient of the stage's own sample count.
+#[test]
+fn a_stage_over_the_keys_reads_each_component_of_a_keyed_vector_where_the_fold_wrote_it() {
+    let c = fresh();
+    let fields = "((\"kind\", \"vocab_read\"), (\"role\", \"plane_in\"), (\"name\", \"v\"), (\"quantity\", None), (\"wire_index\", 0), (\"sorted\", False))";
+    let v = make(c, "Leaf", "f64", &[3], &[], fields);
+    let samples = make(
+        c,
+        "Leaf",
+        "i32",
+        &[],
+        &[],
+        "((\"kind\", \"nsamples\"), (\"role\", \"nsamples\"), (\"name\", \"n_samples\"), (\"quantity\", None), (\"wire_index\", 0), (\"sorted\", False))",
+    );
+    let columns = make(c, "Const", "i32", &[], &[], "((\"literal\", 64),)");
+    let div = "((\"kind\", \"div\"), (\"literal\", None))";
+    let count = make(c, "Op", "i32", &[], &[samples, columns], div);
+    let sample = make(c, "SampleIndex", "i32", &[], &[], "()");
+    let key = make(c, "Op", "i32", &[], &[sample, columns], div);
+    let kept = "((\"row\", None),)";
+    let grid = "((\"row\", None), (\"col\", 64))";
+    let reduce = format!(
+        "((\"op\", \"sum\"), (\"value\", #0), (\"key\", #1), (\"count\", #2), (\"contract\", \"auto\"), (\"kept\", {kept}), (\"grid\", {grid}))"
+    );
+    let sum = unsafe { &mut *c }
+        .new_node("ReduceSamples", &reduce, &[v, key, count])
+        .unwrap();
+    let dot = "((\"kind\", \"dot\"), (\"literal\", None))";
+    let value = make(c, "Op", "f64", &[], &[sum, sum], dot);
+    let store = store_by_key(c, value, kept, &[key]);
+    let Stages::Cut(cut) = stages(unsafe { &mut *c }, &[store], &facts()).unwrap() else {
+        panic!("not cut")
+    };
+    let over_keys = cut
+        .stages
+        .iter()
+        .find(|s| matches!(s.space, Space::Keys(_)))
+        .expect("a stage over the keys");
+    let (keys, width) = (8, 3);
+    let reads = cell_reads(unsafe { &*c }, over_keys.sinks[0]);
+    assert_eq!(reads.len(), width as usize, "one read per component");
+    for j in 0..keys {
+        let mut at: Vec<i64> = reads
+            .iter()
+            .map(|&r| index_at(unsafe { &*c }, r, (j, keys, width * keys)))
+            .collect();
+        at.sort_unstable();
+        assert_eq!(at, [j, j + keys, j + 2 * keys], "key {j}");
+    }
+    unsafe { rx_ctx_free(c.cast()) };
+}

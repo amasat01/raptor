@@ -73,7 +73,7 @@ fn node_field(ctx: &Ctx, node: u32, field: &str) -> R<Option<u32>> {
     })
 }
 
-/// The index of entry `k` of a keyed payload: the key for the first, else `key + k * count`.
+/// The index of entry `k` of a keyed payload: the key for the first, else `key + k * count`, `count` the plane's count of keys.
 fn entry_index(ctx: &mut Ctx, key: u32, count: u32, k: usize) -> R<u32> {
     if k == 0 {
         return Ok(key);
@@ -244,16 +244,36 @@ fn stored_keyed(
     Ok(out)
 }
 
-/// A read of the one-cell plane `plane`, as an `At` of the given index over a `lookup` leaf of the scalar type.
-pub(crate) fn plane_read(ctx: &mut Ctx, plane: &str, index: u32, dtype: &str) -> R<u32> {
-    let scalar = ttype_val(dtype, &[], None);
+/// The `lookup` leaf of the plane `plane` of scalars of `dtype`.
+fn lookup_leaf(ctx: &mut Ctx, plane: &str, dtype: &str) -> R<u32> {
     let leaf = vec![
         ("kind", Val::Str("table_read".into())),
         ("role", Val::Str("lookup".into())),
         ("name", Val::Str(plane.into())),
-        ("ttype", scalar.clone()),
+        ("ttype", ttype_val(dtype, &[], None)),
     ];
-    let leaf = build(ctx, "Leaf", leaf)?;
+    build(ctx, "Leaf", leaf)
+}
+
+/// The count of keys of a keyed plane of `width` entries per key, as a value of the type of `key`: the plane's own length over
+/// its width. The plane is laid out by the stage that folds it, so a stage that reads it, whatever its own sample count, finds
+/// the stride there.
+fn keys_of_plane(ctx: &mut Ctx, plane: &str, dtype: &str, width: i64, key: u32) -> R<u32> {
+    let leaf = lookup_leaf(ctx, plane, dtype)?;
+    let given = vec![
+        ("plane", Val::Node(leaf)),
+        ("axis", Val::Int(0)),
+        ("ttype", ttype_val(&type_parts(ctx, key).dtype, &[], None)),
+    ];
+    let length = build(ctx, "AxisExtent", given)?;
+    let by = int_like(ctx, width, length)?;
+    ctx.make_op("div", &[length, by], &Val::None)
+}
+
+/// A read of the one-cell plane `plane`, as an `At` of the given index over a `lookup` leaf of the scalar type.
+pub(crate) fn plane_read(ctx: &mut Ctx, plane: &str, index: u32, dtype: &str) -> R<u32> {
+    let scalar = ttype_val(dtype, &[], None);
+    let leaf = lookup_leaf(ctx, plane, dtype)?;
     build(
         ctx,
         "At",
@@ -276,14 +296,20 @@ pub(crate) fn cell_read(ctx: &mut Ctx, reduction: u32, cell: &str, key_at: Optio
             "a matrix or higher-rank value reduced over samples is not read back whole: reduce each entry the kernel reads",
         );
     }
-    let key = node_field(ctx, reduction, "key")?;
+    let key = node_field(ctx, reduction, "key")?.map(|key| key_at.unwrap_or(key));
+    let width = parts.shape.first().copied().unwrap_or(1);
+    let stride = match key {
+        Some(key) if width > 1 => Some(keys_of_plane(ctx, cell, &parts.dtype, width, key)?),
+        _ => None,
+    };
     let mut reads = vec![];
-    for k in 0..parts.shape.first().copied().unwrap_or(1) as usize {
+    for k in 0..width as usize {
         let read = match key {
             Some(key) => {
-                let count = node_field(ctx, reduction, "count")?
-                    .ok_or_else(|| Fault::Refused("a keyed sum without a count".into()))?;
-                let at = entry_index(ctx, key_at.unwrap_or(key), count, k)?;
+                let at = match stride {
+                    Some(stride) => entry_index(ctx, key, stride, k)?,
+                    None => key,
+                };
                 plane_read(ctx, cell, at, &parts.dtype)?
             }
             None => {

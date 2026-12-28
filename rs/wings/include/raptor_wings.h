@@ -28,13 +28,10 @@ int rw_loops_speculative_step(rx_ctx* ctx, rx_node loop, int* out);
 int rw_loops_flat(rx_ctx* ctx, const rx_node* nodes, size_t n, rx_node* buf, size_t cap, size_t* count);
 /* The sinks of a boxed entry: each sink once per sample of the box (lanes along sample axis `axis`, `stride` flat samples apart), as
    copies made in ctx, whose dialect must declare box_store. buf must hold nsinks * lanes nodes: otherwise RX_TRUNC with *count set
-   and nothing made. A loop that moves along the axis is made once for the box: a scalar carried slot as one carry holding the
-   lanes' values (a vector of `lanes`, each lane reading its component), a slot of rank 1 or more as one carry per lane in the
-   slot's own shape, lane k's at the slot after the first's k, its initial and next values lane k's held `resident` ops
-   (rw_held_plan), each ending with lane k's sample; a slot of rank 1 or more the held plan does not hold in a stage over the
-   samples is refused, and so is, by name, every other kernel rw_choose_box keeps unboxed (a loop that exits, counts, commits or
-   nests, a carry that is not real, a per-sample plane of rank one or more, a mutable, a dispatch, a random draw, a sink that
-   is not a scalar write of the sample's own column). */
+   and nothing made. A loop that moves along the axis is made once for the box, each carried slot as one carry holding the
+   lanes' values (a vector of `lanes`, each lane reading its component). Every kernel rw_choose_box keeps unboxed is refused by
+   name (a loop that exits, counts, commits or nests, a carry that is not a real scalar, a per-sample plane of rank one or more,
+   a mutable, a dispatch, a random draw, a sink that is not a scalar write of the sample's own column). */
 int rw_box_boxed_sinks(rx_ctx* ctx, const rx_node* sinks, size_t nsinks, size_t axis, size_t lanes, int64_t stride,
                        rx_node* buf, size_t cap, size_t* count);
 /* The sinks with every least-squares node (lstsq, lstsq_gram_solve, lstsq_info) lowered to a Cholesky factor of J^T J and its solve,

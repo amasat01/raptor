@@ -855,22 +855,6 @@ fn one_per_value(graph: Graph, twins: &HashMap<u32, u32>) -> Graph {
     }
 }
 
-/// The nodes under the sinks that differ between the lanes of a thread box along `axis`, with the next value of every slot of a
-/// loop that does: the box fuses that loop and writes each lane's next value in the lane's own slice, even one alike in every
-/// lane.
-fn lane_values(ctx: &Ctx, sinks: &[u32], axis: usize) -> R<HashSet<u32>> {
-    let mut varying = varying_nodes(ctx, sinks, axis)?;
-    let fused: Vec<u32> = varying
-        .iter()
-        .copied()
-        .filter(|&n| is_a(ctx, n, "Loop"))
-        .collect();
-    for lp in fused {
-        varying.extend(nexts(ctx, lp)?);
-    }
-    Ok(varying)
-}
-
 /// The held values and slots under the sinks, each with its class and interval, one per value.
 fn entries(
     ctx: &Ctx,
@@ -1125,7 +1109,7 @@ fn planned(
     }
     let varying = stage
         .boxed
-        .map(|axis| lane_values(ctx, sinks, axis))
+        .map(|axis| varying_nodes(ctx, sinks, axis))
         .transpose()?;
     let (mut found, graph, copies) = entries(ctx, sinks, stage, varying.as_ref())?;
     let (mut planes, held) = coloured(
@@ -1220,7 +1204,7 @@ pub(crate) fn class_of(ctx: &Ctx, sinks: &[u32], stage: HeldStage, node: u32) ->
     // the box the plan colours by is the stage's, so the class named is the one the plan placed by
     let varying = stage
         .boxed
-        .map(|axis| lane_values(ctx, sinks, axis))
+        .map(|axis| varying_nodes(ctx, sinks, axis))
         .transpose()?;
     Ok(
         match where_of(ctx, &graph, stage, varying.as_ref(), node)? {

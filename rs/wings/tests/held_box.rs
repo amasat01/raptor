@@ -527,7 +527,7 @@ fn the_class_asked_on_a_boxed_stage_is_the_class_the_plan_placed_by() {
     assert_eq!(class_of(k.c, &sinks, ROWS as i64, e), RW_HELD_CLASS_HELD);
 }
 
-// a fused loop that carries a matrix: one carry per lane in the slot's own shape, held per lane
+// fused loops: a loop that carries scalars is boxed with one vector of the lanes per slot; any other is not boxed
 
 /// The trips of the fused loops below.
 const TRIPS: i64 = 3;
@@ -584,34 +584,6 @@ impl Kernel {
             .unwrap()
     }
 
-    /// The `N x N` matrix of zeros, the same in every lane.
-    fn zeros(&mut self) -> u32 {
-        let zero = self
-            .c
-            .make("Const", "f64", &[], None, &[], "(('literal', 0.0),)")
-            .unwrap();
-        self.c
-            .make(
-                "Op",
-                "f64",
-                &[N, N],
-                None,
-                &[zero],
-                "(('kind', 'splat'), ('literal', None))",
-            )
-            .unwrap()
-    }
-
-    /// The sink of `M <- M B + B` over `TRIPS` trips from `init`, `B` the row's matrix: the sum of what the loop leaves in `M`.
-    fn walked(&mut self, init: u32) -> u32 {
-        let b = self.filled(self.row);
-        let m = self.carry(&[N, N], "f64");
-        let mb = self.product(m, b);
-        let next = self.c.make_op("add", &[mb, b], &Val::None).unwrap();
-        let left = self.looped(m, init, next);
-        self.stored_sum("w", left)
-    }
-
     /// The sink `o = feat[index]`: a plane every lane reads at the same cells when `index` does not move along the box.
     fn read_at(&mut self, index: u32) -> u32 {
         let feat = self
@@ -642,118 +614,6 @@ impl Kernel {
         choose_box(self.c, &all, 1, card)
             .unwrap()
             .map(|b| (b.axis, b.lanes, b.stride))
-    }
-}
-
-/// The loops under the sinks.
-fn loops_under(c: &Ctx, sinks: &[u32]) -> Vec<u32> {
-    every_node(c, sinks)
-        .into_iter()
-        .filter(|&n| c.table.classes[c.nodes[n as usize].class].name == "Loop")
-        .collect()
-}
-
-/// The nodes a field of the node lists.
-fn listed(c: &Ctx, node: u32, field: &str) -> Vec<u32> {
-    match c.field(node, field).unwrap() {
-        Val::Tuple(items) | Val::List(items) => items
-            .into_iter()
-            .filter_map(|v| match v {
-                Val::Node(n) => Some(n),
-                _ => None,
-            })
-            .collect(),
-        _ => vec![],
-    }
-}
-
-/// Whether `from` reaches `to` through operands.
-fn reaches(c: &Ctx, from: u32, to: u32) -> bool {
-    every_node(c, &[from]).contains(&to)
-}
-
-/// Oracle: the fused loop by hand: a fused loop over a 9x9 carry takes one carry per lane, each `9 x 9`, its
-/// initial value and next value that lane's own (each a held resident naming the lane's sample, `sample + 8k`), and lane `k`'s
-/// box store reads what the loop leaves in carry `k`; no node packs the lanes into a vector of 4.
-#[test]
-fn a_fused_loop_over_a_matrix_carries_each_lane_s_matrix_in_its_own_shape() {
-    let mut k = Kernel::new();
-    let init = k.filled(k.row);
-    let sinks = [k.walked(init)];
-    let (made, found) = plan(&mut k, &sinks, Some(ROWS));
-    let boxed = k.boxed(&made);
-    let loops = loops_under(k.c, &boxed);
-    assert_eq!(loops.len(), 1, "one loop for the box: {found:?}");
-    let lp = loops[0];
-    let carries = listed(k.c, lp, "carries");
-    let nexts = listed(k.c, lp, "nexts");
-    assert_eq!(carries.len(), LANES);
-    let inits = &k.c.nodes[lp as usize].ops[..LANES];
-    for lane in 0..LANES {
-        assert_eq!(k.c.nodes[carries[lane] as usize].shape, [N, N]);
-        let at = Some(lane as i64 * STRIDE);
-        assert_eq!(lane_offset(k.c, inits[lane]), at, "lane {lane}'s init");
-        assert_eq!(lane_offset(k.c, nexts[lane]), at, "lane {lane}'s next");
-    }
-    for node in every_node(k.c, &boxed) {
-        assert_ne!(k.c.nodes[node as usize].shape, [LANES as i64], "{node}");
-    }
-    for (lane, &store) in boxed.iter().enumerate() {
-        let value = every_node(k.c, &[store])
-            .into_iter()
-            .find(|&n| k.c.table.classes[k.c.nodes[n as usize].class].name == "LoopValue");
-        let slot = k.c.field(value.unwrap(), "literal").unwrap();
-        assert_eq!(slot, Val::Int(lane as i128), "lane {lane} reads its carry");
-    }
-}
-
-/// Oracle: the plane bound: a boxed loop holds the unboxed loop's slot planes and never more. The carry starts
-/// from zeros, the same in every lane, so only the plan's per-lane residents keep the lanes apart: lane `k`'s carry and next
-/// are held at `sample + 8k`, every lane's carry in the slot's one plane and every lane's next in the next's one plane.
-#[test]
-fn a_fused_loop_holds_each_lane_s_carry_at_its_lane_s_sample_in_the_unboxed_planes() {
-    let mut k = Kernel::new();
-    let init = k.zeros();
-    let sinks = [k.walked(init)];
-    let (_, unboxed) = plan(&mut k, &sinks, None);
-    let (made, found) = plan(&mut k, &sinks, Some(ROWS));
-    assert_eq!(found.len(), unboxed.len(), "{unboxed:?} {found:?}");
-    let boxed = k.boxed(&made);
-    let lp = loops_under(k.c, &boxed)[0];
-    let (inits, nexts) = (
-        k.c.nodes[lp as usize].ops[..LANES].to_vec(),
-        listed(k.c, lp, "nexts"),
-    );
-    let per_lane: Vec<Option<i64>> = (0..LANES as i64).map(|l| Some(l * STRIDE)).collect();
-    assert_eq!(offsets(k.c, &inits), per_lane);
-    assert_eq!(offsets(k.c, &nexts), per_lane);
-    let planes_of = |residents: &[u32]| -> HashSet<String> {
-        residents.iter().map(|&r| plane(k.c, r)).collect()
-    };
-    let (slot, next) = (planes_of(&inits), planes_of(&nexts));
-    assert_eq!((slot.len(), next.len()), (1, 1), "{found:?}");
-    assert_ne!(slot, next);
-}
-
-/// Oracle: the order of the trips: each of the 3 trips writes every lane's `M`, then reads them. The fused
-/// loop's nexts are its lanes' in order, so trip `t + 1` binds lane `k`'s carry to the next lane `k` wrote in trip `t`, after
-/// every lane wrote; lane `k`'s next reads lane `k`'s carry and no other lane's.
-#[test]
-fn every_trip_of_a_fused_loop_writes_each_lane_s_matrix_before_any_lane_reads_it() {
-    let mut k = Kernel::new();
-    let init = k.filled(k.row);
-    let sinks = [k.walked(init)];
-    let (made, _) = plan(&mut k, &sinks, Some(ROWS));
-    let boxed = k.boxed(&made);
-    let lp = loops_under(k.c, &boxed)[0];
-    let stop = k.c.field(lp, "stop").unwrap();
-    assert_eq!(stop, Val::Int(TRIPS as i128));
-    let (carries, nexts) = (listed(k.c, lp, "carries"), listed(k.c, lp, "nexts"));
-    assert_eq!((carries.len(), nexts.len()), (LANES, LANES));
-    for (lane, &next) in nexts.iter().enumerate() {
-        for (other, &carry) in carries.iter().enumerate() {
-            assert_eq!(reaches(k.c, next, carry), lane == other, "{lane} {other}");
-        }
     }
 }
 
@@ -906,55 +766,8 @@ fn a_fused_loop_over_a_scalar_keeps_its_vector_of_the_lanes() {
     assert_eq!(k.boxed_digest(sink), 5_160_542_442_671_292_366);
 }
 
-/// Oracle: the eligibility rule: a carry of rank 1 or more that the plan does not hold (a vector, or a
-/// matrix of at most the thread limit, 8 x 8 = 64 elements) keeps the loop unboxed, where the same loop over a 9x9 carry
-/// boxes; asked to box it anyway, the box refuses it by name, so no writer receives a fused carry it cannot spell.
-#[test]
-fn a_fused_carry_the_plan_does_not_hold_keeps_the_loop_unboxed() {
-    for (shape, boxes) in [(vec![N, N], true), (vec![N], false), (vec![8, 8], false)] {
-        let mut k = Kernel::new();
-        let real =
-            k.c.make(
-                "Op",
-                "f64",
-                &[],
-                None,
-                &[k.row],
-                "(('kind', 'cast'), ('literal', 'f64'))",
-            )
-            .unwrap();
-        let fill = "(('kind', 'splat'), ('literal', None))";
-        let init = k.c.make("Op", "f64", &shape, None, &[real], fill).unwrap();
-        let m = k.carry(&shape, "f64");
-        let next = k.c.make_op("mul", &[m, init], &Val::None).unwrap();
-        let left = k.looped(m, init, next);
-        let sinks = [k.stored_sum("w", left)];
-        assert_eq!(k.chosen(&sinks, 4).is_some(), boxes, "{shape:?}");
-        if !boxes {
-            let (made, _) = plan(&mut k, &sinks, Some(ROWS));
-            let mut out = vec![0u32; LANES];
-            let mut count = 0;
-            let status = unsafe {
-                rw_box_boxed_sinks(
-                    k.c,
-                    made.as_ptr(),
-                    made.len(),
-                    ROWS,
-                    LANES,
-                    STRIDE,
-                    out.as_mut_ptr(),
-                    out.len(),
-                    &mut count,
-                )
-            };
-            let err = k.c.err.to_string_lossy().into_owned();
-            assert!(status != 0 && err.contains("held"), "{shape:?}: {err}");
-        }
-    }
-}
-
-/// Oracle: what boxed before this change and does not now still does not: a matrix carry of integers, a loop holding a loop,
-/// and lanes that do not divide the axis (a sample space of rows of 8 in groups of 6, boxed along the 6: 3 lanes box, 4 do not).
+/// Oracle: the box's choice on loops: a matrix carry of integers and a loop holding a loop are not boxed, and a loop over a
+/// scalar is boxed only by lanes that do not divide the axis (a sample space of rows of 8 in groups of 6, boxed along the 6: 3 lanes box, 4 do not).
 #[test]
 fn a_fused_loop_the_box_cannot_take_stays_unboxed() {
     let mut k = Kernel::new();
@@ -1014,8 +827,11 @@ fn a_fused_loop_the_box_cannot_take_stays_unboxed() {
     let block = Kernel::int_op(k.c, "div", sample, group);
     let start = Kernel::int_op(k.c, "mul", block, eight);
     let cell = Kernel::int_op(k.c, "add", start, k.column);
-    let init = k.filled(k.row);
-    let sinks = [k.walked(init), k.read_at(cell)];
+    let real = k.row_real();
+    let s = k.carry(&[], "f64");
+    let next = k.c.make_op("mul", &[s, real], &Val::None).unwrap();
+    let left = k.looped(s, real, next);
+    let sinks = [k.stored(left), k.read_at(cell)];
     assert_eq!(
         choose_box(k.c, &sinks, 1, 3)
             .unwrap()
@@ -1026,87 +842,6 @@ fn a_fused_loop_the_box_cannot_take_stays_unboxed() {
         choose_box(k.c, &sinks, 1, 4).unwrap().is_none(),
         "4 lanes do not divide 6"
     );
-}
-
-/// Oracle: the bound when a fused loop's next value is the same in every lane: lane `k` still writes it in its own slice, so it
-/// keeps the unboxed colours (here zeros replace `M` each trip; after the loop `P = R R`, `Q = P R` and `Q R`, all
-/// live at once, take the planes of the carry and of the next value once the loop is done, as unboxed).
-#[test]
-fn a_fused_loop_s_next_value_alike_in_every_lane_keeps_the_unboxed_planes() {
-    let mut k = Kernel::new();
-    let by_row = k.filled(k.row);
-    let m = k.carry(&[N, N], "f64");
-    let next = k.zeros();
-    let left = k.looped(m, by_row, next);
-    let w = k.stored_sum("w", left);
-    let after = k.filled(k.row);
-    let p = k.product(after, after);
-    let q = k.product(p, after);
-    let r = k.product(q, after);
-    let sinks = [
-        w,
-        k.stored_sum("y0", p),
-        k.stored_sum("y1", q),
-        k.stored_sum("y2", r),
-        k.stored_sum("y3", p),
-        k.stored_sum("y4", q),
-    ];
-    let (_, unboxed) = plan(&mut k, &sinks, None);
-    let (made, found) = plan(&mut k, &sinks, Some(ROWS));
-    assert_eq!(found.len(), unboxed.len(), "{unboxed:?} {found:?}");
-    let boxed = k.boxed(&made);
-    let lp = loops_under(k.c, &boxed)[0];
-    let per_lane: Vec<Option<i64>> = (0..LANES as i64).map(|l| Some(l * STRIDE)).collect();
-    assert_eq!(offsets(k.c, &listed(k.c, lp, "nexts")), per_lane);
-}
-
-impl Kernel {
-    /// A `resident` op placing the value in the plane `pl`, as a pass before the box leaves it.
-    fn resident(&mut self, value: u32) -> u32 {
-        let leaf = self
-            .c
-            .make(
-                "Leaf",
-                "f64",
-                &[N, N],
-                None,
-                &[],
-                "(('kind', 'table_read'), ('name', 'pl'), ('role', 'lookup'))",
-            )
-            .unwrap();
-        self.c
-            .make(
-                "Op",
-                "f64",
-                &[N, N],
-                None,
-                &[value, leaf],
-                "(('kind', 'resident'), ('literal', 'pl'))",
-            )
-            .unwrap()
-    }
-}
-
-/// Oracle: the eligibility rule for a 9x9 carry the plan would otherwise hold: it boxes only when the loop changes it and
-/// neither its initial nor its next value is already a resident. A carry the loop passes through unchanged has no next value
-/// to hold per lane, and a resident made before the plan is written at no lane's sample; each keeps the loop unboxed, where
-/// the box would refuse it.
-#[test]
-fn a_matrix_carry_unchanged_or_already_placed_keeps_the_loop_unboxed() {
-    for case in ["unchanged", "init placed", "next placed"] {
-        let mut k = Kernel::new();
-        let (b, m) = (k.filled(k.row), k.carry(&[N, N], "f64"));
-        let mut init = k.filled(k.row);
-        let mut next = k.product(m, b);
-        match case {
-            "unchanged" => next = m,
-            "init placed" => init = k.resident(init),
-            _ => next = k.resident(next),
-        }
-        let left = k.looped(m, init, next);
-        let sinks = [k.stored_sum("w", left)];
-        assert_eq!(k.chosen(&sinks, 4), None, "{case}");
-    }
 }
 
 impl Kernel {
@@ -1226,4 +961,33 @@ fn the_box_entry_refuses_by_name_what_the_box_s_choice_keeps_unboxed() {
         why.contains(&format!("leaf {own}")) && why.contains("not boxed"),
         "{why}"
     );
+}
+
+/// Oracle: a loop whose carry is a vector or a matrix is not boxed, whatever its size: a 9x9 carry the loop changes, which the
+/// plan holds, a vector and an 8x8 matrix. Its plan is the unboxed one (the 9x9 slot is held at the thread's own sample), and
+/// the box entry asked to box the planned sinks all the same refuses them by name.
+#[test]
+fn a_loop_that_carries_a_vector_or_a_matrix_is_not_boxed() {
+    for shape in [vec![N, N], vec![N], vec![8, 8]] {
+        let mut k = Kernel::new();
+        let real = k.row_real();
+        let fill = "(('kind', 'splat'), ('literal', None))";
+        let init = k.c.make("Op", "f64", &shape, None, &[real], fill).unwrap();
+        let m = k.carry(&shape, "f64");
+        let next = k.c.make_op("mul", &[m, init], &Val::None).unwrap();
+        let left = k.looped(m, init, next);
+        let sinks = [k.stored_sum("w", left)];
+        assert_eq!(k.chosen(&sinks, 4), None, "{shape:?}");
+        let (made, found) = plan(&mut k, &sinks, None);
+        if shape == [N, N] {
+            assert!(!found.is_empty(), "the 9x9 slot is held");
+            let residents = held_residents(k.c, &made);
+            assert!(residents.iter().all(|&r| lane_offset(k.c, r) == Some(0)));
+        }
+        let why = k.refusal(&made);
+        assert!(
+            why.contains("is not a real scalar") && why.contains("not boxed"),
+            "{shape:?}: {why}"
+        );
+    }
 }

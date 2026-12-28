@@ -3,11 +3,8 @@
 //! move along the box axis is copied for lane `k` (the lane `i + k * stride`) and every other
 //! node is lane 0's, shared by all. The copies are made in the caller's context.
 use crate::construct::refs;
-use crate::held::{is_held_resident, is_planned};
 use crate::key_run::{box_candidate, reachable, varying_nodes};
-use crate::place::is_a_resident;
 use crate::planes::{type_parts, NodeType};
-use crate::slots::{carries, inits, nexts};
 use crate::{in_kinds, index_operands, is_a, is_update_of, konst, list_out, op_kind};
 use raptor_ir::build::LoopParts;
 use raptor_ir::door::guard;
@@ -29,16 +26,6 @@ struct BoxSpec {
     stride: i64,
 }
 
-/// Where a fused loop keeps an old slot: a scalar's lanes as the components of one vector carry, a value of rank 1 or more as
-/// one carry per lane in the slot's own shape, lane `k`'s at the slot after the first's `k`.
-#[derive(Clone, Copy)]
-enum Fused {
-    /// The fused slot holding the vector of the lanes.
-    Packed(usize),
-    /// The fused slot of lane 0.
-    PerLane(usize),
-}
-
 /// Per-sample copies of a node graph, with the memo of what was copied.
 struct Copy<'a> {
     /// The context the copies are made in.
@@ -51,8 +38,8 @@ struct Copy<'a> {
     lane_nodes: Vec<u32>,
     /// The copy already made of a node for a lane.
     memo: HashMap<(u32, usize), u32>,
-    /// The fused copy already made of a loop, with where it keeps each old slot.
-    fused: HashMap<u32, (u32, Vec<Fused>)>,
+    /// The fused copy already made of a node.
+    fused: HashMap<u32, u32>,
 }
 
 impl Copy<'_> {
@@ -125,16 +112,11 @@ impl Copy<'_> {
             && self.varies.contains(&self.ctx.nodes[node as usize].ops[0])
     }
 
-    /// What lane `lane` reads of the value the fused loop leaves in an old slot: component `lane` of the vector it keeps a
-    /// scalar in, or the lane's own carry.
-    fn component_of_slot(&mut self, fused: u32, slot: Fused, lane: usize) -> Outcome<u32> {
-        let at = match slot {
-            Fused::Packed(at) => at,
-            Fused::PerLane(first) => first + lane,
-        };
-        let carry = refs(self.ctx, fused, "carries")?[at];
+    /// Component `lane` of slot `slot` of the fused loop.
+    fn component_of_slot(&mut self, fused: u32, slot: i64, lane: usize) -> Outcome<u32> {
+        let carry = refs(self.ctx, fused, "carries")?[slot as usize];
         let carry_type = type_parts(self.ctx, carry);
-        let fields = format!("((\"kind\", \"loop_value\"), (\"literal\", {at}))");
+        let fields = format!("((\"kind\", \"loop_value\"), (\"literal\", {slot}))");
         let value = self.ctx.make(
             "LoopValue",
             &carry_type.dtype,
@@ -143,97 +125,45 @@ impl Copy<'_> {
             &[fused],
             &fields,
         )?;
-        if let Fused::PerLane(_) = slot {
-            return Ok(value);
-        }
         let fields = format!("((\"kind\", \"component\"), (\"literal\", {lane}))");
         self.ctx
             .make("Op", &carry_type.dtype, &[], None, &[value], &fields)
     }
 
-    /// Lane `lane`'s copy of the held `resident` of a fused slot's initial or next value, written at the lane's sample even
-    /// when the value is the same in every lane, so that each lane's carry has a slice of its own. A slot of rank 1 or more
-    /// that is not held in a stage over the samples is refused: no writer spells it.
-    fn lane_resident(&mut self, resident: u32, lane: usize) -> Outcome<u32> {
-        let operands = self.ctx.nodes[resident as usize].ops.clone();
-        let at_sample = operands
-            .last()
-            .is_some_and(|&i| is_a(self.ctx, i, "SampleIndex"));
-        if !is_held_resident(self.ctx, resident)? || !at_sample {
-            return refuse(
-                "a fused loop carries a value of rank 1 or more only when the held plan holds it in a stage over the samples",
-            );
-        }
-        let mut now = operands.clone();
-        now[0] = self.copy(operands[0], lane)?;
-        now[operands.len() - 1] = self.lane_nodes[lane];
-        if now == operands {
-            return Ok(resident);
-        }
-        self.ctx.rebuild(resident, &now)
-    }
-
-    /// A carry of the fused loop at slot `slot` in place of the old carry `old`, of its dtype and the shape given; `lane`, when
-    /// given, is added to its name.
-    fn fused_carry(
-        &mut self,
-        old: u32,
-        shape: &[i64],
-        slot: usize,
-        lane: Option<usize>,
-    ) -> Outcome<u32> {
-        let dtype = self.ctx.nodes[old as usize].dtype.clone();
-        let (depth, mut name) = (self.ctx.field(old, "depth")?, self.ctx.field(old, "name")?);
-        if let (Some(lane), Val::Str(text)) = (lane, &name) {
-            name = Val::Str(format!("{text}_{lane}"));
-        }
-        let fields = format!(
-            "((\"depth\", {}), (\"name\", {}), (\"slot\", {slot}))",
-            text_val(&depth),
-            text_val(&name)
-        );
-        self.ctx
-            .make("LoopCarry", &dtype, shape, None, &[], &fields)
-    }
-
-    /// The loop once for the whole box: a scalar carried slot becomes a vector of the lanes' values, read back per sample by
-    /// component; a slot of rank 1 or more becomes one carry per lane in the slot's own shape, its initial and next values
-    /// the lane's own held residents.
-    fn fuse(&mut self, loop_node: u32) -> Outcome<(u32, Vec<Fused>)> {
-        if let Some(held) = self.fused.get(&loop_node) {
-            return Ok(held.clone());
+    /// The loop once for the whole box: carried slot `j` becomes a vector of the lanes' values,
+    /// read back per sample by component.
+    fn fuse(&mut self, loop_node: u32) -> Outcome<u32> {
+        if let Some(&held) = self.fused.get(&loop_node) {
+            return Ok(held);
         }
         let lanes = self.boxed.lanes;
-        let old_carries = carries(self.ctx, loop_node)?;
-        let (old_inits, old_nexts) = (inits(self.ctx, loop_node)?, nexts(self.ctx, loop_node)?);
-        let (mut slots, mut new_carries) = (vec![], vec![]);
-        for &old in &old_carries {
-            if self.ctx.nodes[old as usize].shape.is_empty() {
-                let new = self.fused_carry(old, &[lanes as i64], new_carries.len(), None)?;
-                let dtype = self.ctx.nodes[old as usize].dtype.clone();
-                for lane in 0..lanes {
-                    let part = self.component(new, lane, &dtype)?;
-                    self.memo.insert((old, lane), part);
-                }
-                slots.push(Fused::Packed(new_carries.len()));
-                new_carries.push(new);
-                continue;
-            }
-            let shape = self.ctx.nodes[old as usize].shape.clone();
-            slots.push(Fused::PerLane(new_carries.len()));
+        let old_carries = refs(self.ctx, loop_node, "carries")?;
+        let mut carries = vec![];
+        for (slot, &old) in old_carries.iter().enumerate() {
+            let dtype = self.ctx.nodes[old as usize].dtype.clone();
+            let (depth, name) = (self.ctx.field(old, "depth")?, self.ctx.field(old, "name")?);
+            let fields = format!(
+                "((\"depth\", {}), (\"name\", {}), (\"slot\", {slot}))",
+                text_val(&depth),
+                text_val(&name)
+            );
+            let new = self
+                .ctx
+                .make("LoopCarry", &dtype, &[lanes as i64], None, &[], &fields)?;
             for lane in 0..lanes {
-                let new = self.fused_carry(old, &shape, new_carries.len(), Some(lane))?;
-                self.memo.insert((old, lane), new);
-                new_carries.push(new);
+                let part = self.component(new, lane, &dtype)?;
+                self.memo.insert((old, lane), part);
             }
+            carries.push(new);
         }
         let index = refs(self.ctx, loop_node, "index")?[0];
         for lane in 0..lanes {
             self.memo.insert((index, lane), index);
         }
-        let inits = self.slot_values(&old_inits, &slots, &new_carries)?;
-        let nexts = self.slot_values(&old_nexts, &slots, &new_carries)?;
-        let carries = new_carries;
+        let inits = self.ctx.nodes[loop_node as usize].ops.clone();
+        let nexts = refs(self.ctx, loop_node, "nexts")?;
+        let inits = self.lane_vectors(&inits[..carries.len()], &carries)?;
+        let nexts = self.lane_vectors(&nexts[..carries.len()], &carries)?;
         let int = |name: &str| match self.ctx.field(loop_node, name) {
             Ok(Val::Int(i)) => Ok(i as i64),
             _ => refuse("a loop bound is an int"),
@@ -253,30 +183,8 @@ impl Copy<'_> {
             dynamic: None,
         };
         let fused = self.ctx.build_loop(&parts)?;
-        self.fused.insert(loop_node, (fused, slots.clone()));
-        Ok((fused, slots))
-    }
-
-    /// The fused loop's initial or next values from the old slots' `values`, in the order of its carries: the vector of a
-    /// scalar's lanes, the lanes' held residents of any other.
-    fn slot_values(
-        &mut self,
-        values: &[u32],
-        slots: &[Fused],
-        carries: &[u32],
-    ) -> Outcome<Vec<u32>> {
-        let mut made = vec![];
-        for (&value, &slot) in values.iter().zip(slots) {
-            match slot {
-                Fused::Packed(at) => made.extend(self.lane_vectors(&[value], &[carries[at]])?),
-                Fused::PerLane(_) => {
-                    for lane in 0..self.boxed.lanes {
-                        made.push(self.lane_resident(value, lane)?);
-                    }
-                }
-            }
-        }
-        Ok(made)
+        self.fused.insert(loop_node, fused);
+        Ok(fused)
     }
 
     /// For each node, the vector of its copies for every lane, of the type of the matching carry.
@@ -366,8 +274,8 @@ impl Copy<'_> {
                 Val::Int(i) => i as i64,
                 _ => return refuse("a loop value without a slot"),
             };
-            let (fused, slots) = self.fuse(loop_node)?;
-            return self.component_of_slot(fused, slots[slot as usize], lane);
+            let fused = self.fuse(loop_node)?;
+            return self.component_of_slot(fused, slot, lane);
         }
         let mut kids: Vec<u32> = vec![];
         for child in self.operands_to_copy(node) {
@@ -439,14 +347,13 @@ pub struct ChosenBox {
 
 /// Whether the kernel can be written boxed: every commit is a scalar write of the sample's own column, and every node is local to
 /// its sample (no read of a per-sample input but a scalar one, no loop that exits, counts, commits or nests, no carried value but a
-/// real scalar or a held real matrix, no dispatch or random draw).
+/// scalar real, no dispatch or random draw).
 fn boxable(ctx: &Ctx, sinks: &[u32]) -> Outcome<bool> {
-    Ok(not_boxed(ctx, sinks, false)?.is_none())
+    Ok(not_boxed(ctx, sinks)?.is_none())
 }
 
-/// Why the kernel is not written boxed, or none (see `boxable`). On sinks the held plan has `placed`, a matrix carry is held
-/// already, so the test that the plan will hold it is left to the copy of its residents.
-fn not_boxed(ctx: &Ctx, sinks: &[u32], placed: bool) -> Outcome<Option<String>> {
+/// Why the kernel is not written boxed, or none (see `boxable`).
+fn not_boxed(ctx: &Ctx, sinks: &[u32]) -> Outcome<Option<String>> {
     for &sink in sinks {
         let commit = is_a(ctx, sink, "Assign") || is_update_of(ctx, sink, "store")?;
         if !commit
@@ -473,7 +380,7 @@ fn not_boxed(ctx: &Ctx, sinks: &[u32], placed: bool) -> Outcome<Option<String>> 
                 "leaf {node} is a per-sample plane of rank one or more, a mutable or a terminated flag"
             ))
         } else if is_a(ctx, node, "Loop") {
-            loop_not_boxed(ctx, node, placed)?
+            loop_not_boxed(ctx, node)?
         } else {
             None
         };
@@ -492,10 +399,9 @@ fn sample_local_leaf(ctx: &Ctx, leaf: u32) -> Outcome<bool> {
     Ok(!(value_plane || matches!(role.as_str(), "mutable" | "terminated")))
 }
 
-/// Why a loop is not one a box can fuse, or none: it runs a fixed count, commits nothing, holds no loop inside and carries reals,
-/// each a scalar or a value the held plan holds (a matrix above the thread limit that the loop changes and no plane holds yet;
-/// on `placed` sinks, held already), which the fused loop carries once per lane through its held planes.
-fn loop_not_boxed(ctx: &Ctx, lp: u32, placed: bool) -> Outcome<Option<String>> {
+/// Why a loop is not one a box can fuse, or none: it runs a fixed count, commits nothing, holds no loop inside and carries
+/// scalar reals.
+fn loop_not_boxed(ctx: &Ctx, lp: u32) -> Outcome<Option<String>> {
     if ctx.field(lp, "exit_cond")? != Val::None {
         return Ok(Some(format!("loop {lp} has an exit test")));
     }
@@ -510,17 +416,11 @@ fn loop_not_boxed(ctx: &Ctx, lp: u32, placed: bool) -> Outcome<Option<String>> {
             return Ok(Some(format!("loop {lp} holds loop {inner}")));
         }
     }
-    let (init_of, next_of) = (inits(ctx, lp)?, nexts(ctx, lp)?);
-    for (j, carry) in carries(ctx, lp)?.into_iter().enumerate() {
+    for (j, carry) in refs(ctx, lp, "carries")?.into_iter().enumerate() {
         let node = &ctx.nodes[carry as usize];
-        let held = placed
-            || (is_planned(ctx, carry)
-                && next_of[j] != carry
-                && !is_a_resident(ctx, init_of[j])?
-                && !is_a_resident(ctx, next_of[j])?);
-        if !matches!(node.dtype.as_str(), "f64" | "f32") || !(node.shape.is_empty() || held) {
+        if !node.shape.is_empty() || !matches!(node.dtype.as_str(), "f64" | "f32") {
             return Ok(Some(format!(
-                "loop {lp} carries in slot {j} a value that is neither a real scalar nor a real matrix the held plan holds"
+                "loop {lp} carries in slot {j} a value that is not a real scalar"
             )));
         }
     }
@@ -587,7 +487,7 @@ pub unsafe extern "C" fn rw_box_boxed_sinks(
             // nothing is made until the caller's buffer can hold the answer
             list_out(std::ptr::null_mut(), 0, count, &vec![0; expected])?;
         }
-        if let Some(why) = not_boxed(ctx, given, true)? {
+        if let Some(why) = not_boxed(ctx, given)? {
             return refuse(why);
         }
         let made = boxed_sinks(

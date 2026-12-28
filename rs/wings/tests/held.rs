@@ -88,7 +88,7 @@ fn the_eight_walks_of_the_placement_probe_hold_what_the_classes_say() {
         let sinks: Vec<u32> = (0..readers)
             .map(|k| assign(c, &format!("y{k}"), value))
             .collect();
-        let (made, found) = held_plan(c, &sinks, HeldUnit::Sample, &[]).unwrap();
+        let (made, found, _) = held_plan(c, &sinks, HeldUnit::Sample, &[]).unwrap();
         assert_eq!(
             found.len(),
             held,
@@ -285,7 +285,11 @@ fn a_stage_the_door_does_not_name_is_refused_by_name_by_both_calls() {
         let cells = cell_vector(c);
         let sink = stored_outer(c, cells, cells);
         let before = c.nodes.len();
-        let stage = rw_held_stage { unit, layout };
+        let stage = rw_held_stage {
+            unit,
+            layout,
+            frame_bytes: 0,
+        };
         let (mut made, mut count, mut npl) = ([0u32; 1], 0usize, 0usize);
         let mut planes = [unsafe { std::mem::zeroed::<raptor_door::decl::rw_held_plane>() }; 4];
         let status = unsafe {
@@ -301,6 +305,7 @@ fn a_stage_the_door_does_not_name_is_refused_by_name_by_both_calls() {
                 planes.as_mut_ptr(),
                 4,
                 &mut npl,
+                std::ptr::null_mut(),
             )
         };
         let why = c.err.to_string_lossy().to_string();
@@ -356,7 +361,7 @@ fn a_carried_matrix_takes_two_planes() {
         dynamic: None,
     };
     let lp = c.build_loop(&parts).unwrap();
-    let (made, found) = held_plan(c, &[lp], HeldUnit::Sample, &[]).unwrap();
+    let (made, found, _) = held_plan(c, &[lp], HeldUnit::Sample, &[]).unwrap();
     assert_eq!(
         found.iter().map(|p| p.size).collect::<Vec<_>>(),
         [1089, 1089],
@@ -473,7 +478,7 @@ fn a_product_placement_put_in_a_window_is_written_there_and_never_held() {
         )
         .unwrap();
     let sink = assign(c, "out", first);
-    let (made, found) = held_plan(c, &[sink], HeldUnit::Sample, &["hwd0".into()]).unwrap();
+    let (made, found, _) = held_plan(c, &[sink], HeldUnit::Sample, &["hwd0".into()]).unwrap();
     assert_eq!(found, [], "the product is the window's");
     assert_eq!(made, [sink]);
 }
@@ -537,7 +542,7 @@ fn a_carried_vector_placement_put_in_a_window_and_its_values_are_never_held() {
     let shifted = op_of(c, "add", &[placed_scaled, s]);
     let placed_shifted = in_window(c, shifted);
     let sink = assign(c, "bf", placed_shifted);
-    let (made, found) = held_plan(c, &[sink], HeldUnit::Sample, &["hwd0".into()]).unwrap();
+    let (made, found, _) = held_plan(c, &[sink], HeldUnit::Sample, &["hwd0".into()]).unwrap();
     assert_eq!(found, [], "the vector and its values are the window's");
     assert_eq!(made, [sink]);
 }
@@ -744,7 +749,7 @@ fn a_slot_that_passes_a_plane_read_unchanged_is_that_plane_and_never_held() {
             "(('kind', 'assign'), ('name', 'c'), ('role', 'mutable'))",
         )
         .unwrap();
-    let (made, found) = held_plan(c, &[sink], HeldUnit::Sample, &[]).unwrap();
+    let (made, found, _) = held_plan(c, &[sink], HeldUnit::Sample, &[]).unwrap();
     assert_eq!(found, [], "the slot is the plane bf");
     assert_eq!(made, [sink]);
 }
@@ -874,7 +879,7 @@ fn equal_held_values_are_one_value_in_one_plane() {
             assign(c, "o1", first_product),
             assign(c, "o2", second_product),
         ];
-        let (made, found) = held_plan(c, &sinks, HeldUnit::Sample, &[]).unwrap();
+        let (made, found, _) = held_plan(c, &sinks, HeldUnit::Sample, &[]).unwrap();
         assert_eq!(
             count_of_kind(c, &made, kind),
             1,
@@ -961,7 +966,7 @@ fn a_held_carry_lives_until_its_loop_value_is_read_last() {
     let g = op(c, "mm", h, h);
     let q = op(c, "mm", g, h);
     let sinks = [assign(c, "y0", q), assign(c, "y1", second)];
-    let (made, found) = held_plan(c, &sinks, HeldUnit::Sample, &[]).unwrap();
+    let (made, found, _) = held_plan(c, &sinks, HeldUnit::Sample, &[]).unwrap();
     let carry = slot_plane(c, down(c, made[1], &[0, 0]), 1);
     let q_plane = plane_of(c, down(c, made[0], &[0]));
     assert!(carry.is_some() && q_plane.is_some(), "{found:?}");
@@ -980,7 +985,7 @@ fn a_held_carry_lives_from_its_initial_value_and_through_that_value_s_plane() {
     let [first, second] = two_carried_products(c, [a, q]);
     let r = op(c, "mm", first, first);
     let sinks = [assign(c, "r", r), assign(c, "y1", second)];
-    let (made, found) = held_plan(c, &sinks, HeldUnit::Sample, &[]).unwrap();
+    let (made, found, _) = held_plan(c, &sinks, HeldUnit::Sample, &[]).unwrap();
     let value = down(c, made[1], &[0, 0]);
     let carry = slot_plane(c, value, 0);
     let lp = c.nodes[value as usize].ops[0];
@@ -1022,7 +1027,7 @@ fn dispatches_of_one_selector_are_live_from_the_first_one_s_point() {
     let (d1, d2) = (dispatch(c, key, [a, b]), dispatch(c, key, [b, a]));
     let (z, y) = (op(c, "mm", d1, d1), op(c, "mm", d2, d2));
     let sinks = [assign(c, "z", z), assign(c, "y", y)];
-    let (made, found) = held_plan(c, &sinks, HeldUnit::Sample, &[]).unwrap();
+    let (made, found, _) = held_plan(c, &sinks, HeldUnit::Sample, &[]).unwrap();
     let first = plane_of(c, down(c, made[0], &[0, 0, 0]));
     let second = plane_of(c, down(c, made[1], &[0, 0, 0]));
     assert!(first.is_some() && second.is_some(), "{found:?}");
@@ -1040,7 +1045,7 @@ fn a_value_an_arm_reads_lives_until_the_dispatch_computes_the_arm() {
     let w = op(c, "mm", b, a);
     let d = dispatch(c, key, [h, w]);
     let sinks = [assign(c, "x", x), assign(c, "d", d), assign(c, "w", w)];
-    let (made, found) = held_plan(c, &sinks, HeldUnit::Sample, &[]).unwrap();
+    let (made, found, _) = held_plan(c, &sinks, HeldUnit::Sample, &[]).unwrap();
     let (x_plane, w_plane) = (
         plane_of(c, down(c, made[0], &[0])),
         plane_of(c, down(c, made[2], &[0])),
@@ -1220,7 +1225,7 @@ fn a_factorisation_a_loop_reads_is_held_in_a_real_plane_and_an_int32_plane() {
         let m = op(c, "mm", a, a);
         let f = factor(c, "lu", m);
         let sink = stepped(c, f, "lu_solve", x, None);
-        let (made, found) = held_plan(c, &[sink], HeldUnit::Sample, &[]).unwrap();
+        let (made, found, _) = held_plan(c, &[sink], HeldUnit::Sample, &[]).unwrap();
         assert_eq!(
             dtypes_and_sizes(&factor_planes(c, &made, &found, "lu")),
             [(HeldDtype::Real, n * n), (HeldDtype::Int32, n + 1)],
@@ -1239,7 +1244,7 @@ fn a_held_factorisation_lives_across_the_loop_that_reads_it() {
     let f = factor(c, "lu", a);
     let g = op(c, "mm", b, b);
     let sink = stepped(c, f, "lu_solve", x, Some(g));
-    let (made, found) = held_plan(c, &[sink], HeldUnit::Sample, &[]).unwrap();
+    let (made, found, _) = held_plan(c, &[sink], HeldUnit::Sample, &[]).unwrap();
     let parts = factor_planes(c, &made, &found, "lu");
     let g_plane = plane_under(c, &made, g);
     assert!(!parts.is_empty() && g_plane.is_some(), "{found:?}");
@@ -1257,7 +1262,7 @@ fn a_cholesky_factor_a_loop_reads_is_held_by_the_table() {
             let m = op(c, "mm", a, a);
             let f = factor(c, kind, m);
             let sink = stepped(c, f, "cho_solve", x, None);
-            let (made, found) = held_plan(c, &[sink], HeldUnit::Sample, &[]).unwrap();
+            let (made, found, _) = held_plan(c, &[sink], HeldUnit::Sample, &[]).unwrap();
             assert_eq!(
                 dtypes_and_sizes(&factor_planes(c, &made, &found, kind)),
                 [(HeldDtype::Real, n * n), (HeldDtype::Int32, 1)],
@@ -1287,7 +1292,7 @@ fn an_eigen_solve_a_loop_reads_is_held_by_the_table_its_working_copy_in_the_head
         });
         let lp = with_boundary(c, lp, &[f, g]);
         let sink = stored(c, lp);
-        let (made, found) = held_plan(c, &[sink], HeldUnit::Sample, &[]).unwrap();
+        let (made, found, _) = held_plan(c, &[sink], HeldUnit::Sample, &[]).unwrap();
         let parts = factor_planes(c, &made, &found, "eigh");
         assert_eq!(
             dtypes_and_sizes(&parts),
@@ -1329,7 +1334,7 @@ fn a_small_factorisation_and_one_of_a_sample_free_operand_stay_in_the_thread() {
         let m = op(c, "mm", a, a);
         let f = factor(c, "lu", m);
         let sink = stepped(c, f, "lu_solve", x, None);
-        let (made, found) = held_plan(c, &[sink], HeldUnit::Sample, &[]).unwrap();
+        let (made, found, _) = held_plan(c, &[sink], HeldUnit::Sample, &[]).unwrap();
         assert_eq!(
             factor_planes(c, &made, &found, "lu"),
             [],
@@ -1373,7 +1378,7 @@ fn a_loop_reading_a_factor_of_order_33_or_a_qr_factor_is_refused_by_name() {
         let (a, x) = (input(c, "a", n), input(c, "x", n));
         let f = factor(c, kind, a);
         let sink = stepped(c, f, consumer, x, None);
-        let (made, found) = held_plan(c, &[sink], HeldUnit::Sample, &[]).unwrap();
+        let (made, found, _) = held_plan(c, &[sink], HeldUnit::Sample, &[]).unwrap();
         if kind == "qr" {
             assert_eq!(factor_planes(c, &made, &found, kind), [], "n={n}");
         }

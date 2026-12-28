@@ -24,7 +24,7 @@ fn scalar_bytes(dtype: &str) -> R<i64> {
 
 /// Bytes a linear-algebra node holds: a factor is its struct (the matrix, the pivots or scales and a status word; `eigh` also the
 /// working copy its rotations turn), anything else the result it copies out.
-fn linalg_bytes(c: &Ctx, h: u32, kind: &str) -> R<i64> {
+pub(crate) fn linalg_bytes(c: &Ctx, h: u32, kind: &str) -> R<i64> {
     let node = c.node(h)?;
     let first = c.node(node.ops[0])?;
     let width = scalar_bytes(&first.dtype)?;

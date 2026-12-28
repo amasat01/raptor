@@ -12,7 +12,7 @@ use crate::rewrite::{rewritten, Rules};
 use crate::slots::{carries, inits, literal_int, nexts};
 use crate::stages::per_sample;
 use crate::{factorisations, is_a, is_library_result, is_update_of, name_of, R};
-use raptor_door::decl::{rw_held_plane, rw_held_stage, RW_HELD_NAME_CAP};
+use raptor_door::decl::{rw_held_frame, rw_held_plane, rw_held_stage, RW_HELD_NAME_CAP};
 use raptor_ir::door::guard;
 use raptor_ir::record::{refuse, Ctx, Fault};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -58,6 +58,9 @@ pub struct HeldStage {
     pub unit: HeldUnit,
     /// How the writer lays out the stage's held planes.
     pub layout: HeldLayout,
+    /// The bytes the body's frame gives the stage's held values that stay inside one run of its iteration (with its thread-form
+    /// factorisations' structs); 0: none.
+    pub frame_bytes: i64,
 }
 
 impl From<HeldUnit> for HeldStage {
@@ -66,6 +69,7 @@ impl From<HeldUnit> for HeldStage {
         HeldStage {
             unit,
             layout: HeldLayout::Contiguous,
+            frame_bytes: 0,
         }
     }
 }
@@ -88,6 +92,7 @@ impl HeldStage {
         Ok(HeldStage {
             unit: HeldUnit::of_code(stage.unit)?,
             layout,
+            frame_bytes: stage.frame_bytes,
         })
     }
 }
@@ -819,8 +824,93 @@ fn one_per_value(graph: Graph, twins: &HashMap<u32, u32>) -> Graph {
     }
 }
 
+/// The held values the body's frame holds instead of a plane.
+type Framed = HashSet<u32>;
+
+/// What a plan put in the body's frame: how many values, and their bytes summed with no reuse.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct HeldFrame {
+    /// The values the frame holds.
+    pub values: usize,
+    /// Their bytes, each value its own array.
+    pub bytes: i64,
+}
+
+/// The bytes one element of the dtype takes.
+fn element_bytes(dtype: &str) -> R<i64> {
+    Ok(match HeldDtype::of(dtype)? {
+        HeldDtype::Bool => 1,
+        HeldDtype::Int32 | HeldDtype::Uint32 => 4,
+        HeldDtype::Int64 | HeldDtype::Uint64 => 8,
+        HeldDtype::Real if dtype == "f32" => 4,
+        HeldDtype::Real => 8,
+    })
+}
+
+/// Whether the node lies in the body of the loop `lp`, at any depth.
+fn inside(graph: &Graph, node: u32, lp: u32) -> bool {
+    let mut at = node;
+    while let Some(Some(outer)) = graph.scope.get(&at) {
+        if *outer == lp {
+            return true;
+        }
+        at = *outer;
+    }
+    false
+}
+
+/// The held values of `held` (with their closed intervals) the body's frame holds instead of a plane, on a stage with frame
+/// bytes: a value every reader of which lies in the loop body it lies in, whose interval holds no point of a loop it does not
+/// lie in. A carried slot, its next value and a factorisation's parts are never offered. The stage's thread-form
+/// factorisations' structs take their bytes first; the values are then taken in walk order while their bytes, summed with no
+/// reuse (each value is its own array), stay within what is left. The value that would pass it, and every one after it, stays
+/// in a plane, even one small enough to fit. Within a loop body the walk gives every node the point of its outermost loop, so a
+/// value in a loop body that holds another loop always stays in a plane.
+fn framed(
+    ctx: &Ctx,
+    graph: &Graph,
+    stage: HeldStage,
+    (held, intervals): (&[u32], &HashMap<u32, Span>),
+    points: &HashMap<u32, usize>,
+) -> R<Framed> {
+    let mut framed = HashSet::new();
+    if stage.frame_bytes <= 0 {
+        return Ok(framed);
+    }
+    let mut left = stage.frame_bytes;
+    for &v in &graph.order {
+        if let Some(kind) = kind_of(ctx, v)? {
+            if factorisations().contains(&kind.as_str()) && held_factor(ctx, graph, v)?.is_none() {
+                left -= crate::working_set::linalg_bytes(ctx, v, &kind)?;
+            }
+        }
+    }
+    for &v in held {
+        let scope = graph.scope.get(&v).copied().flatten();
+        let one_body = graph
+            .users(v)
+            .iter()
+            .all(|u| graph.scope.get(&u.user).copied().flatten() == scope);
+        let (from, to) = intervals[&v];
+        let crosses = graph
+            .loops
+            .iter()
+            .any(|&lp| (from..=to).contains(&points[&lp]) && !inside(graph, v, lp));
+        if !one_body || crosses {
+            continue;
+        }
+        let bytes = elements(ctx, v) * element_bytes(&ctx.nodes[v as usize].dtype)?;
+        if bytes > left {
+            break;
+        }
+        left -= bytes;
+        framed.insert(v);
+    }
+    Ok(framed)
+}
+
 /// The held values and slots under the sinks, each with its class and interval, one per value.
-fn entries(ctx: &Ctx, sinks: &[u32], stage: HeldStage) -> R<(Vec<Entry>, Graph, Copies)> {
+fn entries(ctx: &Ctx, sinks: &[u32], stage: HeldStage) -> R<(Vec<Entry>, Graph, Copies, Framed)> {
     let graph = Graph::build(ctx, sinks)?;
     let keys = keys_of(ctx, &graph)?;
     let twins = twins(ctx, &graph, &keys);
@@ -911,7 +1001,8 @@ fn entries(ctx: &Ctx, sinks: &[u32], stage: HeldStage) -> R<(Vec<Entry>, Graph, 
             });
         }
     }
-    for v in held {
+    let framed = framed(ctx, &graph, stage, (&held, &intervals), &points)?;
+    for v in held.into_iter().filter(|v| !framed.contains(v)) {
         found.push(Entry {
             holder: Holder::Value(v),
             class: class(v),
@@ -953,7 +1044,7 @@ fn entries(ctx: &Ctx, sinks: &[u32], stage: HeldStage) -> R<(Vec<Entry>, Graph, 
         });
         copies.push((x, walks));
     }
-    Ok((found, graph, copies))
+    Ok((found, graph, copies, framed))
 }
 
 /// The next name `hd<k>` that no taken name and no plane under the sinks has.
@@ -1032,7 +1123,7 @@ fn coloured(
 /// The sinks with every held value placed in its plane, and the held planes in the order they were made. `unit` is what the
 /// stage the sinks belong to ranges over (a whole unit's sinks range over the samples): a stage cut from a unit reads the
 /// values it needs as cells at its own unit index, so its graph does not say whether that index is a sample's or a key's. A kernel that holds
-/// nothing comes back as given with no plane.
+/// nothing comes back as given with no plane. The third answer is what the plan put in the body's frame (see `framed`).
 ///
 /// # Errors
 /// Refuses a held value of a dtype no plane dtype holds, and what the rewrite refuses.
@@ -1041,10 +1132,11 @@ pub fn held_plan(
     sinks: &[u32],
     stage: impl Into<HeldStage>,
     taken: &[String],
-) -> R<(Vec<u32>, Vec<HeldPlane>)> {
+) -> R<(Vec<u32>, Vec<HeldPlane>, HeldFrame)> {
     let stage = stage.into();
-    let (_, held) = planned(ctx, sinks, stage, taken)?;
-    placed(ctx, sinks, (stage, taken), held)
+    let (_, held, frame) = planned(ctx, sinks, stage, taken)?;
+    let (made, held) = placed(ctx, sinks, (stage, taken), held)?;
+    Ok((made, held, frame))
 }
 
 /// The planes of the held values under the sinks, nothing made yet.
@@ -1053,11 +1145,17 @@ fn planned(
     sinks: &[u32],
     stage: HeldStage,
     taken: &[String],
-) -> R<(Planes, Vec<HeldPlane>)> {
+) -> R<(Planes, Vec<HeldPlane>, HeldFrame)> {
     if sinks.is_empty() {
-        return Ok((Planes::default(), vec![]));
+        return Ok((Planes::default(), vec![], HeldFrame::default()));
     }
-    let (mut found, graph, copies) = entries(ctx, sinks, stage)?;
+    checked(stage)?;
+    let (mut found, graph, copies, framed) = entries(ctx, sinks, stage)?;
+    let mut frame = HeldFrame::default();
+    for &v in &framed {
+        frame.values += 1;
+        frame.bytes += elements(ctx, v) * element_bytes(&ctx.nodes[v as usize].dtype)?;
+    }
     let (mut planes, held) = coloured(ctx, stage.unit, &graph, &mut found, taken)?;
     for (x, walks) in copies {
         let plane = planes.copy_planes[&x].clone();
@@ -1065,7 +1163,7 @@ fn planned(
             planes.copies.insert(walk, (x, plane.clone()));
         }
     }
-    Ok((planes, held))
+    Ok((planes, held, frame))
 }
 
 /// The sinks with each value once (every twin replaced by its earlier node) and the values of `held`, the plan of the sinks,
@@ -1086,7 +1184,7 @@ fn placed(
     } else {
         ctx.substitute(sinks, &twins)?
     };
-    let (planes, again) = planned(ctx, &once, stage, taken)?;
+    let (planes, again, _) = planned(ctx, &once, stage, taken)?;
     if again != held {
         return refuse(format!(
             "the plan of the sinks with each value once, {again:?}, is not the plan counted for them, {held:?}"
@@ -1127,6 +1225,7 @@ fn record_of(plane: &HeldPlane) -> R<rw_held_plane> {
 
 /// The class the plan gives `node` under the sinks, as the door's code (`RW_HELD_CLASS_*` of `raptor_wings.h`).
 pub(crate) fn class_of(ctx: &Ctx, sinks: &[u32], stage: HeldStage, node: u32) -> R<i32> {
+    checked(stage)?;
     let graph = Graph::build(ctx, sinks)?;
     let twins = twins(ctx, &graph, &keys_of(ctx, &graph)?);
     let graph = one_per_value(graph, &twins);
@@ -1145,9 +1244,23 @@ pub(crate) fn class_of(ctx: &Ctx, sinks: &[u32], stage: HeldStage, node: u32) ->
         Where::Straight => 2,
         Where::AtReader => 3,
         Where::View => 4,
+        // the frame is the plan's own choice among its held values, so the class asks the plan
+        Where::Held if stage.frame_bytes > 0 && entries(ctx, sinks, stage)?.3.contains(&node) => 7,
         Where::Held => 5,
         Where::Thread => 6,
     })
+}
+
+/// The stage, refused by name when it gives frame bytes to element-major held planes: the frame is a host body's, whose planes
+/// are contiguous.
+fn checked(stage: HeldStage) -> R<()> {
+    if stage.frame_bytes != 0 && stage.layout == HeldLayout::ElementMajor {
+        return refuse(format!(
+            "frame_bytes {} gives a frame to a stage with element-major held planes (RW_HELD_ELEMENT_MAJOR), which has none",
+            stage.frame_bytes
+        ));
+    }
+    Ok(())
 }
 
 /// The class of a node under the sinks; see `raptor_wings.h`.
@@ -1198,6 +1311,7 @@ pub unsafe extern "C" fn rw_held_plan(
     planes: *mut rw_held_plane,
     pcap: usize,
     npl: *mut usize,
+    frame: *mut rw_held_frame,
 ) -> i32 {
     guard(ctx, |ctx| {
         if (nsinks > 0 && sinks.is_null()) || count.is_null() || npl.is_null() {
@@ -1210,10 +1324,16 @@ pub unsafe extern "C" fn rw_held_plan(
         };
         let taken: Vec<String> = name_of(taken, "taken")?.lines().map(String::from).collect();
         let stage = HeldStage::of_record(stage)?;
-        let (_, held) = planned(ctx, given, stage, &taken)?;
+        let (_, held, framed) = planned(ctx, given, stage, &taken)?;
         unsafe {
             *count = nsinks;
             *npl = held.len();
+            if let Some(frame) = frame.as_mut() {
+                *frame = rw_held_frame {
+                    values: framed.values,
+                    bytes: framed.bytes,
+                };
+            }
         }
         let short =
             |buf_null: bool, room: usize, need: usize| room < need || (buf_null && need > 0);

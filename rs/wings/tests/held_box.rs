@@ -124,8 +124,10 @@ fn plan(k: &mut Kernel, sinks: &[u32]) -> (Vec<u32>, Vec<HeldPlane>) {
     let stage = HeldStage {
         unit: HeldUnit::Sample,
         layout: HeldLayout::Contiguous,
+        frame_bytes: 0,
     };
-    held_plan(k.c, sinks, stage, &[]).unwrap()
+    let (made, planes, _) = held_plan(k.c, sinks, stage, &[]).unwrap();
+    (made, planes)
 }
 
 // fused loops: a loop that carries scalars is boxed with one vector of the lanes per slot; any other is not boxed

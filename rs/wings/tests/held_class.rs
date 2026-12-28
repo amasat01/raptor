@@ -43,6 +43,7 @@ fn class(c: &mut Ctx, sinks: &[u32], node: u32) -> i32 {
     let stage = rw_held_stage {
         unit: RW_HELD_SAMPLE,
         layout: RW_HELD_CONTIGUOUS,
+        frame_bytes: 0,
     };
     let status = unsafe { rw_held_class(c, sinks.as_ptr(), sinks.len(), &stage, node, &mut found) };
     assert_eq!(status, 0, "{}", c.err.to_string_lossy());
@@ -62,7 +63,7 @@ fn every_value_of_the_cholesky_reverse_stage_has_its_class_by_name() {
     let sum = op(c, "add", &[t5, t]);
     let scaled = op(c, "mul", &[sum, b]);
     let sink = assign(c, "bar_A", scaled);
-    let (made, planes) = held_plan(c, &[sink], HeldUnit::Sample, &[]).unwrap();
+    let (made, planes, _) = held_plan(c, &[sink], HeldUnit::Sample, &[]).unwrap();
     assert!(planes.is_empty(), "{planes:?}");
     for (node, want) in [
         (t5, RW_HELD_CLASS_AT_READER),
@@ -87,7 +88,7 @@ fn a_view_is_named_and_a_value_the_sinks_do_not_place_answers_held() {
     let sink = assign(c, "y", product);
     assert_eq!(class(c, &[sink], t), RW_HELD_CLASS_VIEW);
     assert_eq!(class(c, &[sink], product), RW_HELD_CLASS_HELD);
-    let (made, planes) = held_plan(c, &[sink], HeldUnit::Sample, &[]).unwrap();
+    let (made, planes, _) = held_plan(c, &[sink], HeldUnit::Sample, &[]).unwrap();
     assert_eq!(planes.len(), 1);
     assert_eq!(class(c, &made, product), RW_HELD_CLASS_STRAIGHT);
 }
@@ -227,7 +228,7 @@ fn a_matrix_a_factorisation_alone_reads_is_written_into_the_factor() {
         let x = input(c, "x", &[STEP_N]);
         let s = solved(c, kind, f, x);
         let sink = assign(c, "y", s);
-        let (_, found) = held_plan(c, &[sink], HeldUnit::Sample, &[]).unwrap();
+        let (_, found, _) = held_plan(c, &[sink], HeldUnit::Sample, &[]).unwrap();
         assert_eq!(found.len(), vectors, "{kind} outside a step: {found:?}");
         assert_eq!(
             class(c, &[sink], m),
@@ -242,7 +243,7 @@ fn a_matrix_a_factorisation_alone_reads_is_written_into_the_factor() {
             let f = op(c, kind, &[m]);
             solved(c, kind, f, x)
         });
-        let (_, found) = held_plan(c, &[sink], HeldUnit::Sample, &[]).unwrap();
+        let (_, found, _) = held_plan(c, &[sink], HeldUnit::Sample, &[]).unwrap();
         assert_eq!(found.len(), vectors, "{kind} in a step: {found:?}");
         assert_eq!(
             class(c, &[sink], m),
@@ -254,7 +255,7 @@ fn a_matrix_a_factorisation_alone_reads_is_written_into_the_factor() {
         let m = of_time(c, a, t);
         let f = op(c, kind, &[m]);
         let sink = stepped(c, |c, x, _| solved(c, kind, f, x));
-        let (_, found) = held_plan(c, &[sink], HeldUnit::Sample, &[]).unwrap();
+        let (_, found, _) = held_plan(c, &[sink], HeldUnit::Sample, &[]).unwrap();
         let reals = found.iter().filter(|p| p.element == "f64").count();
         assert_eq!(reals, 1, "{kind} held by its parts: {found:?}");
         assert_eq!(
@@ -281,7 +282,7 @@ fn a_matrix_eigh_or_chol_from_reads_is_held_as_before() {
         let x = input(c, "x", &[STEP_N]);
         let s = solved(c, solve, f, x);
         let sink = assign(c, "y", s);
-        let (_, found) = held_plan(c, &[sink], HeldUnit::Sample, &[]).unwrap();
+        let (_, found, _) = held_plan(c, &[sink], HeldUnit::Sample, &[]).unwrap();
         assert_eq!(found.len(), counts[0], "{kind} outside a step: {found:?}");
         assert_eq!(
             class(c, &[sink], m),
@@ -296,7 +297,7 @@ fn a_matrix_eigh_or_chol_from_reads_is_held_as_before() {
             let f = op(c, kind, &[m]);
             solved(c, solve, f, x)
         });
-        let (_, found) = held_plan(c, &[sink], HeldUnit::Sample, &[]).unwrap();
+        let (_, found, _) = held_plan(c, &[sink], HeldUnit::Sample, &[]).unwrap();
         assert_eq!(found.len(), counts[1], "{kind} in a step: {found:?}");
         assert_eq!(class(c, &[sink], m), RW_HELD_CLASS_HELD, "{kind} in a step");
         let c = fresh();
@@ -304,7 +305,7 @@ fn a_matrix_eigh_or_chol_from_reads_is_held_as_before() {
         let m = of_time(c, a, t);
         let f = op(c, kind, &[m]);
         let sink = stepped(c, |c, x, _| solved(c, solve, f, x));
-        let (_, found) = held_plan(c, &[sink], HeldUnit::Sample, &[]).unwrap();
+        let (_, found, _) = held_plan(c, &[sink], HeldUnit::Sample, &[]).unwrap();
         assert_eq!(
             found.len(),
             counts[2],

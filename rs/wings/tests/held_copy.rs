@@ -18,6 +18,7 @@ const N: i64 = 33;
 const ELEMENT_MAJOR: HeldStage = HeldStage {
     unit: HeldUnit::Sample,
     layout: HeldLayout::ElementMajor,
+    frame_bytes: 0,
 };
 
 fn fresh() -> &'static mut Ctx {
@@ -82,7 +83,8 @@ fn stored(c: &mut Ctx, values: &[u32]) -> Vec<u32> {
 
 /// The planes the plan makes for the sinks on the stage, and the sinks it made.
 fn planned(c: &mut Ctx, sinks: &[u32], stage: HeldStage) -> (Vec<u32>, Vec<HeldPlane>) {
-    held_plan(c, sinks, stage, &[]).unwrap()
+    let (made, planes, _) = held_plan(c, sinks, stage, &[]).unwrap();
+    (made, planes)
 }
 
 /// The class the door answers for `node` under the sinks on the stage of `layout`.
@@ -91,6 +93,7 @@ fn class(c: &mut Ctx, sinks: &[u32], layout: i32, node: u32) -> i32 {
         rw_held_stage {
             unit: RW_HELD_SAMPLE,
             layout,
+            frame_bytes: 0,
         },
         -1,
     );
@@ -171,6 +174,7 @@ fn a_matrix_a_product_walks_down_its_columns_is_copied_once_on_an_element_major_
             let contiguous = HeldStage {
                 unit: HeldUnit::Sample,
                 layout: HeldLayout::Contiguous,
+                frame_bytes: 0,
             };
             let (none, same) = planned(c, &sinks, contiguous);
             assert_eq!(same, before, "team {team}, left {left}");

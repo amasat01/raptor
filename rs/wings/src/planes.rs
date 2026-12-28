@@ -25,6 +25,10 @@ pub(crate) struct Planes {
     /// The planes of each held factorisation, one per kind of part in the order of `held::FACTOR_PLANES`, each with the IR
     /// dtype of its elements.
     pub parts: HashMap<u32, Vec<(String, String)>>,
+    /// The plane of each value the held plan copies for the products that walk it down its columns.
+    pub copy_planes: HashMap<u32, String>,
+    /// The product edges that read a copy, each with the value copied and its plane: the product and the operand.
+    pub copies: HashMap<(u32, usize), (u32, String)>,
 }
 
 /// How a plane is bound in the walk.

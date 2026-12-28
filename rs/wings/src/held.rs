@@ -12,7 +12,7 @@ use crate::rewrite::{rewritten, Rules};
 use crate::slots::{carries, inits, literal_int, nexts};
 use crate::stages::per_sample;
 use crate::{factorisations, is_a, is_library_result, is_update_of, name_of, R};
-use raptor_door::decl::{rw_held_plane, RW_HELD_NAME_CAP};
+use raptor_door::decl::{rw_held_plane, rw_held_stage, RW_HELD_NAME_CAP};
 use raptor_ir::door::guard;
 use raptor_ir::record::{refuse, Ctx, Fault};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -40,6 +40,62 @@ pub enum HeldUnit {
     Once = 1,
     /// A key of the keyed record the stage reads.
     Key = 2,
+}
+
+/// How the writer lays out a stage's held planes.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum HeldLayout {
+    /// A slice per unit index, `i * size + k`: every writer but the device's.
+    Contiguous = 0,
+    /// Element `k` of every unit index together, `k * pitch + i`: a writer that runs one sample per thread.
+    ElementMajor = 1,
+}
+
+/// The stage the sinks belong to: the one tuple the plan and the class both take, so a class is the plan's.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct HeldStage {
+    /// What the stage ranges over.
+    pub unit: HeldUnit,
+    /// How the writer lays out the stage's held planes.
+    pub layout: HeldLayout,
+}
+
+impl From<HeldUnit> for HeldStage {
+    /// The stage over `unit` with contiguous held planes, the default.
+    fn from(unit: HeldUnit) -> HeldStage {
+        HeldStage {
+            unit,
+            layout: HeldLayout::Contiguous,
+        }
+    }
+}
+
+impl HeldStage {
+    /// The stage of the door's record; a null record or a code that names nothing is refused by name.
+    fn of_record(stage: *const rw_held_stage) -> R<HeldStage> {
+        let Some(stage) = (unsafe { stage.as_ref() }) else {
+            return Err(Fault::BadArg("stage is NULL".into()));
+        };
+        let layout = match stage.layout {
+            0 => HeldLayout::Contiguous,
+            1 => HeldLayout::ElementMajor,
+            other => {
+                return refuse(format!(
+                    "layout {other} is none of RW_HELD_CONTIGUOUS (0) and RW_HELD_ELEMENT_MAJOR (1)"
+                ))
+            }
+        };
+        if stage.box_axis != -1 {
+            return refuse(format!(
+                "box_axis {} names a thread box, and this plan takes unboxed stages only (-1)",
+                stage.box_axis
+            ));
+        }
+        Ok(HeldStage {
+            unit: HeldUnit::of_code(stage.unit)?,
+            layout,
+        })
+    }
 }
 
 /// The element type of a held plane, as the plane record states it.
@@ -123,7 +179,12 @@ enum Holder {
     Slot(Slot),
     /// The parts of a factorisation in the kind of plane `FACTOR_PLANES[k]`.
     Part(u32, usize),
+    /// The element-major copy of a value products walk down its columns, read together by the threads of a device stage.
+    Copy(u32),
 }
+
+/// The values copied for the products that walk them down their columns, each with those product edges.
+type Copies = Vec<(u32, Vec<(u32, usize)>)>;
 
 /// A held value or slot with its class, its closed interval of nodes and its elements.
 struct Entry {
@@ -259,6 +320,49 @@ fn is_product_read(ctx: &Ctx, u: &Use) -> R<bool> {
     Ok(u.kind == Kind::Operand && matches!(kind_of(ctx, u.user)?.as_deref(), Some("mm" | "mv")))
 }
 
+/// The product edges that walk `x` down its columns, each the product and the operand it reads `x` at: the matrix of an `mm`
+/// or `mv` read through a transpose the plan reads as the product's view (VIEW) as the left operand, or the plain right
+/// operand of an `mm`. A plain left operand and a transposed right operand are walked along their rows.
+fn column_walks(ctx: &Ctx, graph: &Graph, stage: HeldStage, x: u32) -> R<Vec<(u32, usize)>> {
+    let mut walks = vec![];
+    for u in graph.users(x).iter().filter(|u| u.kind == Kind::Operand) {
+        match kind_of(ctx, u.user)?.as_deref() {
+            Some("mm") if u.k == 1 => walks.push((u.user, 1)),
+            // a transpose the plan holds is read from its own element-major plane, not through the copy
+            Some("transpose") if where_of(ctx, graph, stage, u.user)? == Where::View => {
+                for p in graph.users(u.user) {
+                    if p.kind == Kind::Operand && p.k == 0 && is_product_read(ctx, p)? {
+                        walks.push((p.user, 0));
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    walks.sort_by_key(|&(p, k)| (graph.order.iter().position(|&n| n == p), k));
+    walks.dedup();
+    Ok(walks)
+}
+
+/// The product edges that read the copy of `x` the plan makes, in the walk's order. A product walks its right operand (and a
+/// transposed left operand) down the columns; where each sample's matrix lies whole and one thread runs each sample, every
+/// step of that walk reads a new cache line per sample, while a copy laid out element by element is read together by the
+/// threads in any order. So on a stage whose held planes are element-major, a rank-two value the plan decides (more
+/// elements than the thread keeps: the copy is measured faster at every such size) that lies in a plane laid out by sample
+/// (a team read, differing per sample), made at the top of the walk (one made in a loop's body would be copied in every
+/// trip), and that products walk down its columns is copied once; none on any other stage or value.
+fn copied_walks(ctx: &Ctx, graph: &Graph, stage: HeldStage, x: u32) -> R<Vec<(u32, usize)>> {
+    // on such a stage only a team plane keeps each sample's matrix whole; inputs, states and held planes lie element-major
+    let by_sample = is_a(ctx, x, "TeamRead");
+    let large = ctx.nodes[x as usize].shape.len() == 2 && is_planned(ctx, x);
+    let at_top = graph.scope.get(&x).copied().flatten().is_none();
+    let copied = stage.layout == HeldLayout::ElementMajor && by_sample && large && at_top;
+    if !copied || !per_sample(ctx, x)? {
+        return Ok(vec![]);
+    }
+    column_walks(ctx, graph, stage, x)
+}
+
 /// Whether the transpose `t` is read by a product, which reads it as its view of `t`'s operand.
 fn is_view(ctx: &Ctx, graph: &Graph, t: u32) -> R<bool> {
     for u in graph.users(t) {
@@ -295,7 +399,7 @@ fn unchanged_until(ctx: &Ctx, graph: &Graph, v: u32, reader: u32) -> R<bool> {
 /// writes, with every plane it reads unchanged until each reader; read by several readers, only a kind the core lists as
 /// worth computing again (`RECOMPUTED_AT_READERS`) whose operands are each read where they lie (in memory, held, a vector or a
 /// value the thread keeps), so computing it at each reader costs a few operations per element, no more than a plane's read.
-fn at_readers(ctx: &Ctx, graph: &Graph, v: u32) -> R<bool> {
+fn at_readers(ctx: &Ctx, graph: &Graph, stage: HeldStage, v: u32) -> R<bool> {
     let users = graph.users(v);
     if users.is_empty() || ctx.nodes[v as usize].shape.len() != 2 || !is_index_form(ctx, v)? {
         return Ok(false);
@@ -315,7 +419,7 @@ fn at_readers(ctx: &Ctx, graph: &Graph, v: u32) -> R<bool> {
         return Ok(false);
     }
     for &o in &ctx.nodes[v as usize].ops {
-        if is_planned(ctx, o) && where_of(ctx, graph, o)? == Where::AtReader {
+        if is_planned(ctx, o) && where_of(ctx, graph, stage, o)? == Where::AtReader {
             return Ok(false);
         }
     }
@@ -335,7 +439,14 @@ fn reads_prior(ctx: &Ctx, graph: &Graph, plane: &str) -> R<bool> {
 /// walk, outside `v`'s expression and at a point before the store's (a held value is made once, at its point). A store in a
 /// loop's body is read again by the next trip, and a value computed at its reader or written into a sink reads the plane at
 /// that reader's point, so either leaves the store held.
-fn read_ahead_of(ctx: &Ctx, graph: &Graph, v: u32, store: u32, plane: &str) -> R<bool> {
+fn read_ahead_of(
+    ctx: &Ctx,
+    graph: &Graph,
+    stage: HeldStage,
+    v: u32,
+    store: u32,
+    plane: &str,
+) -> R<bool> {
     if !reads_prior(ctx, graph, plane)? {
         return Ok(true);
     }
@@ -360,7 +471,7 @@ fn read_ahead_of(ctx: &Ctx, graph: &Graph, v: u32, store: u32, plane: &str) -> R
                 && !own.contains(&r)
                 && at.get(&r).is_some_and(|&p| p < stored_at)
                 && is_planned(ctx, r);
-            if !ahead || where_of(ctx, graph, r)? != Where::Held {
+            if !ahead || where_of(ctx, graph, stage, r)? != Where::Held {
                 return Ok(false);
             }
         }
@@ -376,9 +487,15 @@ fn is_placed_slot(ctx: &Ctx, lp: u32, j: usize) -> R<bool> {
 
 /// Whether slot `j` of the loop `lp` passes its initial value through every trip unchanged and that value is in memory (a
 /// plane read, a placed value, a constant table): the slot is read where its initial value lies, so it takes no plane.
-fn is_unchanged_in_memory(ctx: &Ctx, graph: &Graph, lp: u32, j: usize) -> R<bool> {
+fn is_unchanged_in_memory(
+    ctx: &Ctx,
+    graph: &Graph,
+    stage: HeldStage,
+    lp: u32,
+    j: usize,
+) -> R<bool> {
     let unchanged = carries(ctx, lp)?[j] == nexts(ctx, lp)?[j];
-    Ok(unchanged && where_of(ctx, graph, inits(ctx, lp)?[j])? == Where::InMemory)
+    Ok(unchanged && where_of(ctx, graph, stage, inits(ctx, lp)?[j])? == Where::InMemory)
 }
 
 /// Whether `v` is the value a loop leaves in a slot placement put in a plane, which it is read from.
@@ -462,7 +579,7 @@ fn held_factor(ctx: &Ctx, graph: &Graph, v: u32) -> R<Option<[i64; 3]>> {
 }
 
 /// Where the value `v` above the threshold lives (the classes are tried in order, HELD last).
-fn where_of(ctx: &Ctx, graph: &Graph, v: u32) -> R<Where> {
+fn where_of(ctx: &Ctx, graph: &Graph, stage: HeldStage, v: u32) -> R<Where> {
     let kind = kind_of(ctx, v)?;
     if kind
         .as_deref()
@@ -500,18 +617,18 @@ fn where_of(ctx: &Ctx, graph: &Graph, v: u32) -> R<Where> {
         }
         if only.kind == Kind::Operand && only.k == 0 && (library || by_index) {
             let plane = ctx.str_field(only.user, "name")?;
-            if read_ahead_of(ctx, graph, v, only.user, &plane)? {
+            if read_ahead_of(ctx, graph, stage, v, only.user, &plane)? {
                 return Ok(Where::Straight);
             }
         }
     }
-    if at_readers(ctx, graph, v)? {
+    if at_readers(ctx, graph, stage, v)? {
         return Ok(Where::AtReader);
     }
     if kind.as_deref() == Some("transpose") && is_view(ctx, graph, v)? {
         let operand = ctx.nodes[v as usize].ops[0];
         let mut fits =
-            !is_planned(ctx, operand) || where_of(ctx, graph, operand)? != Where::AtReader;
+            !is_planned(ctx, operand) || where_of(ctx, graph, stage, operand)? != Where::AtReader;
         for u in graph.users(v) {
             let read = is_product_read(ctx, u)? || reads_at_index(ctx, graph, v, u)?;
             fits &= read && unchanged_until(ctx, graph, v, u.user)?;
@@ -709,7 +826,7 @@ fn one_per_value(graph: Graph, twins: &HashMap<u32, u32>) -> Graph {
 }
 
 /// The held values and slots under the sinks, each with its class and interval, one per value.
-fn entries(ctx: &Ctx, sinks: &[u32]) -> R<(Vec<Entry>, Graph)> {
+fn entries(ctx: &Ctx, sinks: &[u32], stage: HeldStage) -> R<(Vec<Entry>, Graph, Copies)> {
     let graph = Graph::build(ctx, sinks)?;
     let keys = keys_of(ctx, &graph)?;
     let twins = twins(ctx, &graph, &keys);
@@ -731,7 +848,7 @@ fn entries(ctx: &Ctx, sinks: &[u32]) -> R<(Vec<Entry>, Graph)> {
                 slot_nodes.insert(next);
                 continue;
             }
-            if !is_planned(ctx, carry) || is_unchanged_in_memory(ctx, &graph, lp, j)? {
+            if !is_planned(ctx, carry) || is_unchanged_in_memory(ctx, &graph, stage, lp, j)? {
                 continue;
             }
             let next = (next != carry && slot_nodes.insert(next)).then_some(next);
@@ -753,7 +870,7 @@ fn entries(ctx: &Ctx, sinks: &[u32]) -> R<(Vec<Entry>, Graph)> {
         if !is_planned(ctx, v) {
             continue;
         }
-        let place = where_of(ctx, &graph, v)?;
+        let place = where_of(ctx, &graph, stage, v)?;
         if !matches!(place, Where::Straight | Where::AtReader | Where::View) {
             homed.insert(v);
         }
@@ -824,7 +941,25 @@ fn entries(ctx: &Ctx, sinks: &[u32]) -> R<(Vec<Entry>, Graph)> {
             });
         }
     }
-    Ok((found, graph))
+    let mut copies = vec![];
+    for &x in &graph.order {
+        let walks = copied_walks(ctx, &graph, stage, x)?;
+        let Some(&(first, _)) = walks.first() else {
+            continue;
+        };
+        // made ahead of the first product that reads it, at the top, and read by every one of them
+        let interval = walks
+            .iter()
+            .fold(spans[&first], |at, (p, _)| hull(at, spans[p]));
+        found.push(Entry {
+            holder: Holder::Copy(x),
+            class: class(x),
+            interval,
+            size: elements(ctx, x),
+        });
+        copies.push((x, walks));
+    }
+    Ok((found, graph, copies))
 }
 
 /// The next name `hd<k>` that no taken name and no plane under the sinks has.
@@ -889,6 +1024,9 @@ fn coloured(
             Holder::Part(f, k) => {
                 parts.insert((f, k), (plane.name.clone(), entry.class.clone()));
             }
+            Holder::Copy(x) => {
+                planes.copy_planes.insert(x, plane.name.clone());
+            }
         }
     }
     for ((f, _), part) in parts {
@@ -907,25 +1045,33 @@ fn coloured(
 pub fn held_plan(
     ctx: &mut Ctx,
     sinks: &[u32],
-    unit: HeldUnit,
+    stage: impl Into<HeldStage>,
     taken: &[String],
 ) -> R<(Vec<u32>, Vec<HeldPlane>)> {
-    let (_, held) = planned(ctx, sinks, unit, taken)?;
-    placed(ctx, sinks, (unit, taken), held)
+    let stage = stage.into();
+    let (_, held) = planned(ctx, sinks, stage, taken)?;
+    placed(ctx, sinks, (stage, taken), held)
 }
 
 /// The planes of the held values under the sinks, nothing made yet.
 fn planned(
     ctx: &Ctx,
     sinks: &[u32],
-    unit: HeldUnit,
+    stage: HeldStage,
     taken: &[String],
 ) -> R<(Planes, Vec<HeldPlane>)> {
     if sinks.is_empty() {
         return Ok((Planes::default(), vec![]));
     }
-    let (mut found, graph) = entries(ctx, sinks)?;
-    coloured(ctx, unit, &graph, &mut found, taken)
+    let (mut found, graph, copies) = entries(ctx, sinks, stage)?;
+    let (mut planes, held) = coloured(ctx, stage.unit, &graph, &mut found, taken)?;
+    for (x, walks) in copies {
+        let plane = planes.copy_planes[&x].clone();
+        for walk in walks {
+            planes.copies.insert(walk, (x, plane.clone()));
+        }
+    }
+    Ok((planes, held))
 }
 
 /// The sinks with each value once (every twin replaced by its earlier node) and the values of `held`, the plan of the sinks,
@@ -933,7 +1079,7 @@ fn planned(
 fn placed(
     ctx: &mut Ctx,
     sinks: &[u32],
-    (unit, taken): (HeldUnit, &[String]),
+    (stage, taken): (HeldStage, &[String]),
     held: Vec<HeldPlane>,
 ) -> R<(Vec<u32>, Vec<HeldPlane>)> {
     if held.is_empty() {
@@ -946,7 +1092,7 @@ fn placed(
     } else {
         ctx.substitute(sinks, &twins)?
     };
-    let (planes, again) = planned(ctx, &once, unit, taken)?;
+    let (planes, again) = planned(ctx, &once, stage, taken)?;
     if again != held {
         return refuse(format!(
             "the plan of the sinks with each value once, {again:?}, is not the plan counted for them, {held:?}"
@@ -986,7 +1132,7 @@ fn record_of(plane: &HeldPlane) -> R<rw_held_plane> {
 }
 
 /// The class the plan gives `node` under the sinks, as the door's code (`RW_HELD_CLASS_*` of `raptor_wings.h`).
-pub(crate) fn class_of(ctx: &Ctx, sinks: &[u32], node: u32) -> R<i32> {
+pub(crate) fn class_of(ctx: &Ctx, sinks: &[u32], stage: HeldStage, node: u32) -> R<i32> {
     let graph = Graph::build(ctx, sinks)?;
     let twins = twins(ctx, &graph, &keys_of(ctx, &graph)?);
     let graph = one_per_value(graph, &twins);
@@ -1000,7 +1146,7 @@ pub(crate) fn class_of(ctx: &Ctx, sinks: &[u32], node: u32) -> R<i32> {
     if !is_planned(ctx, node) {
         return Ok(0);
     }
-    Ok(match where_of(ctx, &graph, node)? {
+    Ok(match where_of(ctx, &graph, stage, node)? {
         Where::InMemory => 1,
         Where::Straight => 2,
         Where::AtReader => 3,
@@ -1020,6 +1166,7 @@ pub unsafe extern "C" fn rw_held_class(
     ctx: *mut Ctx,
     sinks: *const u32,
     nsinks: usize,
+    stage: *const rw_held_stage,
     node: u32,
     class: *mut i32,
 ) -> i32 {
@@ -1032,7 +1179,7 @@ pub unsafe extern "C" fn rw_held_class(
         } else {
             unsafe { std::slice::from_raw_parts(sinks, nsinks) }
         };
-        let found = class_of(ctx, given, node)?;
+        let found = class_of(ctx, given, HeldStage::of_record(stage)?, node)?;
         unsafe { *class = found };
         Ok(())
     })
@@ -1049,7 +1196,7 @@ pub unsafe extern "C" fn rw_held_plan(
     ctx: *mut Ctx,
     sinks: *const u32,
     nsinks: usize,
-    unit: i32,
+    stage: *const rw_held_stage,
     taken: *const c_char,
     made: *mut u32,
     cap: usize,
@@ -1068,8 +1215,8 @@ pub unsafe extern "C" fn rw_held_plan(
             unsafe { std::slice::from_raw_parts(sinks, nsinks) }
         };
         let taken: Vec<String> = name_of(taken, "taken")?.lines().map(String::from).collect();
-        let unit = HeldUnit::of_code(unit)?;
-        let (_, held) = planned(ctx, given, unit, &taken)?;
+        let stage = HeldStage::of_record(stage)?;
+        let (_, held) = planned(ctx, given, stage, &taken)?;
         unsafe {
             *count = nsinks;
             *npl = held.len();
@@ -1080,7 +1227,7 @@ pub unsafe extern "C" fn rw_held_plan(
             // nothing is made until both of the caller's buffers can hold the answer
             return Err(Fault::Truncated);
         }
-        let (new, held) = placed(ctx, given, (unit, &taken), held)?;
+        let (new, held) = placed(ctx, given, (stage, &taken), held)?;
         let records = held.iter().map(record_of).collect::<R<Vec<_>>>()?;
         unsafe {
             std::ptr::copy_nonoverlapping(new.as_ptr(), made, new.len());

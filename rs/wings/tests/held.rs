@@ -1,6 +1,6 @@
 //! The held plan: where a value above the fold threshold lives, the planes held values take by liveness, and the stack figure
 //! that no longer counts them. Oracle: the rules of the plan written by hand (classes, closed intervals, one class per plane).
-use raptor_door::decl::{rx_ctx_free, rx_ctx_new};
+use raptor_door::decl::{rw_held_stage, rx_ctx_free, rx_ctx_new};
 use raptor_ir::record::Ctx;
 use raptor_ir::value::{ttype_val, Val};
 use raptor_wings::blocks::LinalgForm;
@@ -265,37 +265,67 @@ fn every_plane_has_the_unit_of_the_stage_it_is_planned_for() {
     );
 }
 
-/// A unit code the door does not name is refused by name, and nothing is made.
+/// A stage the door does not name (a unit or a layout code, or a box this plan does not take) is refused by name by the plan
+/// and by the class alike, and nothing is made: the two calls take the one stage tuple.
 #[test]
-fn a_unit_the_door_does_not_name_is_refused_by_name() {
-    let c = fresh();
-    let cells = cell_vector(c);
-    let sink = stored_outer(c, cells, cells);
-    let before = c.nodes.len();
-    let (mut made, mut count, mut npl) = ([0u32; 1], 0usize, 0usize);
-    let mut planes = [unsafe { std::mem::zeroed::<raptor_door::decl::rw_held_plane>() }; 4];
-    let status = unsafe {
-        raptor_wings::held::rw_held_plan(
-            c,
-            &sink,
-            1,
+fn a_stage_the_door_does_not_name_is_refused_by_name_by_both_calls() {
+    for (unit, layout, box_axis, words) in [
+        (
             7,
-            c"".as_ptr(),
-            made.as_mut_ptr(),
+            0,
+            -1,
+            "unit 7 is none of RW_HELD_SAMPLE (0), RW_HELD_ONCE (1) and RW_HELD_KEY (2)",
+        ),
+        (
+            0,
+            2,
+            -1,
+            "layout 2 is none of RW_HELD_CONTIGUOUS (0) and RW_HELD_ELEMENT_MAJOR (1)",
+        ),
+        (
+            0,
+            0,
             1,
-            &mut count,
-            planes.as_mut_ptr(),
-            4,
-            &mut npl,
-        )
-    };
-    let why = c.err.to_string_lossy().to_string();
-    assert_eq!(status, 1, "{why}");
-    assert!(
-        why.contains("unit 7 is none of RW_HELD_SAMPLE (0), RW_HELD_ONCE (1) and RW_HELD_KEY (2)"),
-        "{why}"
-    );
-    assert_eq!(c.nodes.len(), before);
+            "box_axis 1 names a thread box, and this plan takes unboxed stages only (-1)",
+        ),
+    ] {
+        let c = fresh();
+        let cells = cell_vector(c);
+        let sink = stored_outer(c, cells, cells);
+        let before = c.nodes.len();
+        let stage = rw_held_stage {
+            unit,
+            layout,
+            box_axis,
+        };
+        let (mut made, mut count, mut npl) = ([0u32; 1], 0usize, 0usize);
+        let mut planes = [unsafe { std::mem::zeroed::<raptor_door::decl::rw_held_plane>() }; 4];
+        let status = unsafe {
+            raptor_wings::held::rw_held_plan(
+                c,
+                &sink,
+                1,
+                &stage,
+                c"".as_ptr(),
+                made.as_mut_ptr(),
+                1,
+                &mut count,
+                planes.as_mut_ptr(),
+                4,
+                &mut npl,
+            )
+        };
+        let why = c.err.to_string_lossy().to_string();
+        assert_eq!(status, 1, "{why}");
+        assert!(why.contains(words), "{why}");
+        assert_eq!(c.nodes.len(), before);
+        let mut class = -1;
+        let status =
+            unsafe { raptor_wings::held::rw_held_class(c, &sink, 1, &stage, sink, &mut class) };
+        let why = c.err.to_string_lossy().to_string();
+        assert_eq!((status, class), (1, -1), "{why}");
+        assert!(why.contains(words), "{why}");
+    }
 }
 
 /// Oracle: section 3.1 by hand: a carried matrix of a loop takes two planes, the carry and its next value.

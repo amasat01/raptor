@@ -114,6 +114,8 @@ struct Rewriter<'a, 'r> {
     memo: HashMap<u32, u32>,
     /// The value a sunk slot is written with after its loop.
     after: HashMap<Slot, u32>,
+    /// The copy each copied value became.
+    copies: HashMap<u32, u32>,
 }
 
 impl Rewriter<'_, '_> {
@@ -144,7 +146,18 @@ impl Rewriter<'_, '_> {
             return Ok(());
         }
         let operands = self.ctx.nodes[node as usize].ops.clone();
-        let now: Vec<u32> = operands.iter().map(|&o| self.done(o)).collect();
+        let mut now: Vec<u32> = operands.iter().map(|&o| self.done(o)).collect();
+        for (k, read) in now.iter_mut().enumerate() {
+            if let Some((x, name)) = self.rules.planes.copies.get(&(node, k)) {
+                // the product reads the copy, through its transpose when it reads the value transposed
+                let copy = self.copy_of(*x, name)?;
+                *read = if operands[k] == *x {
+                    copy
+                } else {
+                    self.ctx.rebuild(*read, &[copy])?
+                };
+            }
+        }
         let mut new = if now == operands {
             node
         } else {
@@ -160,6 +173,17 @@ impl Rewriter<'_, '_> {
         }
         self.memo.insert(node, new);
         Ok(())
+    }
+
+    /// The copy of the value `x` in the plane `name`, made once.
+    fn copy_of(&mut self, x: u32, name: &str) -> Outcome<u32> {
+        if let Some(&copy) = self.copies.get(&x) {
+            return Ok(copy);
+        }
+        let form = self.rules.planes.form_of(name);
+        let copy = place_node(self.ctx, self.done(x), x, name, form)?;
+        self.copies.insert(x, copy);
+        Ok(copy)
     }
 
     /// The loop over what its inits, body and bound became; the loop itself when nothing moved.
@@ -441,6 +465,7 @@ pub(crate) fn rewritten(ctx: &mut Ctx, sinks: &[u32], rules: &Rules) -> Outcome<
         rules,
         memo: HashMap::new(),
         after: HashMap::new(),
+        copies: HashMap::new(),
     }
     .run(sinks)
 }

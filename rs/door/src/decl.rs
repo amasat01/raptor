@@ -284,12 +284,27 @@ extern "C" {
 
 // raptor_wings.h
 
-/// The plan of the matrices of more elements than the core's held.THREAD_ELEMENTS_MAX that no stage holds on its stack. Every such value is read where it lies (an input or team plane, a placed vector, a constant table), written straight into the plane of its one reader (a team store or copy, or a store of an index form whose expression does not read that plane), computed at its readers' index or passed to a product as a view (rw_held_class: AT_READER, VIEW; no plane), or HELD: in the sample's (or the run's, or the key's) slice of a plane `hd<k>`, as a `resident` op over the value and a `table_read` lookup leaf naming the plane, made in ctx. unit is what the stage the sinks belong to ranges over: RW_HELD_SAMPLE for a whole unit or a stage over the samples, RW_HELD_ONCE for a stage that runs once, RW_HELD_KEY for a stage over keys (a stage cut from a unit reads its cells at its own unit index, so its graph does not say which); every plane of the call has it, another code is refused. A carried slot of a loop is held in two planes, the carry and its next value. A factorisation made ahead of a loop that reads it, of more elements than the core's held.THREAD_ELEMENTS_MAX and of an operand that differs per sample, is held by its parts (the core's LINALG_HELD_PARTS: kind, part, plane, extent; an eigh no eigh_v reads is the kind eigh_values): one `resident` op over the factorisation and one lookup leaf per kind of plane it has a part in, in the order real (the factorisation's dtype), int32 (the status word last), work (the factorisation's dtype, read only where it is made), each plane's parts in the table's order; qr has no row and keeps the thread form. Held values share a plane only within one dtype and only when their closed intervals [made, read last] share no node, a loop counting as one node for its body. taken holds the names to avoid, one per line. made must hold nsinks nodes and planes the planes (*count and *npl are set; RX_TRUNC when either is too small, nothing made). A plane's size is the elements of one slice.
+/// The plan of the matrices of more elements than the core's held.THREAD_ELEMENTS_MAX that no stage holds on its stack. Every such value is read where it lies (an input or team plane, a placed vector, a constant table), written straight into the plane of its one reader (a team store or copy, or a store of an index form whose expression does not read that plane), computed at its readers' index or passed to a product as a view (rw_held_class: AT_READER, VIEW; no plane), or HELD: in the sample's (or the run's, or the key's) slice of a plane `hd<k>`, as a `resident` op over the value and a `table_read` lookup leaf naming the plane, made in ctx. stage->unit is what the stage the sinks belong to ranges over: RW_HELD_SAMPLE for a whole unit or a stage over the samples, RW_HELD_ONCE for a stage that runs once, RW_HELD_KEY for a stage over keys (a stage cut from a unit reads its cells at its own unit index, so its graph does not say which); every plane of the call has it, another code is refused. A carried slot of a loop is held in two planes, the carry and its next value. A factorisation made ahead of a loop that reads it, of more elements than the core's held.THREAD_ELEMENTS_MAX and of an operand that differs per sample, is held by its parts (the core's LINALG_HELD_PARTS: kind, part, plane, extent; an eigh no eigh_v reads is the kind eigh_values): one `resident` op over the factorisation and one lookup leaf per kind of plane it has a part in, in the order real (the factorisation's dtype), int32 (the status word last), work (the factorisation's dtype, read only where it is made), each plane's parts in the table's order; qr has no row and keeps the thread form. Held values share a plane only within one dtype and only when their closed intervals [made, read last] share no node, a loop counting as one node for its body. taken holds the names to avoid, one per line. made must hold nsinks nodes and planes the planes (*count and *npl are set; RX_TRUNC when either is too small, nothing made). A plane's size is the elements of one slice.
 pub const RW_HELD_SAMPLE: c_int = 0;
 /// `RW_HELD_ONCE` of raptor_wings.h.
 pub const RW_HELD_ONCE: c_int = 1;
 /// `RW_HELD_KEY` of raptor_wings.h.
 pub const RW_HELD_KEY: c_int = 2;
+/// The stage the sinks belong to: the ONE tuple rw_held_plan and rw_held_class both take, so a class a writer asks is the class the plan placed by. unit is what the stage ranges over (above); layout is how the writer lays out the stage's held planes: RW_HELD_CONTIGUOUS (the default: a slice per unit index) or RW_HELD_ELEMENT_MAJOR (element k of every index together, the stage of a writer that runs one sample per thread). box_axis is the sample axis of the thread box the sinks will be copied along, or -1 when they are not boxed; this plan takes unboxed stages only. A code that names nothing is refused, by both calls alike.
+pub const RW_HELD_CONTIGUOUS: c_int = 0;
+/// `RW_HELD_ELEMENT_MAJOR` of raptor_wings.h.
+pub const RW_HELD_ELEMENT_MAJOR: c_int = 1;
+/// `rw_held_stage` of raptor_wings.h.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct rw_held_stage {
+    /// The member `unit` of `rw_held_stage`.
+    pub unit: i32,
+    /// The member `layout` of `rw_held_stage`.
+    pub layout: i32,
+    /// The member `box_axis` of `rw_held_stage`.
+    pub box_axis: i64,
+}
 /// `RW_HELD_REAL` of raptor_wings.h.
 pub const RW_HELD_REAL: c_int = 0;
 /// `RW_HELD_BOOL` of raptor_wings.h.
@@ -317,7 +332,7 @@ pub struct rw_held_plane {
     /// The member `size` of `rw_held_plane`.
     pub size: i64,
 }
-/// The class the held plan gives node under the sinks a writer writes (the sinks rw_held_plan made, or any sinks), in *class: RW_HELD_CLASS_UNPLANNED for a value of at most held.THREAD_ELEMENTS_MAX elements or of rank below two, whose form the writer's own rules decide; IN_MEMORY, read where it lies; STRAIGHT, written into its one reader's plane (a resident's, or the slice a store or team store of the whole value writes); AT_READER, a rank-two matrix computed at each reader's index inside the reader's element loop (an elementwise op or select, a splat, a transpose at the swapped index, an outer product of two vectors as a[r] * b[c]); VIEW, a transpose a product reads, passed to the product as its view of the operand; HELD, a value that needs a plane: on sinks rw_held_plan made, a HELD value is one no resident places, which a writer refuses; FACTOR, a factorisation the thread form keeps. A node not under the sinks is refused.
+/// The class the held plan gives node under the sinks a writer writes (the sinks rw_held_plan made, or any sinks), in *class: RW_HELD_CLASS_UNPLANNED for a value of at most held.THREAD_ELEMENTS_MAX elements or of rank below two, whose form the writer's own rules decide; IN_MEMORY, read where it lies; STRAIGHT, written into its one reader's plane (a resident's, or the slice a store or team store of the whole value writes); AT_READER, a rank-two matrix computed at each reader's index inside the reader's element loop (an elementwise op or select, a splat, a transpose at the swapped index, an outer product of two vectors as a[r] * b[c]); VIEW, a transpose a product reads, passed to the product as its view of the operand; HELD, a value that needs a plane: on sinks rw_held_plan made, a HELD value is one no resident places, which a writer refuses; FACTOR, a factorisation the thread form keeps. stage is the stage rw_held_plan was given. A node not under the sinks is refused.
 pub const RW_HELD_CLASS_UNPLANNED: c_int = 0;
 /// `RW_HELD_CLASS_IN_MEMORY` of raptor_wings.h.
 pub const RW_HELD_CLASS_IN_MEMORY: c_int = 1;
@@ -377,9 +392,9 @@ extern "C" {
     /// The cut of a kernel's sinks into stages (the team stages of linear algebra, block sums and ordered scatters included), a Stages record: the whole kernel, its cut (stages, cells, keyed planes, correction planes), the refusal of an ordered accumulate the log cannot hold, or a block payload whose stages are not planned. facts is a StageFacts record (JSON). The split makes nodes in ctx on every call: on RX_TRUNC (*len set) a caller calls again with a larger buffer and reads the second call's answer.
     pub fn rw_stages(ctx: *mut rx_ctx, sinks: *const rx_node, nsinks: usize, facts: *const c_char, buf: *mut c_char, cap: usize, len: *mut usize) -> c_int;
     /// `rw_held_plan` of raptor_wings.h.
-    pub fn rw_held_plan(ctx: *mut rx_ctx, sinks: *const rx_node, nsinks: usize, unit: i32, taken: *const c_char, made: *mut rx_node, cap: usize, count: *mut usize, planes: *mut rw_held_plane, pcap: usize, npl: *mut usize) -> c_int;
+    pub fn rw_held_plan(ctx: *mut rx_ctx, sinks: *const rx_node, nsinks: usize, stage: *const rw_held_stage, taken: *const c_char, made: *mut rx_node, cap: usize, count: *mut usize, planes: *mut rw_held_plane, pcap: usize, npl: *mut usize) -> c_int;
     /// `rw_held_class` of raptor_wings.h.
-    pub fn rw_held_class(ctx: *mut rx_ctx, sinks: *const rx_node, nsinks: usize, node: rx_node, class: *mut i32) -> c_int;
+    pub fn rw_held_class(ctx: *mut rx_ctx, sinks: *const rx_node, nsinks: usize, stage: *const rw_held_stage, node: rx_node, class: *mut i32) -> c_int;
 }
 
 // raptor_wings_front.h

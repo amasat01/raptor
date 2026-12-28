@@ -2,8 +2,9 @@
 //! without a plane is AT_READER or VIEW by name, so a writer never reads a class from the absence of a plane. Oracle: the
 //! classes of the plan, worked by hand on chol(x)'s reverse stage and a product of a transpose at n = 33.
 use raptor_door::decl::{
-    rx_ctx_new, RW_HELD_CLASS_AT_READER, RW_HELD_CLASS_HELD, RW_HELD_CLASS_IN_MEMORY,
-    RW_HELD_CLASS_STRAIGHT, RW_HELD_CLASS_UNPLANNED, RW_HELD_CLASS_VIEW,
+    rw_held_stage, rx_ctx_new, RW_HELD_CLASS_AT_READER, RW_HELD_CLASS_HELD,
+    RW_HELD_CLASS_IN_MEMORY, RW_HELD_CLASS_STRAIGHT, RW_HELD_CLASS_UNPLANNED, RW_HELD_CLASS_VIEW,
+    RW_HELD_CONTIGUOUS, RW_HELD_SAMPLE,
 };
 use raptor_ir::record::Ctx;
 use raptor_ir::value::Val;
@@ -39,7 +40,12 @@ fn assign(c: &mut Ctx, name: &str, value: u32) -> u32 {
 /// The class the door answers for `node` under the sinks.
 fn class(c: &mut Ctx, sinks: &[u32], node: u32) -> i32 {
     let mut found = -1;
-    let status = unsafe { rw_held_class(c, sinks.as_ptr(), sinks.len(), node, &mut found) };
+    let stage = rw_held_stage {
+        unit: RW_HELD_SAMPLE,
+        layout: RW_HELD_CONTIGUOUS,
+        box_axis: -1,
+    };
+    let status = unsafe { rw_held_class(c, sinks.as_ptr(), sinks.len(), &stage, node, &mut found) };
     assert_eq!(status, 0, "{}", c.err.to_string_lossy());
     found
 }
@@ -395,5 +401,112 @@ fn a_value_stored_into_a_plane_the_unit_also_reads_is_held() {
         class(c, &[stored, looped], v),
         RW_HELD_CLASS_STRAIGHT,
         "a kernel with a loop"
+    );
+}
+
+/// The index `k` the kernel is given, a 32-bit integer.
+fn index_input(c: &mut Ctx) -> u32 {
+    let fields = "(('kind', 'vocab_read'), ('role', 'plane_in'), ('name', 'k'), ('quantity', None), ('wire_index', 0), ('sorted', False))";
+    c.make("Leaf", "i32", &[], None, &[], fields).unwrap()
+}
+
+/// A mutable plane `name` of the given shape, read at its prior value.
+fn mutable(c: &mut Ctx, name: &str, shape: &[i64]) -> u32 {
+    let fields = format!("(('kind', 'table_read'), ('role', 'mutable'), ('name', '{name}'))");
+    c.make("Leaf", "f64", shape, None, &[], &fields).unwrap()
+}
+
+/// Oracle: the class the door names for a vector: `y = m[k]; m = m * 2` and `m = m * 2; y = m[k]` over a vector of 128
+/// elements, in either order of the sinks: no value is a matrix, so the plan decides none of them (UNPLANNED, no plane) and
+/// the store's form, and its order against the read, are the writer's own rules.
+#[test]
+fn a_store_into_a_vector_the_kernel_reads_is_the_writer_s_to_order() {
+    for after in [false, true] {
+        for first in [true, false] {
+            let c = fresh();
+            let (m, k) = (mutable(c, "m", &[128]), index_input(c));
+            let two = real(c, 2.0);
+            let doubled = op(c, "mul", &[m, two]);
+            let read = op(c, "component_at", &[if after { doubled } else { m }, k]);
+            let (sy, sm) = (assign(c, "y", read), assign(c, "m", doubled));
+            let sinks = if first { [sy, sm] } else { [sm, sy] };
+            assert!(held_plan(c, &sinks, HeldUnit::Sample, &[])
+                .unwrap()
+                .1
+                .is_empty());
+            for node in [doubled, read] {
+                assert_eq!(
+                    class(c, &sinks, node),
+                    RW_HELD_CLASS_UNPLANNED,
+                    "after {after}, first {first}"
+                );
+            }
+        }
+    }
+}
+
+/// Oracle: R1 for a matrix, by every kind of read of its prior value: `m = 2 m` over a 33 x 33 matrix while another sink
+/// reads the prior `m` by an element read `m[k, k]`, through a transpose a product views, by an elementwise op, or in a
+/// loop's body: none of those reads is a value the plan holds ahead of the store, so the store is HELD, in either order of
+/// the sinks. And `m = 2 m; y = m[k, k]`: the doubled value read by the store and by the element read is held, one plane.
+#[test]
+fn a_store_into_a_matrix_the_unit_reads_by_any_kind_of_read_is_held() {
+    type Reader = fn(&mut Ctx, u32, u32) -> u32;
+    let readers: [(&str, Reader); 4] = [
+        ("an element read", |c, m, k| {
+            let read = op(c, "component_at", &[m, k, k]);
+            assign(c, "y", read)
+        }),
+        ("a product's view", |c, m, _| {
+            let (t, b) = (op(c, "transpose", &[m]), input(c, "b", &[N, N]));
+            let p = op(c, "mm", &[t, b]);
+            assign(c, "y", p)
+        }),
+        ("an elementwise op", |c, m, _| {
+            let b = input(c, "b", &[N, N]);
+            let sum = op(c, "add", &[m, b]);
+            assign(c, "y", sum)
+        }),
+        ("a loop's body", |c, _, _| {
+            let fields = "(('kind', 'table_read'), ('role', 'mutable'), ('name', 'm'))";
+            let rows = c
+                .make("Leaf", "f64", &[STEP_N, STEP_N], None, &[], fields)
+                .unwrap();
+            stepped(c, |c, x, _| op(c, "mv", &[rows, x]))
+        }),
+    ];
+    for (what, reader) in readers {
+        for store_last in [true, false] {
+            let c = fresh();
+            let (m, k) = (mutable(c, "m", &[N, N]), index_input(c));
+            let two = real(c, 2.0);
+            let doubled = op(c, "mul", &[m, two]);
+            let (other, store) = (reader(c, m, k), assign(c, "m", doubled));
+            let sinks = if store_last {
+                [other, store]
+            } else {
+                [store, other]
+            };
+            assert_eq!(
+                class(c, &sinks, doubled),
+                RW_HELD_CLASS_HELD,
+                "{what}, store last: {store_last}"
+            );
+        }
+    }
+    let c = fresh();
+    let (m, k) = (mutable(c, "m", &[N, N]), index_input(c));
+    let two = real(c, 2.0);
+    let doubled = op(c, "mul", &[m, two]);
+    let read = op(c, "component_at", &[doubled, k, k]);
+    let sinks = [assign(c, "m", doubled), assign(c, "y", read)];
+    assert_eq!(
+        class(c, &sinks, doubled),
+        RW_HELD_CLASS_HELD,
+        "m = 2 m; y = m[k, k]"
+    );
+    assert_eq!(
+        held_plan(c, &sinks, HeldUnit::Sample, &[]).unwrap().1.len(),
+        1
     );
 }

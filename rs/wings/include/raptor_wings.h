@@ -102,7 +102,7 @@ int rw_stages(rx_ctx* ctx, const rx_node* sinks, size_t nsinks, const char* fact
    one reader (a team store or copy, or a store of an index form whose expression does not read that plane), computed at its
    readers' index or passed to a product as a view (rw_held_class: AT_READER, VIEW; no plane), or HELD: in
    the sample's (or the run's, or the key's) slice of a plane `hd<k>`, as a `resident` op over the value and a `table_read` lookup
-   leaf naming the plane, made in ctx. unit is what the stage the sinks belong to ranges over: RW_HELD_SAMPLE for a whole unit or
+   leaf naming the plane, made in ctx. stage->unit is what the stage the sinks belong to ranges over: RW_HELD_SAMPLE for a whole unit or
    a stage over the samples, RW_HELD_ONCE for a stage that runs once, RW_HELD_KEY for a stage over keys (a stage cut from a unit
    reads its cells at its own unit index, so its graph does not say which); every plane of the call has it, another code is
    refused. A carried slot of a loop is held in two planes, the carry and its next value. A factorisation made ahead of a loop
@@ -114,10 +114,18 @@ int rw_stages(rx_ctx* ctx, const rx_node* sinks, size_t nsinks, const char* fact
    one dtype and only when their closed intervals [made, read last] share no node, a loop counting as one node for its body. taken holds the names to avoid, one per line. made must hold nsinks nodes and planes the
    planes (*count and *npl are set; RX_TRUNC when either is too small, nothing made). A plane's size is the elements of one slice. */
 enum { RW_HELD_SAMPLE = 0, RW_HELD_ONCE = 1, RW_HELD_KEY = 2 };
+/* The stage the sinks belong to: the ONE tuple rw_held_plan and rw_held_class both take, so a class a writer asks is the class
+   the plan placed by. unit is what the stage ranges over (above); layout is how the writer lays out the stage's held planes:
+   RW_HELD_CONTIGUOUS (the default: a slice per unit index) or RW_HELD_ELEMENT_MAJOR (element k of every index together, the
+   stage of a writer that runs one sample per thread). box_axis is the sample axis of the thread box the sinks will be copied
+   along, or -1 when they are not boxed; this plan takes unboxed stages only. A code that names nothing is refused, by both
+   calls alike. */
+enum { RW_HELD_CONTIGUOUS = 0, RW_HELD_ELEMENT_MAJOR = 1 };
+typedef struct { int32_t unit; int32_t layout; int64_t box_axis; } rw_held_stage;
 enum { RW_HELD_REAL = 0, RW_HELD_BOOL = 1, RW_HELD_INT32 = 2, RW_HELD_INT64 = 3, RW_HELD_UINT32 = 4, RW_HELD_UINT64 = 5 };
 enum { RW_HELD_NAME_CAP = 16 };
 typedef struct { char name[RW_HELD_NAME_CAP]; int32_t dtype; int32_t unit; int64_t size; } rw_held_plane;
-int rw_held_plan(rx_ctx* ctx, const rx_node* sinks, size_t nsinks, int32_t unit, const char* taken,
+int rw_held_plan(rx_ctx* ctx, const rx_node* sinks, size_t nsinks, const rw_held_stage* stage, const char* taken,
                  rx_node* made, size_t cap, size_t* count, rw_held_plane* planes, size_t pcap, size_t* npl);
 /* The class the held plan gives node under the sinks a writer writes (the sinks rw_held_plan made, or any sinks), in *class:
    RW_HELD_CLASS_UNPLANNED for a value of at most held.THREAD_ELEMENTS_MAX elements or of rank below two, whose form the writer's
@@ -126,10 +134,11 @@ int rw_held_plan(rx_ctx* ctx, const rx_node* sinks, size_t nsinks, int32_t unit,
    reader's element loop (an elementwise op or select, a splat, a transpose at the swapped index, an outer product of two
    vectors as a[r] * b[c]); VIEW, a transpose a product reads, passed to the product as its view of the operand; HELD, a value
    that needs a plane: on sinks rw_held_plan made, a HELD value is one no resident places, which a writer refuses; FACTOR, a
-   factorisation the thread form keeps. A node not under the sinks is refused. */
+   factorisation the thread form keeps. stage is the stage rw_held_plan was given. A node not under the sinks is refused. */
 enum { RW_HELD_CLASS_UNPLANNED = 0, RW_HELD_CLASS_IN_MEMORY = 1, RW_HELD_CLASS_STRAIGHT = 2, RW_HELD_CLASS_AT_READER = 3,
        RW_HELD_CLASS_VIEW = 4, RW_HELD_CLASS_HELD = 5, RW_HELD_CLASS_FACTOR = 6 };
-int rw_held_class(rx_ctx* ctx, const rx_node* sinks, size_t nsinks, rx_node node, int32_t* class);
+int rw_held_class(rx_ctx* ctx, const rx_node* sinks, size_t nsinks, const rw_held_stage* stage, rx_node node,
+                  int32_t* class);
 
 #ifdef __cplusplus
 }

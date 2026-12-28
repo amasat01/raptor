@@ -43,7 +43,6 @@ fn class(c: &mut Ctx, sinks: &[u32], node: u32) -> i32 {
     let stage = rw_held_stage {
         unit: RW_HELD_SAMPLE,
         layout: RW_HELD_CONTIGUOUS,
-        box_axis: -1,
     };
     let status = unsafe { rw_held_class(c, sinks.as_ptr(), sinks.len(), &stage, node, &mut found) };
     assert_eq!(status, 0, "{}", c.err.to_string_lossy());

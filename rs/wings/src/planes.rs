@@ -29,8 +29,6 @@ pub(crate) struct Planes {
     pub copy_planes: HashMap<u32, String>,
     /// The product edges that read a copy, each with the value copied and its plane: the product and the operand.
     pub copies: HashMap<(u32, usize), (u32, String)>,
-    /// Whether the held planes are a stage's over the samples, whose held `resident` ops end with the sample index.
-    pub sample: bool,
 }
 
 /// How a plane is bound in the walk.
@@ -312,36 +310,30 @@ fn held_leaf(ctx: &mut Ctx, name: &str, dtype: &str) -> Outcome<u32> {
 }
 
 /// The `resident` op placing the factorisation `value` in its held planes `parts` (name and dtype, in the order of
-/// `held::FACTOR_PLANES`): an operand of the value, then one lookup leaf per plane, then the sample index `index` when given.
-pub(crate) fn place_parts(
-    ctx: &mut Ctx,
-    value: u32,
-    parts: &[(String, String)],
-    index: Option<u32>,
-) -> Outcome<u32> {
+/// `held::FACTOR_PLANES`): an operand of the value, then one lookup leaf per plane.
+pub(crate) fn place_parts(ctx: &mut Ctx, value: u32, parts: &[(String, String)]) -> Outcome<u32> {
     let mut operands = vec![value];
     for (name, dtype) in parts {
         operands.push(held_leaf(ctx, name, dtype)?);
     }
-    operands.extend(index);
     let NodeType { dtype, shape, tag } = type_parts(ctx, value);
     let first = parts.first().map_or("", |(name, _)| name.as_str());
     let fields = format!("((\"kind\", {RESIDENT_KIND:?}), (\"literal\", {first:?}))");
     ctx.make("Op", &dtype, &shape, tag.as_deref(), &operands, &fields)
 }
 
-/// The `resident` op placing `value` in the plane `name`, bound in `form`, with the sample index `index` as its last operand
-/// when given (a held plane's slice); `original` has the type the plane's leaf is made of.
+/// The `resident` op placing `value` in the plane `name`, bound in `form`; `original` has the type the plane's leaf is made
+/// of.
 pub(crate) fn place_node(
     ctx: &mut Ctx,
     value: u32,
     original: u32,
     name: &str,
-    (form, index): (LeafForm, Option<u32>),
+    form: LeafForm,
 ) -> Outcome<u32> {
     let leaf = plane_leaf(ctx, original, name, form)?;
     let NodeType { dtype, shape, tag } = type_parts(ctx, value);
     let fields = format!("((\"kind\", {RESIDENT_KIND:?}), (\"literal\", {name:?}))");
-    let operands: Vec<u32> = [value, leaf].into_iter().chain(index).collect();
+    let operands = [value, leaf];
     ctx.make("Op", &dtype, &shape, tag.as_deref(), &operands, &fields)
 }

@@ -265,39 +265,27 @@ fn every_plane_has_the_unit_of_the_stage_it_is_planned_for() {
     );
 }
 
-/// A stage the door does not name (a unit or a layout code, or a box on an element-major stage) is refused by name by the plan
+/// A stage the door does not name (a unit or a layout code) is refused by name by the plan
 /// and by the class alike, and nothing is made: the two calls take the one stage tuple.
 #[test]
 fn a_stage_the_door_does_not_name_is_refused_by_name_by_both_calls() {
-    for (unit, layout, box_axis, words) in [
+    for (unit, layout, words) in [
         (
             7,
             0,
-            -1,
             "unit 7 is none of RW_HELD_SAMPLE (0), RW_HELD_ONCE (1) and RW_HELD_KEY (2)",
         ),
         (
             0,
             2,
-            -1,
             "layout 2 is none of RW_HELD_CONTIGUOUS (0) and RW_HELD_ELEMENT_MAJOR (1)",
-        ),
-        (
-            0,
-            1,
-            1,
-            "box_axis 1 names a thread box, and a boxed unit is planned with contiguous held planes (RW_HELD_CONTIGUOUS)",
         ),
     ] {
         let c = fresh();
         let cells = cell_vector(c);
         let sink = stored_outer(c, cells, cells);
         let before = c.nodes.len();
-        let stage = rw_held_stage {
-            unit,
-            layout,
-            box_axis,
-        };
+        let stage = rw_held_stage { unit, layout };
         let (mut made, mut count, mut npl) = ([0u32; 1], 0usize, 0usize);
         let mut planes = [unsafe { std::mem::zeroed::<raptor_door::decl::rw_held_plane>() }; 4];
         let status = unsafe {

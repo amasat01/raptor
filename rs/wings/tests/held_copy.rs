@@ -18,7 +18,6 @@ const N: i64 = 33;
 const ELEMENT_MAJOR: HeldStage = HeldStage {
     unit: HeldUnit::Sample,
     layout: HeldLayout::ElementMajor,
-    boxed: None,
 };
 
 fn fresh() -> &'static mut Ctx {
@@ -92,7 +91,6 @@ fn class(c: &mut Ctx, sinks: &[u32], layout: i32, node: u32) -> i32 {
         rw_held_stage {
             unit: RW_HELD_SAMPLE,
             layout,
-            box_axis: -1,
         },
         -1,
     );
@@ -173,7 +171,6 @@ fn a_matrix_a_product_walks_down_its_columns_is_copied_once_on_an_element_major_
             let contiguous = HeldStage {
                 unit: HeldUnit::Sample,
                 layout: HeldLayout::Contiguous,
-                boxed: None,
             };
             let (none, same) = planned(c, &sinks, contiguous);
             assert_eq!(same, before, "team {team}, left {left}");
@@ -192,10 +189,8 @@ fn a_matrix_a_product_walks_down_its_columns_is_copied_once_on_an_element_major_
             assert!(found.iter().any(|p| p.size == N * N));
             let copies = copies_of(c, &made, x);
             assert_eq!(copies.len(), 1, "team {team}, left {left}");
-            // the copy is a held resident: it names the sample whose slice it writes, last
-            let ops = &c.nodes[copies[0] as usize].ops;
-            assert_eq!(ops.len(), 3, "value, plane, sample");
-            assert!(c.table.is_a(c.nodes[ops[2] as usize].class, "SampleIndex"));
+            // the copy is a held resident: the value, then its plane's leaf
+            assert_eq!(c.nodes[copies[0] as usize].ops.len(), 2, "value, plane");
             assert_eq!(product_reads(c, &made, usize::from(!left)), copies);
             let sum_reads: Vec<u32> = under(c, &made)
                 .into_iter()

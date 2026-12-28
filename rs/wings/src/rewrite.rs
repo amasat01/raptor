@@ -7,7 +7,7 @@ use crate::construct::refs;
 use crate::is_a;
 use crate::place::{kind_of, one_index, Graph};
 use crate::plan::Slot;
-use crate::planes::{place_node, place_parts, plane_leaf, LeafForm, Planes};
+use crate::planes::{place_node, place_parts, plane_leaf, Planes};
 use crate::slots::{carries, inits, nexts};
 use crate::wide::{gather, rank};
 use raptor_ir::build::LoopParts;
@@ -166,12 +166,10 @@ impl Rewriter<'_, '_> {
         new = (self.rules.each)(self.ctx, new)?;
         if let Some(name) = self.rules.planes.of.get(&node) {
             let form = self.rules.planes.form_of(name);
-            let index = self.sample_of(form)?;
-            new = place_node(self.ctx, new, node, name, (form, index))?;
+            new = place_node(self.ctx, new, node, name, form)?;
         }
         if let Some(parts) = self.rules.planes.parts.get(&node) {
-            let index = self.sample_of(LeafForm::Held)?;
-            new = place_parts(self.ctx, new, parts, index)?;
+            new = place_parts(self.ctx, new, parts)?;
         }
         self.memo.insert(node, new);
         Ok(())
@@ -183,21 +181,9 @@ impl Rewriter<'_, '_> {
             return Ok(copy);
         }
         let form = self.rules.planes.form_of(name);
-        let index = self.sample_of(form)?;
-        let copy = place_node(self.ctx, self.done(x), x, name, (form, index))?;
+        let copy = place_node(self.ctx, self.done(x), x, name, form)?;
         self.copies.insert(x, copy);
         Ok(copy)
-    }
-
-    /// The sample index a `resident` op binding a plane of `form` ends with: the sample's, for a held plane of a stage over the
-    /// samples; none for any other.
-    fn sample_of(&mut self, form: LeafForm) -> Outcome<Option<u32>> {
-        if form != LeafForm::Held || !self.rules.planes.sample {
-            return Ok(None);
-        }
-        self.ctx
-            .make("SampleIndex", "i32", &[], None, &[], "()")
-            .map(Some)
     }
 
     /// The loop over what its inits, body and bound became; the loop itself when nothing moved.
@@ -215,8 +201,7 @@ impl Rewriter<'_, '_> {
                 new_inits[j] = if self.rules.carried.contains(&(lp, j)) {
                     plane_leaf(self.ctx, carry, name, form)?
                 } else {
-                    let index = self.sample_of(form)?;
-                    place_node(self.ctx, new_inits[j], carry, name, (form, index))?
+                    place_node(self.ctx, new_inits[j], carry, name, form)?
                 };
             }
         }
@@ -411,8 +396,7 @@ impl Rewriter<'_, '_> {
             let name = &self.rules.planes.slots[&(lp, j)];
             let form = self.rules.planes.form_of(name);
             let carry = carries(self.ctx, lp)?[j];
-            let index = self.sample_of(form)?;
-            let placed = place_node(self.ctx, value, carry, name, (form, index))?;
+            let placed = place_node(self.ctx, value, carry, name, form)?;
             self.after.insert((lp, j), placed);
         }
         Ok(())

@@ -1,17 +1,14 @@
-//! The held plan of a unit the thread box copies: every held `resident` names the sample whose slice it writes, a lane's copy
-//! names its lane, a value the same in every lane is written once in lane 0's slice, and the planes of the lanes' values keep
-//! the colours of the unboxed unit. Oracle: the rules of the boxed plan, written by hand on a kernel whose
-//! samples run in rows of 8 (`row = sample / 8`, `column = sample - row * 8`), boxed along the rows: 4 lanes, 8 samples apart.
-use raptor_door::decl::{
-    rw_held_stage, rx_ctx_free, rx_ctx_new, RW_HELD_CLASS_AT_READER, RW_HELD_CLASS_HELD,
-    RW_HELD_CONTIGUOUS, RW_HELD_SAMPLE,
-};
+//! The thread box and the held plan: a unit that holds a value is planned and written unboxed (a held `resident` names the
+//! sample whose slice it writes, the thread's own), and a unit the box copies holds nothing; a fused loop carries scalars only.
+//! Oracle: the rules written by hand on a kernel whose samples run in rows of 8 (`row = sample / 8`, `column = sample - row *
+//! 8`), boxed along the rows: 4 lanes, 8 samples apart.
+use raptor_door::decl::{rx_ctx_free, rx_ctx_new};
 use raptor_ir::record::Ctx;
 use raptor_ir::value::Val;
 use raptor_wings::boxing::{choose_box, rw_box_boxed_sinks};
 use raptor_wings::declare::rw_declare_kinds;
-use raptor_wings::held::{held_plan, rw_held_class, HeldLayout, HeldPlane, HeldStage, HeldUnit};
-use std::collections::{HashMap, HashSet};
+use raptor_wings::held::{held_plan, HeldLayout, HeldPlane, HeldStage, HeldUnit};
+use std::collections::HashMap;
 
 /// The axis of the rows, the box's.
 const ROWS: usize = 0;
@@ -74,20 +71,6 @@ impl Kernel {
             .unwrap()
     }
 
-    /// The product of two `N x N` matrices.
-    fn product(&mut self, a: u32, b: u32) -> u32 {
-        self.c
-            .make(
-                "Op",
-                "f64",
-                &[N, N],
-                None,
-                &[a, b],
-                "(('kind', 'mm'), ('literal', None))",
-            )
-            .unwrap()
-    }
-
     /// The store of the sum of a matrix into the scalar `name`.
     fn stored_sum(&mut self, name: &str, value: u32) -> u32 {
         let sum = self
@@ -136,395 +119,13 @@ impl Drop for Kernel {
     }
 }
 
-/// Every held `resident` op under the sinks: those whose first plane operand is a lookup leaf.
-fn held_residents(c: &Ctx, sinks: &[u32]) -> Vec<u32> {
-    let (mut stack, mut seen, mut found) = (sinks.to_vec(), HashSet::new(), vec![]);
-    while let Some(node) = stack.pop() {
-        if !seen.insert(node) {
-            continue;
-        }
-        let operands = &c.nodes[node as usize].ops;
-        let resident = c.str_field(node, "kind").is_ok_and(|k| k == "resident");
-        let lookup = |o: &u32| c.str_field(*o, "role").is_ok_and(|r| r == "lookup");
-        if resident && operands.get(1).is_some_and(lookup) {
-            found.push(node);
-        }
-        stack.extend(operands.iter().copied());
-    }
-    found.sort_unstable();
-    found
-}
-
-/// The plane a held resident writes: its first plane leaf's name.
-fn plane(c: &Ctx, resident: u32) -> String {
-    c.str_field(c.nodes[resident as usize].ops[1], "name")
-        .unwrap()
-}
-
-/// The samples past the thread's own that the sample index of a held resident names: 0 for the `SampleIndex` itself, `k` for
-/// `SampleIndex + k`; none when its last operand is no sample index.
-fn lane_offset(c: &Ctx, resident: u32) -> Option<i64> {
-    let index = *c.nodes[resident as usize].ops.last().unwrap();
-    let class = |n: u32| c.table.classes[c.nodes[n as usize].class].name.clone();
-    if class(index) == "SampleIndex" {
-        return Some(0);
-    }
-    let added = c.str_field(index, "kind").is_ok_and(|k| k == "add");
-    let operands = &c.nodes[index as usize].ops;
-    if !added || class(operands[0]) != "SampleIndex" {
-        return None;
-    }
-    match c.field(operands[1], "literal").ok()? {
-        raptor_ir::value::Val::Int(k) => Some(k as i64),
-        _ => None,
-    }
-}
-
-/// The planes the plan of the sinks takes, unboxed or along the box.
-fn plan(k: &mut Kernel, sinks: &[u32], boxed: Option<usize>) -> (Vec<u32>, Vec<HeldPlane>) {
+/// The sinks the plan of the stage over the samples makes, with its planes.
+fn plan(k: &mut Kernel, sinks: &[u32]) -> (Vec<u32>, Vec<HeldPlane>) {
     let stage = HeldStage {
         unit: HeldUnit::Sample,
         layout: HeldLayout::Contiguous,
-        boxed,
     };
     held_plan(k.c, sinks, stage, &[]).unwrap()
-}
-
-/// The resident over `value` under the sinks, if one places it.
-fn resident_of(c: &Ctx, sinks: &[u32], value: u32) -> Option<u32> {
-    held_residents(c, sinks)
-        .into_iter()
-        .find(|&r| c.nodes[r as usize].ops[0] == value)
-}
-
-/// The resident under the sinks over the product of the values the residents `l` and `r` place.
-fn product_resident(c: &Ctx, sinks: &[u32], l: u32, r: u32) -> Option<u32> {
-    held_residents(c, sinks)
-        .into_iter()
-        .find(|&res| c.nodes[c.nodes[res as usize].ops[0] as usize].ops[..] == [l, r])
-}
-
-/// The residents under the sinks whose value is an op of `kind`.
-fn residents_over(c: &Ctx, sinks: &[u32], kind: &str) -> Vec<u32> {
-    held_residents(c, sinks)
-        .into_iter()
-        .filter(|&r| {
-            c.str_field(c.nodes[r as usize].ops[0], "kind")
-                .is_ok_and(|k| k == kind)
-        })
-        .collect()
-}
-
-/// The lane offsets the residents name, sorted.
-fn offsets(c: &Ctx, residents: &[u32]) -> Vec<Option<i64>> {
-    let mut at: Vec<Option<i64>> = residents.iter().map(|&r| lane_offset(c, r)).collect();
-    at.sort_unstable();
-    at
-}
-
-/// Oracle: the lane's index: every held resident ends with the index of the sample whose slice it writes, the thread's own sample
-/// (the row's matrix, read twice, and the product, read twice, are held).
-#[test]
-fn a_held_value_is_placed_at_the_index_of_its_sample() {
-    let mut k = Kernel::new();
-    let b = k.filled(k.row);
-    let p = k.product(b, b);
-    let sinks = [k.stored_sum("y0", p), k.stored_sum("y1", p)];
-    let (made, found) = plan(&mut k, &sinks, None);
-    let residents = held_residents(k.c, &made);
-    assert_eq!(offsets(k.c, &residents), [Some(0), Some(0)], "{found:?}");
-}
-
-/// Oracle: the lane's index on the 4-lane box. Five values are held: the row's matrix `R`, the column's `C`, `R R`, `C C` and
-/// `(R R)(C C)`. The three of the row differ between lanes: one resident per lane each, lane `k` naming `sample + 8k`. The two
-/// of the column are the same in every lane: one resident each, at the thread's own sample, which every lane reads.
-#[test]
-fn a_lane_s_value_is_written_at_its_lane_s_sample_and_a_value_every_lane_shares_once() {
-    let mut k = Kernel::new();
-    let (by_row, by_column) = (k.filled(k.row), k.filled(k.column));
-    let lane_value = k.product(by_row, by_row);
-    let shared = k.product(by_column, by_column);
-    let both = k.product(lane_value, shared);
-    let sinks = [
-        k.stored_sum("y0", lane_value),
-        k.stored_sum("y1", both),
-        k.stored_sum("y2", shared),
-    ];
-    let (made, found) = plan(&mut k, &sinks, Some(ROWS));
-    let boxed = k.boxed(&made);
-    let residents = held_residents(k.c, &boxed);
-    let mut want = vec![Some(0); 2];
-    for lane in 0..LANES as i64 {
-        want.extend([Some(lane * STRIDE); 3]);
-    }
-    want.sort_unstable();
-    assert_eq!(offsets(k.c, &residents), want, "{found:?}");
-    let column = resident_of(k.c, &boxed, by_column).unwrap();
-    let once = product_resident(k.c, &boxed, column, column).unwrap();
-    assert_eq!(lane_offset(k.c, once), Some(0));
-}
-
-/// Oracle: the colours under the box by hand on the walk `C, A = C C, R, P = R R, Q = R C` (`C` of the column, `R` of the row; each
-/// product read once, `C` and `R` until `Q`). Unboxed, three planes: `C`; `A` then `R`; `P` then `Q`. Boxed along the rows,
-/// `C` and `A`, the same in every lane, live in lane 0's slice until every lane has read them, so each takes a plane of its
-/// own; `R`, `P` and `Q`, a lane's values, keep their unboxed overlaps, so `P` and `Q` still share: four planes, within the
-/// bound of the unboxed three plus one per shared value.
-#[test]
-fn a_boxed_unit_keeps_the_unboxed_colours_of_its_lanes_values_and_gives_a_shared_value_its_own_plane(
-) {
-    let mut k = Kernel::new();
-    let by_column = k.filled(k.column);
-    let a = k.product(by_column, by_column);
-    let y0 = k.stored_sum("y0", a);
-    let by_row = k.filled(k.row);
-    let p = k.product(by_row, by_row);
-    let y1 = k.stored_sum("y1", p);
-    let q = k.product(by_row, by_column);
-    let sinks = [y0, y1, k.stored_sum("y2", q)];
-    let (_, unboxed) = plan(&mut k, &sinks, None);
-    let (made, found) = plan(&mut k, &sinks, Some(ROWS));
-    assert_eq!(
-        (unboxed.len(), found.len()),
-        (3, 4),
-        "{unboxed:?} {found:?}"
-    );
-    let (c_at, r_at) = (
-        resident_of(k.c, &made, by_column).unwrap(),
-        resident_of(k.c, &made, by_row).unwrap(),
-    );
-    let at = |l: u32, r: u32| product_resident(k.c, &made, l, r).unwrap();
-    let (a_at, p_at, q_at) = (at(c_at, c_at), at(r_at, r_at), at(r_at, c_at));
-    let of = |resident: u32| plane(k.c, resident);
-    assert_eq!(of(p_at), of(q_at), "P and Q share: {found:?}");
-    let shared_planes = [of(c_at), of(a_at)];
-    for lane_value in [r_at, p_at, q_at] {
-        assert!(!shared_planes.contains(&of(lane_value)), "{found:?}");
-    }
-    assert_ne!(shared_planes[0], shared_planes[1]);
-}
-
-/// Oracle: the lane's index and the held factorisation's form: a factorisation of a lane's matrix that a loop reads is held in its
-/// two planes by one resident per lane, whose last operand names the lane's sample after its two plane leaves.
-#[test]
-fn a_held_factorisation_of_a_lane_s_matrix_is_written_at_its_lane_s_sample() {
-    let mut k = Kernel::new();
-    let by_row = k.filled(k.row);
-    let fields = "(('kind', 'lu'), ('literal', None))";
-    let f =
-        k.c.make("Op", "f64", &[N, N], Some("lu_factor"), &[by_row], fields)
-            .unwrap();
-    let index =
-        k.c.make(
-            "LoopIndex",
-            "int32",
-            &[],
-            None,
-            &[],
-            "(('depth', 0), ('name', '_'), ('bounds', (0, 3)))",
-        )
-        .unwrap();
-    let carry =
-        k.c.make(
-            "LoopCarry",
-            "f64",
-            &[],
-            None,
-            &[],
-            "(('depth', 0), ('slot', 0), ('name', 's'))",
-        )
-        .unwrap();
-    let rhs =
-        k.c.make(
-            "Op",
-            "f64",
-            &[N],
-            None,
-            &[carry],
-            "(('kind', 'splat'), ('literal', None))",
-        )
-        .unwrap();
-    let solved =
-        k.c.make(
-            "Op",
-            "f64",
-            &[N],
-            None,
-            &[f, rhs],
-            "(('kind', 'lu_solve'), ('literal', None))",
-        )
-        .unwrap();
-    let next =
-        k.c.make(
-            "Op",
-            "f64",
-            &[],
-            None,
-            &[solved],
-            "(('kind', 'sum'), ('literal', None))",
-        )
-        .unwrap();
-    let zero =
-        k.c.make("Const", "f64", &[], None, &[], "(('literal', 0.0),)")
-            .unwrap();
-    let parts = raptor_ir::build::LoopParts {
-        index,
-        carries: &[carry],
-        inits: &[zero],
-        nexts: &[next],
-        range: (0, 3, 1),
-        body_sinks: &[],
-        exit_cond: None,
-        exit_values: &[],
-        count: None,
-        count_tail: false,
-        dynamic: None,
-    };
-    let lp = k.c.build_loop(&parts).unwrap();
-    let value =
-        k.c.make(
-            "LoopValue",
-            "f64",
-            &[],
-            None,
-            &[lp],
-            "(('kind', 'loop_value'), ('literal', 0))",
-        )
-        .unwrap();
-    let fields = "(('kind', 'assign'), ('name', 'y'), ('role', 'mutable'))";
-    let sink =
-        k.c.make("Assign", "f64", &[], None, &[value], fields)
-            .unwrap();
-    let (made, found) = plan(&mut k, &[sink], Some(ROWS));
-    let factors = residents_over(k.c, &made, "lu");
-    assert_eq!(factors.len(), 1, "{found:?}");
-    let operands = &k.c.nodes[factors[0] as usize].ops;
-    assert_eq!(
-        operands.len(),
-        4,
-        "the factor, its REAL and INT32 leaves, its sample"
-    );
-    assert_eq!(lane_offset(k.c, factors[0]), Some(0));
-    let boxed = k.boxed(&made);
-    let per_lane: Vec<Option<i64>> = (0..LANES as i64).map(|l| Some(l * STRIDE)).collect();
-    assert_eq!(
-        offsets(k.c, &residents_over(k.c, &boxed, "lu")),
-        per_lane,
-        "{found:?}"
-    );
-}
-
-/// Every node under the sinks.
-fn every_node(c: &Ctx, sinks: &[u32]) -> Vec<u32> {
-    let (mut stack, mut seen) = (sinks.to_vec(), HashSet::new());
-    while let Some(node) = stack.pop() {
-        if seen.insert(node) {
-            stack.extend(c.nodes[node as usize].ops.iter().copied());
-        }
-    }
-    let mut found: Vec<u32> = seen.into_iter().collect();
-    found.sort_unstable();
-    found
-}
-
-/// The class the door names for `node` under the sinks on the stage over the samples, boxed along `box_axis` (-1: unboxed).
-fn class_of(c: &mut Ctx, sinks: &[u32], box_axis: i64, node: u32) -> i32 {
-    let stage = rw_held_stage {
-        unit: RW_HELD_SAMPLE,
-        layout: RW_HELD_CONTIGUOUS,
-        box_axis,
-    };
-    let mut class = -1;
-    let status = unsafe { rw_held_class(c, sinks.as_ptr(), sinks.len(), &stage, node, &mut class) };
-    assert_eq!(status, 0, "{}", c.err.to_string_lossy());
-    class
-}
-
-/// The nodes under the boxed sinks the door's class names HELD: values no resident places, which a writer refuses. The boxed
-/// sinks are the lanes' copies, so they are asked about unboxed.
-fn unplaced(c: &mut Ctx, sinks: &[u32]) -> Vec<u32> {
-    let mut found = vec![];
-    for node in every_node(c, sinks) {
-        if class_of(c, sinks, -1, node) == RW_HELD_CLASS_HELD {
-            found.push(node);
-        }
-    }
-    found
-}
-
-/// Oracle: a transpose a product reads is its view of the operand, and the operand of the column, the same in every lane, is
-/// held once at lane 0's sample: every lane's product reads the one transpose of that one resident, so no lane reads a slice
-/// nothing wrote, and the boxed sinks leave nothing unplaced.
-#[test]
-fn every_lane_views_the_one_resident_of_a_value_all_lanes_share() {
-    let mut k = Kernel::new();
-    let (by_row, by_column) = (k.filled(k.row), k.filled(k.column));
-    let shared = k.product(by_column, by_column);
-    let t =
-        k.c.make_op("transpose", &[shared], &raptor_ir::value::Val::None)
-            .unwrap();
-    let viewed = k.product(by_row, t);
-    let sinks = [k.stored_sum("y", viewed)];
-    let (made, found) = plan(&mut k, &sinks, Some(ROWS));
-    let boxed = k.boxed(&made);
-    let mut transposes = HashSet::new();
-    for node in every_node(k.c, &boxed) {
-        if k.c.str_field(node, "kind").is_ok_and(|kind| kind == "mm") {
-            let operand = k.c.nodes[node as usize].ops[1];
-            if k.c
-                .str_field(operand, "kind")
-                .is_ok_and(|kind| kind == "transpose")
-            {
-                transposes.insert(operand);
-            }
-        }
-    }
-    assert_eq!(transposes.len(), 1, "{found:?}");
-    let t = *transposes.iter().next().unwrap();
-    let resident = k.c.nodes[t as usize].ops[0];
-    assert_eq!(lane_offset(k.c, resident), Some(0), "{found:?}");
-    assert_eq!(unplaced(k.c, &boxed), Vec::<u32>::new());
-}
-
-/// Oracle: the cost of computing again, under the box: the exponential of a matrix of the column, the same in every lane, is
-/// read by each lane's own product with a matrix of the row, so computing it at its reader computes it once per lane: it is
-/// held once (one plane more than unboxed), and the boxed sinks leave nothing unplaced.
-#[test]
-fn a_value_all_lanes_share_that_is_dear_to_compute_is_held_once() {
-    let mut k = Kernel::new();
-    let (by_row, by_column) = (k.filled(k.row), k.filled(k.column));
-    let e =
-        k.c.make_op("exp", &[by_column], &raptor_ir::value::Val::None)
-            .unwrap();
-    let read =
-        k.c.make_op("mul", &[e, by_row], &raptor_ir::value::Val::None)
-            .unwrap();
-    let sinks = [k.stored_sum("y", read)];
-    let (_, unboxed) = plan(&mut k, &sinks, None);
-    let (made, found) = plan(&mut k, &sinks, Some(ROWS));
-    assert_eq!(found.len(), unboxed.len() + 1, "{unboxed:?} {found:?}");
-    let boxed = k.boxed(&made);
-    assert_eq!(unplaced(k.c, &boxed), Vec::<u32>::new());
-}
-
-/// Oracle: the class a writer asks is the class the plan placed by, as both take the one stage: the exponential of a matrix
-/// of the column read by each lane's product is computed at its reader unboxed (AT_READER) and held once along the box, so
-/// the class asked on the box's stage is HELD, the plan's, where a class asked without the box named AT_READER.
-#[test]
-fn the_class_asked_on_a_boxed_stage_is_the_class_the_plan_placed_by() {
-    let mut k = Kernel::new();
-    let (by_row, by_column) = (k.filled(k.row), k.filled(k.column));
-    let e =
-        k.c.make_op("exp", &[by_column], &raptor_ir::value::Val::None)
-            .unwrap();
-    let read =
-        k.c.make_op("mul", &[e, by_row], &raptor_ir::value::Val::None)
-            .unwrap();
-    let sinks = [k.stored_sum("y", read)];
-    let (_, unboxed) = plan(&mut k, &sinks, None);
-    let (_, boxed) = plan(&mut k, &sinks, Some(ROWS));
-    assert_eq!(boxed.len(), unboxed.len() + 1, "the box holds e");
-    assert_eq!(class_of(k.c, &sinks, -1, e), RW_HELD_CLASS_AT_READER);
-    assert_eq!(class_of(k.c, &sinks, ROWS as i64, e), RW_HELD_CLASS_HELD);
 }
 
 // fused loops: a loop that carries scalars is boxed with one vector of the lanes per slot; any other is not boxed
@@ -978,11 +579,9 @@ fn a_loop_that_carries_a_vector_or_a_matrix_is_not_boxed() {
         let left = k.looped(m, init, next);
         let sinks = [k.stored_sum("w", left)];
         assert_eq!(k.chosen(&sinks, 4), None, "{shape:?}");
-        let (made, found) = plan(&mut k, &sinks, None);
+        let (made, found) = plan(&mut k, &sinks);
         if shape == [N, N] {
             assert!(!found.is_empty(), "the 9x9 slot is held");
-            let residents = held_residents(k.c, &made);
-            assert!(residents.iter().all(|&r| lane_offset(k.c, r) == Some(0)));
         }
         let why = k.refusal(&made);
         assert!(

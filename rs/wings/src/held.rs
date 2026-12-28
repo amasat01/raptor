@@ -5,7 +5,6 @@
 //! factorisation, which the thread form keeps as its work struct, unless a loop reads it: then its parts are held, by the core's
 //! table `LINALG_HELD_PARTS`, factored once ahead of the loop and read in place by every step. Held values share planes by liveness within a class
 //! (the stage's unit, which the caller states, and the dtype); the rewrite is placement's (`rewrite.rs`), binding each held plane by a `table_read` lookup leaf.
-use crate::key_run::varying_nodes;
 use crate::place::{is_a_resident, kind_of, Graph, Kind, Use, ELEMENTWISE};
 use crate::plan::Slot;
 use crate::planes::Planes;
@@ -59,8 +58,6 @@ pub struct HeldStage {
     pub unit: HeldUnit,
     /// How the writer lays out the stage's held planes.
     pub layout: HeldLayout,
-    /// The sample axis of the thread box the sinks will be copied along, decided on these sinks; none when not boxed.
-    pub boxed: Option<usize>,
 }
 
 impl From<HeldUnit> for HeldStage {
@@ -69,7 +66,6 @@ impl From<HeldUnit> for HeldStage {
         HeldStage {
             unit,
             layout: HeldLayout::Contiguous,
-            boxed: None,
         }
     }
 }
@@ -89,17 +85,9 @@ impl HeldStage {
                 ))
             }
         };
-        let boxed = usize::try_from(stage.box_axis).ok();
-        if boxed.is_some() && layout == HeldLayout::ElementMajor {
-            return refuse(format!(
-                "box_axis {} names a thread box, and a boxed unit is planned with contiguous held planes (RW_HELD_CONTIGUOUS)",
-                stage.box_axis
-            ));
-        }
         Ok(HeldStage {
             unit: HeldUnit::of_code(stage.unit)?,
             layout,
-            boxed,
         })
     }
 }
@@ -172,9 +160,6 @@ enum Where {
     /// A factorisation: the thread form keeps its struct in the thread as its work, and its parts are read from there.
     Thread,
 }
-
-/// The nodes that differ between the lanes of the thread box the sinks will be copied along; none when they are not boxed.
-type Varying<'a> = Option<&'a HashSet<u32>>;
 
 /// The class a plane serves within one call: the IR dtype of its values (the unit is the stage's, one per call).
 type Class = String;
@@ -338,7 +323,7 @@ fn column_walks(ctx: &Ctx, graph: &Graph, stage: HeldStage, x: u32) -> R<Vec<(u3
         match kind_of(ctx, u.user)?.as_deref() {
             Some("mm") if u.k == 1 => walks.push((u.user, 1)),
             // a transpose the plan holds is read from its own element-major plane, not through the copy
-            Some("transpose") if where_of(ctx, graph, stage, None, u.user)? == Where::View => {
+            Some("transpose") if where_of(ctx, graph, stage, u.user)? == Where::View => {
                 for p in graph.users(u.user) {
                     if p.kind == Kind::Operand && p.k == 0 && is_product_read(ctx, p)? {
                         walks.push((p.user, 0));
@@ -408,9 +393,7 @@ fn unchanged_until(ctx: &Ctx, graph: &Graph, v: u32, reader: u32) -> R<bool> {
 /// writes, with every plane it reads unchanged until each reader; read by several readers, only a kind the core lists as
 /// worth computing again (`RECOMPUTED_AT_READERS`) whose operands are each read where they lie (in memory, held, a vector or a
 /// value the thread keeps), so computing it at each reader costs a few operations per element, no more than a plane's read.
-/// Under a thread box (`varying`: the nodes that differ between its lanes), a value the same in every lane that a reader
-/// differing per lane reads is read once per lane, so it counts as read several times.
-fn at_readers(ctx: &Ctx, graph: &Graph, stage: HeldStage, varying: Varying, v: u32) -> R<bool> {
+fn at_readers(ctx: &Ctx, graph: &Graph, stage: HeldStage, v: u32) -> R<bool> {
     let users = graph.users(v);
     if users.is_empty() || ctx.nodes[v as usize].shape.len() != 2 || !is_index_form(ctx, v)? {
         return Ok(false);
@@ -420,10 +403,7 @@ fn at_readers(ctx: &Ctx, graph: &Graph, stage: HeldStage, varying: Varying, v: u
             return Ok(false);
         }
     }
-    // under a thread box a value the same in every lane is read by each lane's copy of a reader that differs per lane
-    let per_lane =
-        varying.is_some_and(|set| !set.contains(&v) && users.iter().any(|u| set.contains(&u.user)));
-    if users.len() == 1 && !per_lane {
+    if users.len() == 1 {
         return Ok(true);
     }
     let recomputed = raptor_ir::consts::names("RECOMPUTED_AT_READERS").ok_or(Fault::Refused(
@@ -433,7 +413,7 @@ fn at_readers(ctx: &Ctx, graph: &Graph, stage: HeldStage, varying: Varying, v: u
         return Ok(false);
     }
     for &o in &ctx.nodes[v as usize].ops {
-        if is_planned(ctx, o) && where_of(ctx, graph, stage, varying, o)? == Where::AtReader {
+        if is_planned(ctx, o) && where_of(ctx, graph, stage, o)? == Where::AtReader {
             return Ok(false);
         }
     }
@@ -457,7 +437,6 @@ fn read_ahead_of(
     ctx: &Ctx,
     graph: &Graph,
     stage: HeldStage,
-    varying: Varying,
     v: u32,
     store: u32,
     plane: &str,
@@ -486,7 +465,7 @@ fn read_ahead_of(
                 && !own.contains(&r)
                 && at.get(&r).is_some_and(|&p| p < stored_at)
                 && is_planned(ctx, r);
-            if !ahead || where_of(ctx, graph, stage, varying, r)? != Where::Held {
+            if !ahead || where_of(ctx, graph, stage, r)? != Where::Held {
                 return Ok(false);
             }
         }
@@ -510,7 +489,7 @@ fn is_unchanged_in_memory(
     j: usize,
 ) -> R<bool> {
     let unchanged = carries(ctx, lp)?[j] == nexts(ctx, lp)?[j];
-    Ok(unchanged && where_of(ctx, graph, stage, None, inits(ctx, lp)?[j])? == Where::InMemory)
+    Ok(unchanged && where_of(ctx, graph, stage, inits(ctx, lp)?[j])? == Where::InMemory)
 }
 
 /// Whether `v` is the value a loop leaves in a slot placement put in a plane, which it is read from.
@@ -519,21 +498,6 @@ fn is_value_of_placed_slot(ctx: &Ctx, v: u32) -> R<bool> {
         return Ok(false);
     };
     is_placed_slot(ctx, ctx.nodes[v as usize].ops[0], j as usize)
-}
-
-/// Whether the node is a held `resident` op: one whose first plane operand is the lookup leaf of a held plane. Its operands are
-/// the value, then one lookup leaf per plane (one for a value, one per kind of plane for a factorisation), then, in a stage over
-/// the samples, the sample index whose slice it writes (see `raptor_wings.h`).
-pub(crate) fn is_held_resident(ctx: &Ctx, node: u32) -> R<bool> {
-    let held_leaf = |leaf: u32| -> R<bool> {
-        Ok(is_a(ctx, leaf, "Leaf")
-            && ctx.str_field(leaf, "kind")? == "table_read"
-            && ctx.str_field(leaf, "role")? == "lookup")
-    };
-    match ctx.nodes[node as usize].ops.get(1) {
-        Some(&leaf) if is_a_resident(ctx, node)? => held_leaf(leaf),
-        _ => Ok(false),
-    }
 }
 
 /// The row of `LINALG_HELD_PARTS` the factorisation `f` takes: its kind, an `eigh` none of whose readers takes its vectors being
@@ -609,7 +573,7 @@ fn held_factor(ctx: &Ctx, graph: &Graph, v: u32) -> R<Option<[i64; 3]>> {
 }
 
 /// Where the value `v` above the threshold lives (the classes are tried in order, HELD last).
-fn where_of(ctx: &Ctx, graph: &Graph, stage: HeldStage, varying: Varying, v: u32) -> R<Where> {
+fn where_of(ctx: &Ctx, graph: &Graph, stage: HeldStage, v: u32) -> R<Where> {
     let kind = kind_of(ctx, v)?;
     if kind
         .as_deref()
@@ -647,18 +611,18 @@ fn where_of(ctx: &Ctx, graph: &Graph, stage: HeldStage, varying: Varying, v: u32
         }
         if only.kind == Kind::Operand && only.k == 0 && (library || by_index) {
             let plane = ctx.str_field(only.user, "name")?;
-            if read_ahead_of(ctx, graph, stage, varying, v, only.user, &plane)? {
+            if read_ahead_of(ctx, graph, stage, v, only.user, &plane)? {
                 return Ok(Where::Straight);
             }
         }
     }
-    if at_readers(ctx, graph, stage, varying, v)? {
+    if at_readers(ctx, graph, stage, v)? {
         return Ok(Where::AtReader);
     }
     if kind.as_deref() == Some("transpose") && is_view(ctx, graph, v)? {
         let operand = ctx.nodes[v as usize].ops[0];
-        let mut fits = !is_planned(ctx, operand)
-            || where_of(ctx, graph, stage, varying, operand)? != Where::AtReader;
+        let mut fits =
+            !is_planned(ctx, operand) || where_of(ctx, graph, stage, operand)? != Where::AtReader;
         for u in graph.users(v) {
             let read = is_product_read(ctx, u)? || reads_at_index(ctx, graph, v, u)?;
             fits &= read && unchanged_until(ctx, graph, v, u.user)?;
@@ -856,12 +820,7 @@ fn one_per_value(graph: Graph, twins: &HashMap<u32, u32>) -> Graph {
 }
 
 /// The held values and slots under the sinks, each with its class and interval, one per value.
-fn entries(
-    ctx: &Ctx,
-    sinks: &[u32],
-    stage: HeldStage,
-    varying: Varying,
-) -> R<(Vec<Entry>, Graph, Copies)> {
+fn entries(ctx: &Ctx, sinks: &[u32], stage: HeldStage) -> R<(Vec<Entry>, Graph, Copies)> {
     let graph = Graph::build(ctx, sinks)?;
     let keys = keys_of(ctx, &graph)?;
     let twins = twins(ctx, &graph, &keys);
@@ -905,7 +864,7 @@ fn entries(
         if !is_planned(ctx, v) {
             continue;
         }
-        let place = where_of(ctx, &graph, stage, varying, v)?;
+        let place = where_of(ctx, &graph, stage, v)?;
         if !matches!(place, Where::Straight | Where::AtReader | Where::View) {
             homed.insert(v);
         }
@@ -1009,14 +968,11 @@ fn fresh_name(next: &mut usize, avoid: &HashSet<String>) -> String {
 }
 
 /// The planes of the entries: within each class, the lowest plane whose last interval ends before the entry's starts (R2:
-/// closed intervals, so a result never shares a plane with an operand), the entries taken by their start. Under a thread box
-/// (`varying` holds the nodes that differ between its lanes), a value the same in every lane is written once, in lane 0's
-/// slice, and read there by every lane until the last lane's last reader, past the interval of the unboxed walk: no value
-/// after it takes its plane.
+/// closed intervals, so a result never shares a plane with an operand), the entries taken by their start.
 fn coloured(
     ctx: &Ctx,
     unit: HeldUnit,
-    (graph, varying): (&Graph, Option<&HashSet<u32>>),
+    graph: &Graph,
     found: &mut [Entry],
     taken: &[String],
 ) -> R<(Planes, Vec<HeldPlane>)> {
@@ -1031,10 +987,6 @@ fn coloured(
     let mut parts: BTreeMap<(u32, usize), (String, String)> = BTreeMap::new();
     let mut open: BTreeMap<Class, Vec<(usize, usize)>> = BTreeMap::new();
     for entry in found.iter() {
-        let shared = match (entry.holder, varying) {
-            (Holder::Value(v) | Holder::Part(v, _), Some(varying)) => !varying.contains(&v),
-            _ => false,
-        };
         let colours = open.entry(entry.class.clone()).or_default();
         let at = match colours.iter().position(|&(_, end)| end < entry.interval.0) {
             Some(free) => free,
@@ -1052,7 +1004,7 @@ fn coloured(
                 colours.len() - 1
             }
         };
-        colours[at].1 = if shared { usize::MAX } else { entry.interval.1 };
+        colours[at].1 = entry.interval.1;
         let plane = &mut held[colours[at].0];
         plane.size = plane.size.max(entry.size);
         planes.held.insert(plane.name.clone());
@@ -1077,12 +1029,10 @@ fn coloured(
     Ok((planes, held))
 }
 
-/// The sinks with every held value placed in its plane, and the held planes in the order they were made. The stage's `unit`
-/// is what the stage the sinks belong to ranges over (a whole unit's sinks range over the samples): a stage cut from a unit
-/// reads the values it needs as cells at its own unit index, so its graph does not say whether that index is a sample's or a
-/// key's. Its `boxed` is the sample axis of the thread box the sinks will be copied along, decided on these sinks (none: not
-/// boxed), and its `layout` decides whether a matrix a product walks down its columns is copied. A kernel that holds nothing comes back as given with no
-/// plane.
+/// The sinks with every held value placed in its plane, and the held planes in the order they were made. `unit` is what the
+/// stage the sinks belong to ranges over (a whole unit's sinks range over the samples): a stage cut from a unit reads the
+/// values it needs as cells at its own unit index, so its graph does not say whether that index is a sample's or a key's. A kernel that holds
+/// nothing comes back as given with no plane.
 ///
 /// # Errors
 /// Refuses a held value of a dtype no plane dtype holds, and what the rewrite refuses.
@@ -1107,19 +1057,8 @@ fn planned(
     if sinks.is_empty() {
         return Ok((Planes::default(), vec![]));
     }
-    let varying = stage
-        .boxed
-        .map(|axis| varying_nodes(ctx, sinks, axis))
-        .transpose()?;
-    let (mut found, graph, copies) = entries(ctx, sinks, stage, varying.as_ref())?;
-    let (mut planes, held) = coloured(
-        ctx,
-        stage.unit,
-        (&graph, varying.as_ref()),
-        &mut found,
-        taken,
-    )?;
-    planes.sample = stage.unit == HeldUnit::Sample;
+    let (mut found, graph, copies) = entries(ctx, sinks, stage)?;
+    let (mut planes, held) = coloured(ctx, stage.unit, &graph, &mut found, taken)?;
     for (x, walks) in copies {
         let plane = planes.copy_planes[&x].clone();
         for walk in walks {
@@ -1201,21 +1140,14 @@ pub(crate) fn class_of(ctx: &Ctx, sinks: &[u32], stage: HeldStage, node: u32) ->
     if !is_planned(ctx, node) {
         return Ok(0);
     }
-    // the box the plan colours by is the stage's, so the class named is the one the plan placed by
-    let varying = stage
-        .boxed
-        .map(|axis| varying_nodes(ctx, sinks, axis))
-        .transpose()?;
-    Ok(
-        match where_of(ctx, &graph, stage, varying.as_ref(), node)? {
-            Where::InMemory => 1,
-            Where::Straight => 2,
-            Where::AtReader => 3,
-            Where::View => 4,
-            Where::Held => 5,
-            Where::Thread => 6,
-        },
-    )
+    Ok(match where_of(ctx, &graph, stage, node)? {
+        Where::InMemory => 1,
+        Where::Straight => 2,
+        Where::AtReader => 3,
+        Where::View => 4,
+        Where::Held => 5,
+        Where::Thread => 6,
+    })
 }
 
 /// The class of a node under the sinks; see `raptor_wings.h`.

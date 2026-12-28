@@ -125,6 +125,7 @@ fn plan(k: &mut Kernel, sinks: &[u32]) -> (Vec<u32>, Vec<HeldPlane>) {
         unit: HeldUnit::Sample,
         layout: HeldLayout::Contiguous,
         frame_bytes: 0,
+        stores: raptor_wings::held::HeldStores::Sliced,
     };
     let (made, planes, _) = held_plan(k.c, sinks, stage, &[]).unwrap();
     (made, planes)

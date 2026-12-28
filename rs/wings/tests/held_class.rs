@@ -2,14 +2,17 @@
 //! without a plane is AT_READER or VIEW by name, so a writer never reads a class from the absence of a plane. Oracle: the
 //! classes of the plan, worked by hand on chol(x)'s reverse stage and a product of a transpose at n = 33.
 use raptor_door::decl::{
-    rw_held_stage, rx_ctx_new, RW_HELD_CLASS_AT_READER, RW_HELD_CLASS_HELD,
-    RW_HELD_CLASS_IN_MEMORY, RW_HELD_CLASS_STRAIGHT, RW_HELD_CLASS_UNPLANNED, RW_HELD_CLASS_VIEW,
-    RW_HELD_CONTIGUOUS, RW_HELD_SAMPLE,
+    rw_held_guard, rw_held_stage, rx_ctx_new, RW_HELD_CLASS_AT_READER, RW_HELD_CLASS_HELD,
+    RW_HELD_CLASS_IN_MEMORY, RW_HELD_CLASS_SELECT_STORE, RW_HELD_CLASS_STRAIGHT,
+    RW_HELD_CLASS_UNPLANNED, RW_HELD_CLASS_VIEW, RW_HELD_CONTIGUOUS, RW_HELD_SAMPLE,
+    RW_HELD_STORES_PLAIN, RW_HELD_STORES_SLICED,
 };
 use raptor_ir::record::Ctx;
 use raptor_ir::value::Val;
 use raptor_wings::declare::rw_declare_kinds;
-use raptor_wings::held::{held_plan, rw_held_class, HeldUnit};
+use raptor_wings::held::{
+    held_plan, rw_held_class, rw_held_guard_of, HeldLayout, HeldStage, HeldStores, HeldUnit,
+};
 
 const N: i64 = 33;
 
@@ -37,14 +40,25 @@ fn assign(c: &mut Ctx, name: &str, value: u32) -> u32 {
         .unwrap()
 }
 
-/// The class the door answers for `node` under the sinks.
+/// The class the door answers for `node` under the sinks, on the default stage (stores sliced).
 fn class(c: &mut Ctx, sinks: &[u32], node: u32) -> i32 {
-    let mut found = -1;
-    let stage = rw_held_stage {
+    class_on(c, sinks, node, RW_HELD_STORES_SLICED)
+}
+
+/// The sample stage whose writer spells its whole stores as `stores` says.
+fn stage_of(stores: i32) -> rw_held_stage {
+    rw_held_stage {
         unit: RW_HELD_SAMPLE,
         layout: RW_HELD_CONTIGUOUS,
         frame_bytes: 0,
-    };
+        stores,
+    }
+}
+
+/// The class the door answers for `node` under the sinks, on a stage whose stores are as `stores` says.
+fn class_on(c: &mut Ctx, sinks: &[u32], node: u32, stores: i32) -> i32 {
+    let mut found = -1;
+    let stage = stage_of(stores);
     let status = unsafe { rw_held_class(c, sinks.as_ptr(), sinks.len(), &stage, node, &mut found) };
     assert_eq!(status, 0, "{}", c.err.to_string_lossy());
     found
@@ -509,4 +523,223 @@ fn a_store_into_a_matrix_the_unit_reads_by_any_kind_of_read_is_held() {
         held_plan(c, &sinks, HeldUnit::Sample, &[]).unwrap().1.len(),
         1
     );
+}
+
+/// A per-sample condition: the scalar input `s` above zero.
+fn per_sample(c: &mut Ctx) -> u32 {
+    let s = input(c, "s", &[]);
+    let zero = real(c, 0.0);
+    op(c, "gt", &[s, zero])
+}
+
+/// The constant `value` spread over an `N` x `N` matrix.
+fn spread(c: &mut Ctx, value: f64) -> u32 {
+    let k = real(c, value);
+    c.make_op("splat", &[k], &Val::Tuple(vec![Val::Int(i128::from(N)); 2]))
+        .unwrap()
+}
+
+/// The sample stage with plain stores, as the Rust plan takes it.
+const PLAIN: HeldStage = HeldStage {
+    unit: HeldUnit::Sample,
+    layout: HeldLayout::Contiguous,
+    frame_bytes: 0,
+    stores: HeldStores::Plain,
+};
+
+/// The guard the door answers for `node` under the sinks on a stage with plain stores, or the refusal's text.
+fn guard_on(c: &mut Ctx, sinks: &[u32], node: u32) -> Result<(u32, u32, i32), String> {
+    let mut found = rw_held_guard {
+        select: u32::MAX,
+        store: u32::MAX,
+        arm: -1,
+    };
+    let stage = stage_of(RW_HELD_STORES_PLAIN);
+    let status =
+        unsafe { rw_held_guard_of(c, sinks.as_ptr(), sinks.len(), &stage, node, &mut found) };
+    match status {
+        0 => Ok((found.select, found.store, found.arm)),
+        _ => Err(c.err.to_string_lossy().to_string()),
+    }
+}
+
+/// `y = ok ? a @ b : 0` (or `ok ? 0 : a @ b`) at n = 33 with one condition per sample: the product, the select and the
+/// store.
+fn guarded(c: &mut Ctx, product_first: bool) -> (u32, u32, u32) {
+    let (a, b) = (input(c, "a", &[N, N]), input(c, "b", &[N, N]));
+    let ok = per_sample(c);
+    let product = op(c, "mm", &[a, b]);
+    let zero = spread(c, 0.0);
+    let arms = if product_first {
+        [product, zero]
+    } else {
+        [zero, product]
+    };
+    let chosen = op(c, "select", &[ok, arms[0], arms[1]]);
+    (product, chosen, assign(c, "y", chosen))
+}
+
+/// Oracle: the shape of the Cholesky factor's forward-derivative stage, `y = ok ? a @ b : 0` with one condition per sample,
+/// by hand: the product's one reader is an arm of the select, the other arm a spread constant, and the select's one reader
+/// the whole store of `y`, which the product does not read. On a stage with plain stores the product and the select are
+/// SELECT_STORE, the guard names the select, the store and the product's arm (1 as the true arm, 2 as the false one), the
+/// plan makes no plane and counts one guarded product. On the default stage (stores sliced) the same product is HELD in a
+/// plane, as before.
+#[test]
+fn a_product_a_per_sample_select_against_a_constant_stores_whole_is_select_store_on_plain_stores() {
+    for (product_first, arm) in [(true, 1), (false, 2)] {
+        let c = fresh();
+        let (product, chosen, store) = guarded(c, product_first);
+        let sinks = [store];
+        for node in [product, chosen] {
+            assert_eq!(
+                class_on(c, &sinks, node, RW_HELD_STORES_PLAIN),
+                RW_HELD_CLASS_SELECT_STORE,
+                "arm {arm}"
+            );
+            assert_eq!(guard_on(c, &sinks, node), Ok((chosen, store, arm)));
+        }
+        let (made, planes, frame) = held_plan(c, &sinks, PLAIN, &[]).unwrap();
+        assert!(planes.is_empty(), "{planes:?}");
+        assert_eq!((made, frame.guarded), (sinks.to_vec(), 1));
+        assert_eq!(class(c, &sinks, product), RW_HELD_CLASS_HELD, "arm {arm}");
+        let (_, planes, frame) = held_plan(c, &sinks, HeldUnit::Sample, &[]).unwrap();
+        assert_eq!((planes.len(), frame.guarded), (1, 0), "arm {arm}");
+        let outside = op(c, "add", &[product, product]);
+        let why = guard_on(c, &sinks, outside).unwrap_err();
+        assert!(why.contains("not under the sinks"), "{why}");
+    }
+}
+
+/// Oracle: the guard of a node of another class is refused by name: the product's operand, and the product on a stage
+/// whose stores are sliced.
+#[test]
+fn the_guard_of_a_node_of_another_class_is_refused_by_name() {
+    let c = fresh();
+    let (product, _, store) = guarded(c, true);
+    let operand = c.nodes[product as usize].ops[0];
+    let why = guard_on(c, &[store], operand).unwrap_err();
+    assert!(
+        why.contains("not of class RW_HELD_CLASS_SELECT_STORE"),
+        "{why}"
+    );
+    let mut found = rw_held_guard {
+        select: 0,
+        store: 0,
+        arm: 0,
+    };
+    let stage = stage_of(RW_HELD_STORES_SLICED);
+    let status = unsafe { rw_held_guard_of(c, [store].as_ptr(), 1, &stage, product, &mut found) };
+    assert_ne!(status, 0);
+    let stage = stage_of(7);
+    let status = unsafe { rw_held_guard_of(c, [store].as_ptr(), 1, &stage, product, &mut found) };
+    let why = c.err.to_string_lossy().to_string();
+    assert!(status != 0 && why.contains("stores 7 is none of"), "{why}");
+}
+
+/// Oracle: each way out of the select rule, by hand, on a stage with plain stores, keeps the product HELD in a plane: a
+/// second reader of the product, an other arm that varies, a condition per element, a select read by anything but one
+/// whole store, a store into a plane the product reads, and a team store or team copy of the select (whose slice is the
+/// team's plane, not the sample's).
+#[test]
+fn a_product_a_select_does_not_take_whole_into_an_output_store_is_held() {
+    type Case = fn(&mut Ctx, u32, u32) -> (u32, Vec<u32>);
+    let cases: [(&str, Case); 8] = [
+        ("a second reader", |c, a, b| {
+            let product = op(c, "mm", &[a, b]);
+            let (ok, zero) = (per_sample(c), spread(c, 0.0));
+            let chosen = op(c, "select", &[ok, product, zero]);
+            (
+                product,
+                vec![assign(c, "y", chosen), assign(c, "z", product)],
+            )
+        }),
+        ("an other arm that varies", |c, a, b| {
+            let product = op(c, "mm", &[a, b]);
+            let ok = per_sample(c);
+            let chosen = op(c, "select", &[ok, product, a]);
+            (product, vec![assign(c, "y", chosen)])
+        }),
+        ("a condition per element", |c, a, b| {
+            let product = op(c, "mm", &[a, b]);
+            let (ok, zero) = (op(c, "gt", &[a, b]), spread(c, 0.0));
+            let chosen = op(c, "select", &[ok, product, zero]);
+            (product, vec![assign(c, "y", chosen)])
+        }),
+        ("a select read by an op", |c, a, b| {
+            let product = op(c, "mm", &[a, b]);
+            let (ok, zero) = (per_sample(c), spread(c, 0.0));
+            let chosen = op(c, "select", &[ok, product, zero]);
+            let doubled = op(c, "add", &[chosen, chosen]);
+            (product, vec![assign(c, "y", doubled)])
+        }),
+        ("a select stored twice", |c, a, b| {
+            let product = op(c, "mm", &[a, b]);
+            let (ok, zero) = (per_sample(c), spread(c, 0.0));
+            let chosen = op(c, "select", &[ok, product, zero]);
+            (
+                product,
+                vec![assign(c, "y", chosen), assign(c, "z", chosen)],
+            )
+        }),
+        ("a store into a plane the product reads", |c, _, b| {
+            let m = mutable(c, "m", &[N, N]);
+            let product = op(c, "mm", &[m, b]);
+            let (ok, zero) = (per_sample(c), spread(c, 0.0));
+            let chosen = op(c, "select", &[ok, product, zero]);
+            (product, vec![assign(c, "m", chosen)])
+        }),
+        ("a team store", |c, a, b| {
+            let product = op(c, "mm", &[a, b]);
+            let (ok, zero) = (per_sample(c), spread(c, 0.0));
+            let chosen = op(c, "select", &[ok, product, zero]);
+            (product, vec![team_sink(c, "TeamStore", chosen)])
+        }),
+        ("a team copy", |c, a, b| {
+            let product = op(c, "mm", &[a, b]);
+            let (ok, zero) = (per_sample(c), spread(c, 0.0));
+            let chosen = op(c, "select", &[ok, product, zero]);
+            (product, vec![team_sink(c, "TeamCopy", chosen)])
+        }),
+    ];
+    for (name, case) in cases {
+        let c = fresh();
+        let (a, b) = (input(c, "a", &[N, N]), input(c, "b", &[N, N]));
+        let (product, sinks) = case(c, a, b);
+        assert_eq!(
+            class_on(c, &sinks, product, RW_HELD_STORES_PLAIN),
+            RW_HELD_CLASS_HELD,
+            "{name}"
+        );
+    }
+}
+
+/// Oracle: the plan cannot see how a writer spells its stores (a compensated sum, a group's pointer outputs, a warp stage):
+/// its caller states it, and a stage whose stores are sliced keeps the product of the guarded shape HELD, the guard
+/// refused and no product counted, under both arms.
+#[test]
+fn a_stage_whose_stores_are_sliced_keeps_the_guarded_shape_held() {
+    for product_first in [true, false] {
+        let c = fresh();
+        let (product, chosen, store) = guarded(c, product_first);
+        let sinks = [store];
+        assert_eq!(
+            class_on(c, &sinks, product, RW_HELD_STORES_SLICED),
+            RW_HELD_CLASS_HELD
+        );
+        assert_ne!(
+            class_on(c, &sinks, chosen, RW_HELD_STORES_SLICED),
+            RW_HELD_CLASS_SELECT_STORE
+        );
+        let (_, planes, frame) = held_plan(c, &sinks, HeldUnit::Sample, &[]).unwrap();
+        assert_eq!((planes.len(), frame.guarded), (1, 0));
+    }
+}
+
+/// `value` stored whole into the sample's slice of the team plane `tm0_y` by a sink of class `class` (a team store or copy).
+fn team_sink(c: &mut Ctx, class: &str, value: u32) -> u32 {
+    let index = c.make("SampleIndex", "i64", &[], None, &[], "()").unwrap();
+    let fields = "(('kind', 'update'), ('role', 'plane_out'), ('name', 'tm0_y'), ('op', 'store'), ('conflict', 'unique'), ('summation', 'auto'), ('order', 'any'), ('returns_old', False), ('reduced', None), ('edge', 'unchecked'), ('axes', ()))";
+    c.make(class, "f64", &[], None, &[value, index], fields)
+        .unwrap()
 }

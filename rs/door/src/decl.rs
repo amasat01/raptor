@@ -290,10 +290,14 @@ pub const RW_HELD_SAMPLE: c_int = 0;
 pub const RW_HELD_ONCE: c_int = 1;
 /// `RW_HELD_KEY` of raptor_wings.h.
 pub const RW_HELD_KEY: c_int = 2;
-/// The stage the sinks belong to: the ONE tuple rw_held_plan and rw_held_class both take, so a class a writer asks is the class the plan placed by. unit is what the stage ranges over (above); layout is how the writer lays out the stage's held planes: RW_HELD_CONTIGUOUS (the default: a slice per unit index) or RW_HELD_ELEMENT_MAJOR (element k of every index together, the stage of a writer that runs one sample per thread). frame_bytes is what the body's frame gives the stage (0: none): a HELD value whose readers all lie in the loop body it lies in and whose life holds no point of a loop it does not lie in, not a loop's carried slot or next value nor a factorisation's part, is FRAME, its own array of the body with no resident, leaf or plane, taken in walk order while the values' bytes (summed with no reuse) and the structs of the stage's thread-form factorisations stay within frame_bytes; the value that would pass it, and every one after, is HELD in a plane. A code that names nothing, or frame_bytes other than 0 with RW_HELD_ELEMENT_MAJOR, is refused, by both calls alike. A stage that holds is never boxed: a unit the thread box copies (rw_box_boxed_sinks) holds nothing.
+/// The stage the sinks belong to: the ONE tuple rw_held_plan and rw_held_class both take, so a class a writer asks is the class the plan placed by. unit is what the stage ranges over (above); layout is how the writer lays out the stage's held planes: RW_HELD_CONTIGUOUS (the default: a slice per unit index) or RW_HELD_ELEMENT_MAJOR (element k of every index together, the stage of a writer that runs one sample per thread). frame_bytes is what the body's frame gives the stage (0: none): a HELD value whose readers all lie in the loop body it lies in and whose life holds no point of a loop it does not lie in, not a loop's carried slot or next value nor a factorisation's part, is FRAME, its own array of the body with no resident, leaf or plane, taken in walk order while the values' bytes (summed with no reuse) and the structs of the stage's thread-form factorisations stay within frame_bytes; the value that would pass it, and every one after, is HELD in a plane. A code that names nothing, or frame_bytes other than 0 with RW_HELD_ELEMENT_MAJOR, is refused, by both calls alike. stores is how the stage's writer spells its whole stores: RW_HELD_STORES_SLICED (the default: some whole store is not written as the sample's slice of its plane, as a compensated sum, a group's pointer outputs or a warp or team stage writes it) or RW_HELD_STORES_PLAIN (every whole store is the sample's slice of its plane); only a PLAIN stage has values of class SELECT_STORE (see rw_held_class). A stage that holds is never boxed: a unit the thread box copies (rw_box_boxed_sinks) holds nothing.
 pub const RW_HELD_CONTIGUOUS: c_int = 0;
 /// `RW_HELD_ELEMENT_MAJOR` of raptor_wings.h.
 pub const RW_HELD_ELEMENT_MAJOR: c_int = 1;
+/// `RW_HELD_STORES_SLICED` of raptor_wings.h.
+pub const RW_HELD_STORES_SLICED: c_int = 0;
+/// `RW_HELD_STORES_PLAIN` of raptor_wings.h.
+pub const RW_HELD_STORES_PLAIN: c_int = 1;
 /// `rw_held_stage` of raptor_wings.h.
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
@@ -304,6 +308,8 @@ pub struct rw_held_stage {
     pub layout: i32,
     /// The member `frame_bytes` of `rw_held_stage`.
     pub frame_bytes: i64,
+    /// The member `stores` of `rw_held_stage`.
+    pub stores: i32,
 }
 /// `RW_HELD_REAL` of raptor_wings.h.
 pub const RW_HELD_REAL: c_int = 0;
@@ -332,7 +338,7 @@ pub struct rw_held_plane {
     /// The member `size` of `rw_held_plane`.
     pub size: i64,
 }
-/// What rw_held_plan put in the body's frame (see rw_held_stage), in *frame when frame is not NULL: values, the FRAME values, and bytes, their bytes summed with no reuse, which the stack a writer declares for them holds.
+/// What rw_held_plan put in the body's frame (see rw_held_stage), in *frame when frame is not NULL: values, the FRAME values, and bytes, their bytes summed with no reuse, which the stack a writer declares for them holds; and guarded, the products of class SELECT_STORE, which have no plane.
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct rw_held_frame {
@@ -340,8 +346,10 @@ pub struct rw_held_frame {
     pub values: usize,
     /// The member `bytes` of `rw_held_frame`.
     pub bytes: i64,
+    /// The member `guarded` of `rw_held_frame`.
+    pub guarded: usize,
 }
-/// The class the held plan gives node under the sinks a writer writes (the sinks rw_held_plan made, or any sinks), in *class: RW_HELD_CLASS_UNPLANNED for a value of at most held.THREAD_ELEMENTS_MAX elements or of rank below two, whose form the writer's own rules decide; IN_MEMORY, read where it lies; STRAIGHT, written into its one reader's plane (a resident's, or the slice a store or team store of the whole value writes); AT_READER, a rank-two matrix computed at each reader's index inside the reader's element loop (an elementwise op or select, a splat, a transpose at the swapped index, an outer product of two vectors as a[r] * b[c]); VIEW, a transpose a product reads, passed to the product as its view of the operand; HELD, a value that needs a plane: on sinks rw_held_plan made, a HELD value is one no resident places, which a writer refuses; FACTOR, a factorisation the thread form keeps; FRAME, a value the stage's frame holds (see rw_held_stage), which no resident places and the writer declares as an array of the body where the value is made. stage is the stage rw_held_plan was given. A node not under the sinks is refused.
+/// The class the held plan gives node under the sinks a writer writes (the sinks rw_held_plan made, or any sinks), in *class: RW_HELD_CLASS_UNPLANNED for a value of at most held.THREAD_ELEMENTS_MAX elements or of rank below two, whose form the writer's own rules decide; IN_MEMORY, read where it lies; STRAIGHT, written into its one reader's plane (a resident's, or the slice a store or team store of the whole value writes); AT_READER, a rank-two matrix computed at each reader's index inside the reader's element loop (an elementwise op or select, a splat, a transpose at the swapped index, an outer product of two vectors as a[r] * b[c]); VIEW, a transpose a product reads, passed to the product as its view of the operand; HELD, a value that needs a plane: on sinks rw_held_plan made, a HELD value is one no resident places, which a writer refuses; FACTOR, a factorisation the thread form keeps; FRAME, a value the stage's frame holds (see rw_held_stage), which no resident places and the writer declares as an array of the body where the value is made; SELECT_STORE, on a stage whose stores are RW_HELD_STORES_PLAIN, a product (mm or mv) whose one use is an arm of a select whose condition has one value per sample and whose other arm is a constant of its shape or a splat of a scalar constant, the select's one use an output store of the whole value (a store or an assignment, never a team store or copy) into a plane the select does not read, and that select: neither has a plane, and the writer writes the product into the store's slice when the condition picks it and the constant otherwise (rw_held_guard_of names the select, the store and the arm). stage is the stage rw_held_plan was given. A node not under the sinks is refused.
 pub const RW_HELD_CLASS_UNPLANNED: c_int = 0;
 /// `RW_HELD_CLASS_IN_MEMORY` of raptor_wings.h.
 pub const RW_HELD_CLASS_IN_MEMORY: c_int = 1;
@@ -357,6 +365,19 @@ pub const RW_HELD_CLASS_HELD: c_int = 5;
 pub const RW_HELD_CLASS_FACTOR: c_int = 6;
 /// `RW_HELD_CLASS_FRAME` of raptor_wings.h.
 pub const RW_HELD_CLASS_FRAME: c_int = 7;
+/// `RW_HELD_CLASS_SELECT_STORE` of raptor_wings.h.
+pub const RW_HELD_CLASS_SELECT_STORE: c_int = 8;
+/// The guard of node, a product or select of class RW_HELD_CLASS_SELECT_STORE under the sinks on the stage, in *guard: select, the select; store, the store of its value; arm, 1 when the product is the select's value on a true condition, 2 on a false one. A node of any other class is refused by name.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct rw_held_guard {
+    /// The member `select` of `rw_held_guard`.
+    pub select: rx_node,
+    /// The member `store` of `rw_held_guard`.
+    pub store: rx_node,
+    /// The member `arm` of `rw_held_guard`.
+    pub arm: i32,
+}
 extern "C" {
     /// Whether the lanes of a tile may run side by side over the walk (*out is 0 or 1).
     pub fn rw_cpu_lane_form_access(ctx: *mut rx_ctx, walk: rx_walk, out: *mut c_int) -> c_int;
@@ -406,6 +427,8 @@ extern "C" {
     pub fn rw_held_plan(ctx: *mut rx_ctx, sinks: *const rx_node, nsinks: usize, stage: *const rw_held_stage, taken: *const c_char, made: *mut rx_node, cap: usize, count: *mut usize, planes: *mut rw_held_plane, pcap: usize, npl: *mut usize, frame: *mut rw_held_frame) -> c_int;
     /// `rw_held_class` of raptor_wings.h.
     pub fn rw_held_class(ctx: *mut rx_ctx, sinks: *const rx_node, nsinks: usize, stage: *const rw_held_stage, node: rx_node, class: *mut i32) -> c_int;
+    /// `rw_held_guard_of` of raptor_wings.h.
+    pub fn rw_held_guard_of(ctx: *mut rx_ctx, sinks: *const rx_node, nsinks: usize, stage: *const rw_held_stage, node: rx_node, guard: *mut rw_held_guard) -> c_int;
 }
 
 // raptor_wings_front.h

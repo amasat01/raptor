@@ -209,6 +209,7 @@ fn stage(unit: HeldUnit, frame_bytes: i64) -> HeldStage {
         unit,
         layout: HeldLayout::Contiguous,
         frame_bytes,
+        stores: raptor_wings::held::HeldStores::Sliced,
     }
 }
 
@@ -218,6 +219,7 @@ fn record(stage: HeldStage) -> rw_held_stage {
         unit: stage.unit as i32,
         layout: stage.layout as i32,
         frame_bytes: stage.frame_bytes,
+        stores: stage.stores as i32,
     }
 }
 
@@ -461,6 +463,7 @@ fn the_answer_states_the_values_in_the_frame_and_their_bytes() {
     let held = HeldFrame {
         values: 4,
         bytes: 34_848,
+        guarded: 0,
     };
     for (bytes, want) in [(FRAME, held), (0, HeldFrame::default())] {
         let mut k = Kernel::new();
@@ -474,6 +477,7 @@ fn the_answer_states_the_values_in_the_frame_and_their_bytes() {
         let mut frame = rw_held_frame {
             values: 9,
             bytes: 9,
+            guarded: 9,
         };
         let status = unsafe {
             rw_held_plan(
@@ -492,7 +496,10 @@ fn the_answer_states_the_values_in_the_frame_and_their_bytes() {
             )
         };
         assert_eq!(status, 0, "{}", k.c.err.to_string_lossy());
-        assert_eq!((frame.values, frame.bytes), (want.values, want.bytes));
+        assert_eq!(
+            (frame.values, frame.bytes, frame.guarded),
+            (want.values, want.bytes, want.guarded)
+        );
     }
 }
 
@@ -507,6 +514,7 @@ fn frame_bytes_with_element_major_planes_are_refused_by_both_calls() {
         unit: 0,
         layout: 1,
         frame_bytes: FRAME,
+        stores: raptor_door::decl::RW_HELD_STORES_SLICED,
     };
     let (mut made, mut count, mut npl) = (vec![0u32; sinks.len()], 0usize, 0usize);
     let mut planes = [unsafe { std::mem::zeroed::<rw_held_plane>() }; 4];

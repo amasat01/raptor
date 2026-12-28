@@ -12,7 +12,9 @@ use crate::rewrite::{rewritten, Rules};
 use crate::slots::{carries, inits, literal_int, nexts};
 use crate::stages::per_sample;
 use crate::{factorisations, is_a, is_library_result, is_update_of, name_of, R};
-use raptor_door::decl::{rw_held_frame, rw_held_plane, rw_held_stage, RW_HELD_NAME_CAP};
+use raptor_door::decl::{
+    rw_held_frame, rw_held_guard, rw_held_plane, rw_held_stage, RW_HELD_NAME_CAP,
+};
 use raptor_ir::door::guard;
 use raptor_ir::record::{refuse, Ctx, Fault};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -51,6 +53,16 @@ pub enum HeldLayout {
     ElementMajor = 1,
 }
 
+/// How the stage's writer spells the whole stores of its sinks.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum HeldStores {
+    /// Some whole store is not written as the sample's slice of its plane (a compensated sum, a group's pointer outputs, a
+    /// warp or team stage): the default.
+    Sliced = 0,
+    /// Every whole store is written as the sample's slice of its plane.
+    Plain = 1,
+}
+
 /// The stage the sinks belong to: the one tuple the plan and the class both take, so a class is the plan's.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct HeldStage {
@@ -61,15 +73,18 @@ pub struct HeldStage {
     /// The bytes the body's frame gives the stage's held values that stay inside one run of its iteration (with its thread-form
     /// factorisations' structs); 0: none.
     pub frame_bytes: i64,
+    /// How the stage's writer spells its whole stores.
+    pub stores: HeldStores,
 }
 
 impl From<HeldUnit> for HeldStage {
-    /// The stage over `unit` with contiguous held planes, the default.
+    /// The stage over `unit` with contiguous held planes, no frame and sliced stores, the default.
     fn from(unit: HeldUnit) -> HeldStage {
         HeldStage {
             unit,
             layout: HeldLayout::Contiguous,
             frame_bytes: 0,
+            stores: HeldStores::Sliced,
         }
     }
 }
@@ -89,10 +104,20 @@ impl HeldStage {
                 ))
             }
         };
+        let stores = match stage.stores {
+            0 => HeldStores::Sliced,
+            1 => HeldStores::Plain,
+            other => {
+                return refuse(format!(
+                "stores {other} is none of RW_HELD_STORES_SLICED (0) and RW_HELD_STORES_PLAIN (1)"
+            ))
+            }
+        };
         Ok(HeldStage {
             unit: HeldUnit::of_code(stage.unit)?,
             layout,
             frame_bytes: stage.frame_bytes,
+            stores,
         })
     }
 }
@@ -164,6 +189,21 @@ enum Where {
     Held,
     /// A factorisation: the thread form keeps its struct in the thread as its work, and its parts are read from there.
     Thread,
+    /// A product an arm of a select takes into a store's slice under one condition per sample, or that select
+    /// (`RW_HELD_CLASS_SELECT_STORE`, see `select_store`).
+    SelectStore,
+}
+
+/// The select a product is an arm of, the store of the select, and the arm: 1 when the product is the value on a true
+/// condition, 2 on a false one.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+struct Guard {
+    /// The select the product is an arm of.
+    select: u32,
+    /// The store of the select's value.
+    store: u32,
+    /// The product's operand position in the select: 1 or 2.
+    arm: usize,
 }
 
 /// The class a plane serves within one call: the IR dtype of its values (the unit is the stage's, one per call).
@@ -594,6 +634,9 @@ fn where_of(ctx: &Ctx, graph: &Graph, stage: HeldStage, v: u32) -> R<Where> {
     if is_a(ctx, v, "Leaf") || is_a(ctx, v, "TeamRead") || placed || table {
         return Ok(Where::InMemory);
     }
+    if select_store(ctx, graph, stage, v)?.is_some() {
+        return Ok(Where::SelectStore);
+    }
     if let [only] = graph.users(v) {
         if only.kind == Kind::Operand && only.k == 0 && is_a_resident(ctx, only.user)? {
             // placement put the value in a plane: it is written there, never held
@@ -637,6 +680,83 @@ fn where_of(ctx: &Ctx, graph: &Graph, stage: HeldStage, v: u32) -> R<Where> {
         }
     }
     Ok(Where::Held)
+}
+
+/// The guard of `node` when it is a product a select takes into a store, or that select: on a stage whose stores are plain,
+/// a planned `mm` or `mv` whose one use is an arm of a select whose condition has one value per sample (rank 0) and whose
+/// other arm is a constant of the select's shape or a splat of a rank-0 constant, the select's one use the value of an
+/// output store of the whole value (a store update or an assignment, never a team store or copy) into a plane the
+/// select's expression does not read (R1). The writer then writes the product's call into the store's slice when the
+/// condition picks it and the constant otherwise, so neither the product nor the select needs a plane.
+fn select_store(ctx: &Ctx, graph: &Graph, stage: HeldStage, node: u32) -> R<Option<Guard>> {
+    if stage.stores != HeldStores::Plain {
+        return Ok(None);
+    }
+    if kind_of(ctx, node)?.as_deref() == Some("select") {
+        for arm in [1, 2] {
+            let product = ctx.nodes[node as usize].ops[arm];
+            if let Some(guard) = product_guard(ctx, graph, stage, product)? {
+                if guard.select == node {
+                    return Ok(Some(guard));
+                }
+            }
+        }
+        return Ok(None);
+    }
+    product_guard(ctx, graph, stage, node)
+}
+
+/// The guard of the product `p` (see `select_store`); `stage`'s stores are plain.
+fn product_guard(ctx: &Ctx, graph: &Graph, stage: HeldStage, p: u32) -> R<Option<Guard>> {
+    let product = matches!(kind_of(ctx, p)?.as_deref(), Some("mm" | "mv"));
+    let [arm] = graph.users(p) else {
+        return Ok(None);
+    };
+    let select = arm.user;
+    let is_arm = arm.kind == Kind::Operand && (arm.k == 1 || arm.k == 2);
+    if !product
+        || !is_planned(ctx, p)
+        || !is_arm
+        || kind_of(ctx, select)?.as_deref() != Some("select")
+    {
+        return Ok(None);
+    }
+    let ops = &ctx.nodes[select as usize].ops;
+    if !ctx.nodes[ops[0] as usize].shape.is_empty() || !is_constant_of(ctx, ops[3 - arm.k], select)?
+    {
+        return Ok(None);
+    }
+    let [store] = graph.users(select) else {
+        return Ok(None);
+    };
+    // a team store or copy is an update of the store op too, but writes the team's plane, not the sample's slice
+    let team = is_a(ctx, store.user, "TeamStore") || is_a(ctx, store.user, "TeamCopy");
+    let output =
+        !team && (is_update_of(ctx, store.user, "store")? || is_a(ctx, store.user, "Assign"));
+    if store.kind != Kind::Operand || store.k != 0 || !output {
+        return Ok(None);
+    }
+    let plane = ctx.str_field(store.user, "name")?;
+    if !read_ahead_of(ctx, graph, stage, select, store.user, &plane)? {
+        return Ok(None);
+    }
+    Ok(Some(Guard {
+        select,
+        store: store.user,
+        arm: arm.k,
+    }))
+}
+
+/// Whether `arm` is one value at every element of `select`: a constant of its shape, or a splat of a rank-0 constant.
+fn is_constant_of(ctx: &Ctx, arm: u32, select: u32) -> R<bool> {
+    let shaped = ctx.nodes[arm as usize].shape == ctx.nodes[select as usize].shape;
+    if is_a(ctx, arm, "Const") {
+        return Ok(shaped);
+    }
+    let scalar = ctx.nodes[arm as usize].ops.first().copied();
+    let splat_of_constant = kind_of(ctx, arm)?.as_deref() == Some("splat")
+        && scalar.is_some_and(|k| is_a(ctx, k, "Const") && ctx.nodes[k as usize].shape.is_empty());
+    Ok(shaped && splat_of_constant)
 }
 
 /// The closed span of walk points at which the writer computes a node: where it may read the node's operands and write its value.
@@ -827,13 +947,16 @@ fn one_per_value(graph: Graph, twins: &HashMap<u32, u32>) -> Graph {
 /// The held values the body's frame holds instead of a plane.
 type Framed = HashSet<u32>;
 
-/// What a plan put in the body's frame: how many values, and their bytes summed with no reuse.
+/// What a plan put in the body's frame, how many values and their bytes summed with no reuse, and the products it gave no
+/// plane because a select takes them into a store under one condition per sample.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct HeldFrame {
     /// The values the frame holds.
     pub values: usize,
     /// Their bytes, each value its own array.
     pub bytes: i64,
+    /// The products of class `RW_HELD_CLASS_SELECT_STORE`.
+    pub guarded: usize,
 }
 
 /// The bytes one element of the dtype takes.
@@ -955,7 +1078,10 @@ fn entries(ctx: &Ctx, sinks: &[u32], stage: HeldStage) -> R<(Vec<Entry>, Graph, 
             continue;
         }
         let place = where_of(ctx, &graph, stage, v)?;
-        if !matches!(place, Where::Straight | Where::AtReader | Where::View) {
+        if !matches!(
+            place,
+            Where::Straight | Where::AtReader | Where::View | Where::SelectStore
+        ) {
             homed.insert(v);
         }
         if place == Where::Held {
@@ -1156,6 +1282,12 @@ fn planned(
         frame.values += 1;
         frame.bytes += elements(ctx, v) * element_bytes(&ctx.nodes[v as usize].dtype)?;
     }
+    for &v in &graph.order {
+        let product = matches!(kind_of(ctx, v)?.as_deref(), Some("mm" | "mv"));
+        if product && is_planned(ctx, v) && where_of(ctx, &graph, stage, v)? == Where::SelectStore {
+            frame.guarded += 1;
+        }
+    }
     let (mut planes, held) = coloured(ctx, stage.unit, &graph, &mut found, taken)?;
     for (x, walks) in copies {
         let plane = planes.copy_planes[&x].clone();
@@ -1225,14 +1357,7 @@ fn record_of(plane: &HeldPlane) -> R<rw_held_plane> {
 
 /// The class the plan gives `node` under the sinks, as the door's code (`RW_HELD_CLASS_*` of `raptor_wings.h`).
 pub(crate) fn class_of(ctx: &Ctx, sinks: &[u32], stage: HeldStage, node: u32) -> R<i32> {
-    checked(stage)?;
-    let graph = Graph::build(ctx, sinks)?;
-    let twins = twins(ctx, &graph, &keys_of(ctx, &graph)?);
-    let graph = one_per_value(graph, &twins);
-    let node = twins.get(&node).copied().unwrap_or(node);
-    if !graph.order.contains(&node) {
-        return refuse(format!("node {node} is not under the sinks"));
-    }
+    let (graph, node) = asked(ctx, sinks, stage, node)?;
     if held_factor(ctx, &graph, node)?.is_some() {
         return Ok(5);
     }
@@ -1248,6 +1373,73 @@ pub(crate) fn class_of(ctx: &Ctx, sinks: &[u32], stage: HeldStage, node: u32) ->
         Where::Held if stage.frame_bytes > 0 && entries(ctx, sinks, stage)?.3.contains(&node) => 7,
         Where::Held => 5,
         Where::Thread => 6,
+        Where::SelectStore => 8,
+    })
+}
+
+/// The walk of the sinks with one node per value, and the node that stands for `node` in it; the stage is checked and a
+/// node not under the sinks is refused.
+fn asked(ctx: &Ctx, sinks: &[u32], stage: HeldStage, node: u32) -> R<(Graph, u32)> {
+    checked(stage)?;
+    let graph = Graph::build(ctx, sinks)?;
+    let twins = twins(ctx, &graph, &keys_of(ctx, &graph)?);
+    let graph = one_per_value(graph, &twins);
+    let node = twins.get(&node).copied().unwrap_or(node);
+    if !graph.order.contains(&node) {
+        return refuse(format!("node {node} is not under the sinks"));
+    }
+    Ok((graph, node))
+}
+
+/// The select, store and arm of a node of class `RW_HELD_CLASS_SELECT_STORE`; a node of any other class is refused by name.
+fn guard_of(ctx: &Ctx, sinks: &[u32], stage: HeldStage, node: u32) -> R<Guard> {
+    let (graph, stands) = asked(ctx, sinks, stage, node)?;
+    if !is_planned(ctx, stands) {
+        return refuse(format!(
+            "node {node} is not of class RW_HELD_CLASS_SELECT_STORE"
+        ));
+    }
+    match select_store(ctx, &graph, stage, stands)? {
+        Some(guard) => Ok(guard),
+        None => refuse(format!(
+            "node {node} is not of class RW_HELD_CLASS_SELECT_STORE"
+        )),
+    }
+}
+
+/// The guard of a node of class SELECT_STORE; see `raptor_wings.h`.
+///
+/// # Safety
+/// `ctx` is a live context from the IR door, or null (then the call refuses); `sinks` holds `nsinks` nodes, `stage` and
+/// `guard` are valid for the reads and writes `raptor_wings.h` gives them.
+#[no_mangle]
+pub unsafe extern "C" fn rw_held_guard_of(
+    ctx: *mut Ctx,
+    sinks: *const u32,
+    nsinks: usize,
+    stage: *const rw_held_stage,
+    node: u32,
+    guard: *mut rw_held_guard,
+) -> i32 {
+    raptor_ir::door::guard(ctx, |ctx| {
+        if (nsinks > 0 && sinks.is_null()) || guard.is_null() {
+            return Err(Fault::BadArg("sinks or guard is NULL".into()));
+        }
+        let given = if nsinks == 0 {
+            &[][..]
+        } else {
+            unsafe { std::slice::from_raw_parts(sinks, nsinks) }
+        };
+        let found = guard_of(ctx, given, HeldStage::of_record(stage)?, node)?;
+        let arm = i32::from(found.arm == 2) + 1;
+        unsafe {
+            *guard = rw_held_guard {
+                select: found.select,
+                store: found.store,
+                arm,
+            };
+        }
+        Ok(())
     })
 }
 
@@ -1332,6 +1524,7 @@ pub unsafe extern "C" fn rw_held_plan(
                 *frame = rw_held_frame {
                     values: framed.values,
                     bytes: framed.bytes,
+                    guarded: framed.guarded,
                 };
             }
         }

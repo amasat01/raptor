@@ -289,6 +289,7 @@ fn a_stage_the_door_does_not_name_is_refused_by_name_by_both_calls() {
             unit,
             layout,
             frame_bytes: 0,
+            stores: raptor_door::decl::RW_HELD_STORES_SLICED,
         };
         let (mut made, mut count, mut npl) = ([0u32; 1], 0usize, 0usize);
         let mut planes = [unsafe { std::mem::zeroed::<raptor_door::decl::rw_held_plane>() }; 4];

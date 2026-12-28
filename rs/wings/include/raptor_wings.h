@@ -126,16 +126,22 @@ enum { RW_HELD_SAMPLE = 0, RW_HELD_ONCE = 1, RW_HELD_KEY = 2 };
    loop's carried slot or next value nor a factorisation's part, is FRAME, its own array of the body with no resident, leaf or
    plane, taken in walk order while the values' bytes (summed with no reuse) and the structs of the stage's thread-form
    factorisations stay within frame_bytes; the value that would pass it, and every one after, is HELD in a plane. A code
-   that names nothing, or frame_bytes other than 0 with RW_HELD_ELEMENT_MAJOR, is refused, by both calls alike. A stage
-   that holds is never boxed: a unit the thread box copies (rw_box_boxed_sinks) holds nothing. */
+   that names nothing, or frame_bytes other than 0 with RW_HELD_ELEMENT_MAJOR, is refused, by both calls alike. stores is
+   how the stage's writer spells its whole stores: RW_HELD_STORES_SLICED (the default: some whole store is not written as
+   the sample's slice of its plane, as a compensated sum, a group's pointer outputs or a warp or team stage writes it) or
+   RW_HELD_STORES_PLAIN (every whole store is the sample's slice of its plane); only a PLAIN stage has values of class
+   SELECT_STORE (see rw_held_class). A stage that holds is never boxed: a unit the thread box copies (rw_box_boxed_sinks)
+   holds nothing. */
 enum { RW_HELD_CONTIGUOUS = 0, RW_HELD_ELEMENT_MAJOR = 1 };
-typedef struct { int32_t unit; int32_t layout; int64_t frame_bytes; } rw_held_stage;
+enum { RW_HELD_STORES_SLICED = 0, RW_HELD_STORES_PLAIN = 1 };
+typedef struct { int32_t unit; int32_t layout; int64_t frame_bytes; int32_t stores; } rw_held_stage;
 enum { RW_HELD_REAL = 0, RW_HELD_BOOL = 1, RW_HELD_INT32 = 2, RW_HELD_INT64 = 3, RW_HELD_UINT32 = 4, RW_HELD_UINT64 = 5 };
 enum { RW_HELD_NAME_CAP = 16 };
 typedef struct { char name[RW_HELD_NAME_CAP]; int32_t dtype; int32_t unit; int64_t size; } rw_held_plane;
 /* What rw_held_plan put in the body's frame (see rw_held_stage), in *frame when frame is not NULL: values, the FRAME values,
-   and bytes, their bytes summed with no reuse, which the stack a writer declares for them holds. */
-typedef struct { size_t values; int64_t bytes; } rw_held_frame;
+   and bytes, their bytes summed with no reuse, which the stack a writer declares for them holds; and guarded, the products
+   of class SELECT_STORE, which have no plane. */
+typedef struct { size_t values; int64_t bytes; size_t guarded; } rw_held_frame;
 int rw_held_plan(rx_ctx* ctx, const rx_node* sinks, size_t nsinks, const rw_held_stage* stage, const char* taken,
                  rx_node* made, size_t cap, size_t* count, rw_held_plane* planes, size_t pcap, size_t* npl,
                  rw_held_frame* frame);
@@ -147,11 +153,24 @@ int rw_held_plan(rx_ctx* ctx, const rx_node* sinks, size_t nsinks, const rw_held
    vectors as a[r] * b[c]); VIEW, a transpose a product reads, passed to the product as its view of the operand; HELD, a value
    that needs a plane: on sinks rw_held_plan made, a HELD value is one no resident places, which a writer refuses; FACTOR, a
    factorisation the thread form keeps; FRAME, a value the stage's frame holds (see rw_held_stage), which no resident places
-   and the writer declares as an array of the body where the value is made. stage is the stage rw_held_plan was given. A node not under the sinks is refused. */
+   and the writer declares as an array of the body where the value is made; SELECT_STORE, on a stage whose stores are
+   RW_HELD_STORES_PLAIN, a product (mm or mv) whose one use is an arm of a select whose condition has one value per sample
+   and whose other arm is a constant of its shape or a splat of a scalar constant, the select's one use an output store of
+   the whole value (a store or an assignment, never a team store or copy) into a plane the select does not read, and that
+   select: neither has a plane, and the writer writes the product into the store's slice when the condition picks it and the
+   constant otherwise (rw_held_guard_of names the select, the store and the arm). stage is the stage rw_held_plan was given.
+   A node not under the sinks is refused. */
 enum { RW_HELD_CLASS_UNPLANNED = 0, RW_HELD_CLASS_IN_MEMORY = 1, RW_HELD_CLASS_STRAIGHT = 2, RW_HELD_CLASS_AT_READER = 3,
-       RW_HELD_CLASS_VIEW = 4, RW_HELD_CLASS_HELD = 5, RW_HELD_CLASS_FACTOR = 6, RW_HELD_CLASS_FRAME = 7 };
+       RW_HELD_CLASS_VIEW = 4, RW_HELD_CLASS_HELD = 5, RW_HELD_CLASS_FACTOR = 6, RW_HELD_CLASS_FRAME = 7,
+       RW_HELD_CLASS_SELECT_STORE = 8 };
 int rw_held_class(rx_ctx* ctx, const rx_node* sinks, size_t nsinks, const rw_held_stage* stage, rx_node node,
                   int32_t* class);
+/* The guard of node, a product or select of class RW_HELD_CLASS_SELECT_STORE under the sinks on the stage, in *guard: select,
+   the select; store, the store of its value; arm, 1 when the product is the select's value on a true condition, 2 on a false
+   one. A node of any other class is refused by name. */
+typedef struct { rx_node select; rx_node store; int32_t arm; } rw_held_guard;
+int rw_held_guard_of(rx_ctx* ctx, const rx_node* sinks, size_t nsinks, const rw_held_stage* stage, rx_node node,
+                     rw_held_guard* guard);
 
 #ifdef __cplusplus
 }

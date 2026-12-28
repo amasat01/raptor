@@ -19,6 +19,7 @@ const ELEMENT_MAJOR: HeldStage = HeldStage {
     unit: HeldUnit::Sample,
     layout: HeldLayout::ElementMajor,
     frame_bytes: 0,
+    stores: raptor_wings::held::HeldStores::Sliced,
 };
 
 fn fresh() -> &'static mut Ctx {
@@ -94,6 +95,7 @@ fn class(c: &mut Ctx, sinks: &[u32], layout: i32, node: u32) -> i32 {
             unit: RW_HELD_SAMPLE,
             layout,
             frame_bytes: 0,
+            stores: raptor_door::decl::RW_HELD_STORES_SLICED,
         },
         -1,
     );
@@ -175,6 +177,7 @@ fn a_matrix_a_product_walks_down_its_columns_is_copied_once_on_an_element_major_
                 unit: HeldUnit::Sample,
                 layout: HeldLayout::Contiguous,
                 frame_bytes: 0,
+                stores: raptor_wings::held::HeldStores::Sliced,
             };
             let (none, same) = planned(c, &sinks, contiguous);
             assert_eq!(same, before, "team {team}, left {left}");

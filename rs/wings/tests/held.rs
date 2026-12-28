@@ -265,7 +265,7 @@ fn every_plane_has_the_unit_of_the_stage_it_is_planned_for() {
     );
 }
 
-/// A stage the door does not name (a unit or a layout code, or a box this plan does not take) is refused by name by the plan
+/// A stage the door does not name (a unit or a layout code, or a box on an element-major stage) is refused by name by the plan
 /// and by the class alike, and nothing is made: the two calls take the one stage tuple.
 #[test]
 fn a_stage_the_door_does_not_name_is_refused_by_name_by_both_calls() {
@@ -284,9 +284,9 @@ fn a_stage_the_door_does_not_name_is_refused_by_name_by_both_calls() {
         ),
         (
             0,
-            0,
             1,
-            "box_axis 1 names a thread box, and this plan takes unboxed stages only (-1)",
+            1,
+            "box_axis 1 names a thread box, and a boxed unit is planned with contiguous held planes (RW_HELD_CONTIGUOUS)",
         ),
     ] {
         let c = fresh();
@@ -1187,8 +1187,10 @@ fn factor_planes(c: &Ctx, sinks: &[u32], found: &[HeldPlane], kind: &str) -> Vec
         let operands = &c.nodes[node as usize].ops;
         let resident = c.str_field(node, "kind").is_ok_and(|k| k == "resident");
         if resident && c.str_field(operands[0], "kind").is_ok_and(|k| k == kind) {
+            // the plane leaves are the lookup leaves after the value; the sample index follows them
             return operands[1..]
                 .iter()
+                .filter(|&&o| c.str_field(o, "role").is_ok_and(|r| r == "lookup"))
                 .map(|&leaf| {
                     let name = c.str_field(leaf, "name").unwrap();
                     found.iter().find(|p| p.name == name).unwrap().clone()

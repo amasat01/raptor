@@ -288,7 +288,9 @@ impl<'a> Eval<'a> {
             return Ok(mk(Default::default(), None, 0, true, varies));
         }
         if let Some(k) = self.kind(n) {
-            if k == "clamp_index" {
+            // a held value varies as its value: the plane leaf and the sample index its `resident` writes at do not count, so
+            // a value the same in every lane of a box is written once, at lane 0's sample
+            if k == "clamp_index" || crate::held::is_held_resident(c, n)? {
                 return Ok(self.memo[&self.ops(n)[0]].clone());
             }
             let ops: Vec<&V> = self.ops(n).iter().map(|o| &self.memo[o]).collect();

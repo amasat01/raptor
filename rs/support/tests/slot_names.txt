@@ -14,3 +14,19 @@ rw_lanes_warp_uniform	slot	the C symbol proving a value equal over an aligned ru
 a_count_is_a_positive_whole_number_of_lanes	group	a count group's size is a whole number of lanes
 a_read_at_the_lanes_own_rank_in_the_writing_phase_is_legal	group	a group lane reads its own rank's scratch element
 the_kind_lanes_is_a_grid_and_not_a_space	slot	the test that the kind word lanes names the team grid and no stage space
+lane_offset	slot	the samples past the thread's own that a box lane's held value is written at
+lane_value	slot	a value that differs between the lanes of a thread box
+a_lane_s_value_is_written_at_its_lane_s_sample_and_a_value_every_lane_shares_once	slot	a box lane's held value is written at its lane's sample, a value alike in every box lane once
+a_boxed_unit_keeps_the_unboxed_colours_of_its_lanes_values_and_gives_a_shared_value_its_own_plane	slot	a thread box keeps the unboxed planes of its box lanes' values
+a_held_factorisation_of_a_lane_s_matrix_is_written_at_its_lane_s_sample	slot	a held factorisation of a box lane's matrix is written at its lane's sample
+per_lane	slot	the sample of each box lane of a thread box
+a_value_all_lanes_share_that_is_dear_to_compute_is_held_once	slot	a value alike in every box lane, dear to compute, is held once
+every_lane_views_the_one_resident_of_a_value_all_lanes_share	slot	every box lane's product views the one resident of a value alike in every box lane
+PerLane	slot	a fused loop's slot kept as one carry per box lane
+lane_resident	slot	a box lane's held resident of a fused slot's value
+lane_values	slot	the nodes that differ between the box lanes of a thread box
+a_fused_loop_over_a_matrix_carries_each_lane_s_matrix_in_its_own_shape	slot	a fused loop carries each box lane's matrix in its own shape
+a_fused_loop_holds_each_lane_s_carry_at_its_lane_s_sample_in_the_unboxed_planes	slot	a fused loop holds each box lane's carry at its lane's sample
+every_trip_of_a_fused_loop_writes_each_lane_s_matrix_before_any_lane_reads_it	slot	every trip writes each box lane's matrix before any box lane reads it
+a_fused_loop_over_a_scalar_keeps_its_vector_of_the_lanes	slot	a fused scalar carry keeps its vector of the box lanes
+a_fused_loop_s_next_value_alike_in_every_lane_keeps_the_unboxed_planes	slot	a fused next value alike in every box lane keeps the unboxed planes

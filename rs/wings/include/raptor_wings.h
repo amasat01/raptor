@@ -28,7 +28,13 @@ int rw_loops_speculative_step(rx_ctx* ctx, rx_node loop, int* out);
 int rw_loops_flat(rx_ctx* ctx, const rx_node* nodes, size_t n, rx_node* buf, size_t cap, size_t* count);
 /* The sinks of a boxed entry: each sink once per sample of the box (lanes along sample axis `axis`, `stride` flat samples apart), as
    copies made in ctx, whose dialect must declare box_store. buf must hold nsinks * lanes nodes: otherwise RX_TRUNC with *count set
-   and nothing made. A loop result that moves along the axis is refused (it needs the core's loop constructor). */
+   and nothing made. A loop that moves along the axis is made once for the box: a scalar carried slot as one carry holding the
+   lanes' values (a vector of `lanes`, each lane reading its component), a slot of rank 1 or more as one carry per lane in the
+   slot's own shape, lane k's at the slot after the first's k, its initial and next values lane k's held `resident` ops
+   (rw_held_plan), each ending with lane k's sample; a slot of rank 1 or more the held plan does not hold in a stage over the
+   samples is refused, and so is, by name, every other kernel rw_choose_box keeps unboxed (a loop that exits, counts, commits or
+   nests, a carry that is not real, a per-sample plane of rank one or more, a mutable, a dispatch, a random draw, a sink that
+   is not a scalar write of the sample's own column). */
 int rw_box_boxed_sinks(rx_ctx* ctx, const rx_node* sinks, size_t nsinks, size_t axis, size_t lanes, int64_t stride,
                        rx_node* buf, size_t cap, size_t* count);
 /* The sinks with every least-squares node (lstsq, lstsq_gram_solve, lstsq_info) lowered to a Cholesky factor of J^T J and its solve,
@@ -105,7 +111,14 @@ int rw_stages(rx_ctx* ctx, const rx_node* sinks, size_t nsinks, const char* fact
    leaf naming the plane, made in ctx. stage->unit is what the stage the sinks belong to ranges over: RW_HELD_SAMPLE for a whole unit or
    a stage over the samples, RW_HELD_ONCE for a stage that runs once, RW_HELD_KEY for a stage over keys (a stage cut from a unit
    reads its cells at its own unit index, so its graph does not say which); every plane of the call has it, another code is
-   refused. A carried slot of a loop is held in two planes, the carry and its next value. A factorisation made ahead of a loop
+   refused. stage->box_axis is the sample axis of the thread box the sinks will be copied along (rw_box_boxed_sinks), decided
+   on these sinks, or -1 when they are not boxed: a held value that does not vary along it is written once, in lane 0's slice,
+   and read there by every lane until the box's last reader, so no value after it takes its plane; the values that vary
+   keep the unboxed colours. A held
+   `resident` op's operands are, in order: the value; one `table_read` lookup leaf per plane (one for a value, one per kind
+   of plane for a factorisation, below); and, in a stage over the samples (RW_HELD_SAMPLE), last, the sample index whose
+   slice it writes (a box copy names its lane's sample, a value the same in every lane lane 0's). A reader tells them apart
+   by class: the leaves are Leaf nodes, the index is not. A carried slot of a loop is held in two planes, the carry and its next value. A factorisation made ahead of a loop
    that reads it, of more elements than the core's held.THREAD_ELEMENTS_MAX and of an operand that differs per sample, is held by its
    parts (the core's LINALG_HELD_PARTS: kind, part, plane, extent; an eigh no eigh_v reads is the kind eigh_values): one
    `resident` op over the factorisation and one lookup leaf per kind of plane it has a part in, in the order real (the
@@ -118,8 +131,8 @@ enum { RW_HELD_SAMPLE = 0, RW_HELD_ONCE = 1, RW_HELD_KEY = 2 };
    the plan placed by. unit is what the stage ranges over (above); layout is how the writer lays out the stage's held planes:
    RW_HELD_CONTIGUOUS (the default: a slice per unit index) or RW_HELD_ELEMENT_MAJOR (element k of every index together, the
    stage of a writer that runs one sample per thread). box_axis is the sample axis of the thread box the sinks will be copied
-   along, or -1 when they are not boxed; this plan takes unboxed stages only. A code that names nothing is refused, by both
-   calls alike. */
+   along, or -1 when they are not boxed (see rw_held_plan); a boxed stage is planned with contiguous held planes. A code that
+   names nothing, or a box with RW_HELD_ELEMENT_MAJOR, is refused, by both calls alike. */
 enum { RW_HELD_CONTIGUOUS = 0, RW_HELD_ELEMENT_MAJOR = 1 };
 typedef struct { int32_t unit; int32_t layout; int64_t box_axis; } rw_held_stage;
 enum { RW_HELD_REAL = 0, RW_HELD_BOOL = 1, RW_HELD_INT32 = 2, RW_HELD_INT64 = 3, RW_HELD_UINT32 = 4, RW_HELD_UINT64 = 5 };

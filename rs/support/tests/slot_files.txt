@@ -11,3 +11,4 @@ rs/support/tests/groups.rs	a group's size and rank: group(lanes=N)
 rs/wings/include/raptor_wings.h	box lanes in a declared signature
 rs/wings/tests/door.rs	the module path lanes of the warp-form slot code
 rs/wings/tests/lanes.rs	the box record's lanes member
+rs/wings/tests/held_box.rs	box lanes of the held plan's thread box

@@ -1,6 +1,5 @@
 //! Typed reads of a walk a front end asks beyond the arguments: the type of a bound slot, the planes read at launch start, and
 //! whether a dispatch's selector is static. Owns the C doors `rx_walk_slot_type`, `rx_walk_prior`, `rx_walk_static_selector`, `rx_walk_selector_reads`, `rx_walk_access_class`, `rx_walk_accum_companions`, `rx_walk_quantity_wires` and `rx_walk_quantity_slots`.
-use crate::canon::accum_companion;
 use crate::consts::put_names;
 use crate::door::{cstr, guard, put};
 use crate::record::{badarg, refuse, Ctx, Fault};
@@ -136,18 +135,8 @@ pub unsafe extern "C" fn rx_walk_accum_companions(
     n: *mut usize,
 ) -> c_int {
     guard(ctx, |c| {
-        let walk = c.walk(walk)?;
-        let mut pairs: Vec<(String, String)> = vec![];
-        for &node in &walk.order {
-            if c.compensates(node)? {
-                let plane = c.str_field(node, "name")?;
-                let comp = accum_companion(&walk.companions, &plane)?.to_string();
-                if !pairs.iter().any(|(held, _)| *held == comp) {
-                    pairs.push((comp, plane));
-                }
-            }
-        }
-        let pairs = pairs
+        let pairs = c
+            .walk_accum_companions(walk)?
             .iter()
             .map(|(comp, plane)| text_pair(comp, Some(plane)))
             .collect::<Result<Vec<_>, _>>()?;

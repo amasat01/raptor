@@ -29,6 +29,9 @@ pub struct WalkRes {
     /// The companion planes the walk's slots state, each as `(companion plane, the plane it compensates)`: the runtime folds the
     /// companion into the plane it belongs to.
     pub companions: Vec<(String, String)>,
+    /// The companion planes of the walk's compensated accumulates, each as `(companion plane, the plane it compensates)`, in the
+    /// walk's order, once per companion: found when the walk is made, as the nodes it orders never change after.
+    pub accum_companions: Vec<(String, String)>,
     /// The index width the declaration states; `None` for a walk over no declaration.
     pub index_width: Option<IndexWidth>,
     /// The access class of the walk.
@@ -442,12 +445,24 @@ impl Ctx {
         let (fields, digest) =
             render_fields(&ordered, &spans, access, keys, listing, &prior, &finish);
         let (objs, w) = (&tr.objs, &tr.walk);
+        let order: Vec<u32> = w.order.iter().map(|&i| objs[i as usize]).collect();
+        let mut accum_companions: Vec<(String, String)> = vec![];
+        for &h in &order {
+            if self.compensates(h)? {
+                let plane = self.str_field(h, "name")?;
+                let comp = accum_companion(&declared.companions, &plane)?.to_string();
+                if !accum_companions.iter().any(|(held, _)| *held == comp) {
+                    accum_companions.push((comp, plane));
+                }
+            }
+        }
         self.walks.push(WalkRes {
             leaves: ordered,
             zeroed: layout.zeroed,
             counts: declared.counts.clone(),
             winners: declared.winners.clone(),
             companions: declared.companions.clone(),
+            accum_companions,
             index_width: declared.index_width,
             access: access.to_string(),
             finish: match finish {
@@ -463,7 +478,7 @@ impl Ctx {
                 .enumerate()
                 .map(|(i, &h)| (h, w.pos[i]))
                 .collect(),
-            order: w.order.iter().map(|&i| objs[i as usize]).collect(),
+            order,
             fields,
             digest,
         });
@@ -843,6 +858,12 @@ would share one slot; the merge is TOTAL and the disagreement is refused, never 
             || refuse(format!("walk handle {w} is not in this context")),
             Ok,
         )
+    }
+
+    /// The companion planes of the walk's compensated accumulates, as the walk found them when it was made (a walk record is
+    /// pushed once and never changed, and no node changes after it is made).
+    pub fn walk_accum_companions(&self, w: u32) -> Result<&[(String, String)], Fault> {
+        Ok(&self.walk(w)?.accum_companions)
     }
 }
 

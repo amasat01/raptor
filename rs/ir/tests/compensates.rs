@@ -92,3 +92,24 @@ fn a_summation_the_declaration_does_not_list_or_that_is_not_an_add_is_refused_be
         "{not_an_add}"
     );
 }
+
+/// Oracle: the companions of a walk are found once, when the walk is made, and every later ask reads that answer instead of
+/// scanning the walk again, so asking once per node of a deep chain costs a pass over the companions, not the walk. Two
+/// compensated accumulates into `acc` give its companion once; an answer written into the walk record afterwards is what the
+/// ask returns, so the ask does not look at the nodes.
+#[test]
+fn a_walk_finds_its_companions_once_and_every_ask_reads_them() {
+    let mut c = context();
+    let fields = "(('name', 'acc'), ('op', 'add'), ('summation', 'compensated'), ('order', 'any'), ('reduced', None))";
+    let first = c.make("Update", "f64", &[], None, &[0], fields).unwrap();
+    let second = c.make("Update", "f64", &[], None, &[0], fields).unwrap();
+    let declared = raptor_ir::canon::declared_slots(Some(
+        "(IndexWidth(bits=32), Slot(role='plane_out', name='acc_c', ttype=TensorType(shape=(), dtype='f64', tag=None), companion_of='acc'),)",
+    ))
+    .unwrap();
+    let w = c.canonical(&[first, second], &declared, None, &[]).unwrap() as u32;
+    let pair = |a: &str, b: &str| (a.to_string(), b.to_string());
+    assert_eq!(c.walk_accum_companions(w).unwrap(), [pair("acc_c", "acc")]);
+    c.walks[w as usize].accum_companions = vec![pair("stated", "acc")];
+    assert_eq!(c.walk_accum_companions(w).unwrap(), [pair("stated", "acc")]);
+}

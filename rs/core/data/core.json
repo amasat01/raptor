@@ -3937,43 +3937,103 @@
        [
         "mul",
         [
-         "ramp",
+         "sel",
          [
+          "entrywise",
           "eq",
           "a",
           "a"
          ],
-         "a"
+         [
+          "add",
+          [
+           "zero_like",
+           "a"
+          ],
+          [
+           "c",
+           1.0
+          ]
+         ],
+         [
+          "zero_like",
+          "a"
+         ]
         ],
         [
-         "ramp",
+         "sel",
          [
+          "entrywise",
           "eq",
           "b",
           "b"
          ],
-         "a"
+         [
+          "add",
+          [
+           "zero_like",
+           "b"
+          ],
+          [
+           "c",
+           1.0
+          ]
+         ],
+         [
+          "zero_like",
+          "b"
+         ]
         ]
        ],
        [
         "mul",
         [
-         "ramp",
+         "sel",
          [
+          "entrywise",
           "eq",
           "a",
           "a"
          ],
-         "a"
+         [
+          "add",
+          [
+           "zero_like",
+           "a"
+          ],
+          [
+           "c",
+           1.0
+          ]
+         ],
+         [
+          "zero_like",
+          "a"
+         ]
         ],
         [
-         "ramp",
+         "sel",
          [
+          "entrywise",
           "eq",
           "b",
           "b"
          ],
-         "a"
+         [
+          "add",
+          [
+           "zero_like",
+           "b"
+          ],
+          [
+           "c",
+           1.0
+          ]
+         ],
+         [
+          "zero_like",
+          "b"
+         ]
         ]
        ]
       ]
@@ -3995,43 +4055,103 @@
        [
         "mul",
         [
-         "ramp",
+         "sel",
          [
+          "entrywise",
           "eq",
           "a",
           "a"
          ],
-         "a"
+         [
+          "add",
+          [
+           "zero_like",
+           "a"
+          ],
+          [
+           "c",
+           1.0
+          ]
+         ],
+         [
+          "zero_like",
+          "a"
+         ]
         ],
         [
-         "ramp",
+         "sel",
          [
+          "entrywise",
           "eq",
           "b",
           "b"
          ],
-         "a"
+         [
+          "add",
+          [
+           "zero_like",
+           "b"
+          ],
+          [
+           "c",
+           1.0
+          ]
+         ],
+         [
+          "zero_like",
+          "b"
+         ]
         ]
        ],
        [
         "mul",
         [
-         "ramp",
+         "sel",
          [
+          "entrywise",
           "eq",
           "a",
           "a"
          ],
-         "a"
+         [
+          "add",
+          [
+           "zero_like",
+           "a"
+          ],
+          [
+           "c",
+           1.0
+          ]
+         ],
+         [
+          "zero_like",
+          "a"
+         ]
         ],
         [
-         "ramp",
+         "sel",
          [
+          "entrywise",
           "eq",
           "b",
           "b"
          ],
-         "a"
+         [
+          "add",
+          [
+           "zero_like",
+           "b"
+          ],
+          [
+           "c",
+           1.0
+          ]
+         ],
+         [
+          "zero_like",
+          "b"
+         ]
         ]
        ]
       ]
@@ -4055,43 +4175,103 @@
        [
         "mul",
         [
-         "ramp",
+         "sel",
          [
+          "entrywise",
           "eq",
           "a",
           "a"
          ],
-         "a"
+         [
+          "add",
+          [
+           "zero_like",
+           "a"
+          ],
+          [
+           "c",
+           1.0
+          ]
+         ],
+         [
+          "zero_like",
+          "a"
+         ]
         ],
         [
-         "ramp",
+         "sel",
          [
+          "entrywise",
           "eq",
           "b",
           "b"
          ],
-         "a"
+         [
+          "add",
+          [
+           "zero_like",
+           "b"
+          ],
+          [
+           "c",
+           1.0
+          ]
+         ],
+         [
+          "zero_like",
+          "b"
+         ]
         ]
        ],
        [
         "mul",
         [
-         "ramp",
+         "sel",
          [
+          "entrywise",
           "eq",
           "a",
           "a"
          ],
-         "a"
+         [
+          "add",
+          [
+           "zero_like",
+           "a"
+          ],
+          [
+           "c",
+           1.0
+          ]
+         ],
+         [
+          "zero_like",
+          "a"
+         ]
         ],
         [
-         "ramp",
+         "sel",
          [
+          "entrywise",
           "eq",
           "b",
           "b"
          ],
-         "a"
+         [
+          "add",
+          [
+           "zero_like",
+           "b"
+          ],
+          [
+           "c",
+           1.0
+          ]
+         ],
+         [
+          "zero_like",
+          "b"
+         ]
         ]
        ]
       ]
@@ -4113,43 +4293,103 @@
        [
         "mul",
         [
-         "ramp",
+         "sel",
          [
+          "entrywise",
           "eq",
           "a",
           "a"
          ],
-         "a"
+         [
+          "add",
+          [
+           "zero_like",
+           "a"
+          ],
+          [
+           "c",
+           1.0
+          ]
+         ],
+         [
+          "zero_like",
+          "a"
+         ]
         ],
         [
-         "ramp",
+         "sel",
          [
+          "entrywise",
           "eq",
           "b",
           "b"
          ],
-         "a"
+         [
+          "add",
+          [
+           "zero_like",
+           "b"
+          ],
+          [
+           "c",
+           1.0
+          ]
+         ],
+         [
+          "zero_like",
+          "b"
+         ]
         ]
        ],
        [
         "mul",
         [
-         "ramp",
+         "sel",
          [
+          "entrywise",
           "eq",
           "a",
           "a"
          ],
-         "a"
+         [
+          "add",
+          [
+           "zero_like",
+           "a"
+          ],
+          [
+           "c",
+           1.0
+          ]
+         ],
+         [
+          "zero_like",
+          "a"
+         ]
         ],
         [
-         "ramp",
+         "sel",
          [
+          "entrywise",
           "eq",
           "b",
           "b"
          ],
-         "a"
+         [
+          "add",
+          [
+           "zero_like",
+           "b"
+          ],
+          [
+           "c",
+           1.0
+          ]
+         ],
+         [
+          "zero_like",
+          "b"
+         ]
         ]
        ]
       ]
@@ -4582,43 +4822,103 @@
        [
         "mul",
         [
-         "ramp",
+         "sel",
          [
+          "entrywise",
           "eq",
           "a",
           "a"
          ],
-         "a"
+         [
+          "add",
+          [
+           "zero_like",
+           "a"
+          ],
+          [
+           "c",
+           1.0
+          ]
+         ],
+         [
+          "zero_like",
+          "a"
+         ]
         ],
         [
-         "ramp",
+         "sel",
          [
+          "entrywise",
           "eq",
           "b",
           "b"
          ],
-         "a"
+         [
+          "add",
+          [
+           "zero_like",
+           "b"
+          ],
+          [
+           "c",
+           1.0
+          ]
+         ],
+         [
+          "zero_like",
+          "b"
+         ]
         ]
        ],
        [
         "mul",
         [
-         "ramp",
+         "sel",
          [
+          "entrywise",
           "eq",
           "a",
           "a"
          ],
-         "a"
+         [
+          "add",
+          [
+           "zero_like",
+           "a"
+          ],
+          [
+           "c",
+           1.0
+          ]
+         ],
+         [
+          "zero_like",
+          "a"
+         ]
         ],
         [
-         "ramp",
+         "sel",
          [
+          "entrywise",
           "eq",
           "b",
           "b"
          ],
-         "a"
+         [
+          "add",
+          [
+           "zero_like",
+           "b"
+          ],
+          [
+           "c",
+           1.0
+          ]
+         ],
+         [
+          "zero_like",
+          "b"
+         ]
         ]
        ]
       ]
@@ -4641,43 +4941,103 @@
        [
         "mul",
         [
-         "ramp",
+         "sel",
          [
+          "entrywise",
           "eq",
           "a",
           "a"
          ],
-         "a"
+         [
+          "add",
+          [
+           "zero_like",
+           "a"
+          ],
+          [
+           "c",
+           1.0
+          ]
+         ],
+         [
+          "zero_like",
+          "a"
+         ]
         ],
         [
-         "ramp",
+         "sel",
          [
+          "entrywise",
           "eq",
           "b",
           "b"
          ],
-         "a"
+         [
+          "add",
+          [
+           "zero_like",
+           "b"
+          ],
+          [
+           "c",
+           1.0
+          ]
+         ],
+         [
+          "zero_like",
+          "b"
+         ]
         ]
        ],
        [
         "mul",
         [
-         "ramp",
+         "sel",
          [
+          "entrywise",
           "eq",
           "a",
           "a"
          ],
-         "a"
+         [
+          "add",
+          [
+           "zero_like",
+           "a"
+          ],
+          [
+           "c",
+           1.0
+          ]
+         ],
+         [
+          "zero_like",
+          "a"
+         ]
         ],
         [
-         "ramp",
+         "sel",
          [
+          "entrywise",
           "eq",
           "b",
           "b"
          ],
-         "a"
+         [
+          "add",
+          [
+           "zero_like",
+           "b"
+          ],
+          [
+           "c",
+           1.0
+          ]
+         ],
+         [
+          "zero_like",
+          "b"
+         ]
         ]
        ]
       ]
@@ -4702,43 +5062,103 @@
        [
         "mul",
         [
-         "ramp",
+         "sel",
          [
+          "entrywise",
           "eq",
           "a",
           "a"
          ],
-         "a"
+         [
+          "add",
+          [
+           "zero_like",
+           "a"
+          ],
+          [
+           "c",
+           1.0
+          ]
+         ],
+         [
+          "zero_like",
+          "a"
+         ]
         ],
         [
-         "ramp",
+         "sel",
          [
+          "entrywise",
           "eq",
           "b",
           "b"
          ],
-         "a"
+         [
+          "add",
+          [
+           "zero_like",
+           "b"
+          ],
+          [
+           "c",
+           1.0
+          ]
+         ],
+         [
+          "zero_like",
+          "b"
+         ]
         ]
        ],
        [
         "mul",
         [
-         "ramp",
+         "sel",
          [
+          "entrywise",
           "eq",
           "a",
           "a"
          ],
-         "a"
+         [
+          "add",
+          [
+           "zero_like",
+           "a"
+          ],
+          [
+           "c",
+           1.0
+          ]
+         ],
+         [
+          "zero_like",
+          "a"
+         ]
         ],
         [
-         "ramp",
+         "sel",
          [
+          "entrywise",
           "eq",
           "b",
           "b"
          ],
-         "a"
+         [
+          "add",
+          [
+           "zero_like",
+           "b"
+          ],
+          [
+           "c",
+           1.0
+          ]
+         ],
+         [
+          "zero_like",
+          "b"
+         ]
         ]
        ]
       ]
@@ -4761,43 +5181,103 @@
        [
         "mul",
         [
-         "ramp",
+         "sel",
          [
+          "entrywise",
           "eq",
           "a",
           "a"
          ],
-         "a"
+         [
+          "add",
+          [
+           "zero_like",
+           "a"
+          ],
+          [
+           "c",
+           1.0
+          ]
+         ],
+         [
+          "zero_like",
+          "a"
+         ]
         ],
         [
-         "ramp",
+         "sel",
          [
+          "entrywise",
           "eq",
           "b",
           "b"
          ],
-         "a"
+         [
+          "add",
+          [
+           "zero_like",
+           "b"
+          ],
+          [
+           "c",
+           1.0
+          ]
+         ],
+         [
+          "zero_like",
+          "b"
+         ]
         ]
        ],
        [
         "mul",
         [
-         "ramp",
+         "sel",
          [
+          "entrywise",
           "eq",
           "a",
           "a"
          ],
-         "a"
+         [
+          "add",
+          [
+           "zero_like",
+           "a"
+          ],
+          [
+           "c",
+           1.0
+          ]
+         ],
+         [
+          "zero_like",
+          "a"
+         ]
         ],
         [
-         "ramp",
+         "sel",
          [
+          "entrywise",
           "eq",
           "b",
           "b"
          ],
-         "a"
+         [
+          "add",
+          [
+           "zero_like",
+           "b"
+          ],
+          [
+           "c",
+           1.0
+          ]
+         ],
+         [
+          "zero_like",
+          "b"
+         ]
         ]
        ]
       ]

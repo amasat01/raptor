@@ -162,3 +162,132 @@ fn on_integer_plane_values_the_keeping_extrema_are_typed_as_max_and_min() {
         assert_eq!(typed(got), typed(want), "{kind}");
     }
 }
+
+/// The entries of node `h` in row-major order, its leaves read from `at` (each the value of the nodes' shape), checked to be
+/// as many as the node's declared shape holds: a node whose type says fewer entries than it selects is refused here.
+fn entries(ctx: &Ctx, h: u32, at: &HashMap<String, Vec<f64>>) -> Vec<f64> {
+    let node = ctx.node(h).unwrap();
+    let ops: Vec<Vec<f64>> = node.ops.iter().map(|&o| entries(ctx, o, at)).collect();
+    let size: usize = node.shape.iter().map(|&d| d as usize).product();
+    let wide = ops.iter().map(Vec::len).max().unwrap_or(1);
+    let at_k = |x: &Vec<f64>, k: usize| if x.len() == 1 { x[0] } else { x[k] };
+    let each = |f: &dyn Fn(&[f64]) -> f64| -> Vec<f64> {
+        (0..wide)
+            .map(|k| f(&ops.iter().map(|x| at_k(x, k)).collect::<Vec<_>>()))
+            .collect()
+    };
+    let truth = |b: bool| if b { 1.0 } else { 0.0 };
+    let out = match ctx.table.classes[node.class].name.as_str() {
+        "Leaf" => at[&ctx.str_field(h, "name").unwrap()].clone(),
+        "Const" => match ctx.field(h, "literal").unwrap() {
+            Val::Float(x) => vec![x],
+            other => panic!("a constant of {other:?}"),
+        },
+        "Select" => each(&|v| if v[0] != 0.0 { v[1] } else { v[2] }),
+        "Op" => match ctx.str_field(h, "kind").unwrap().as_str() {
+            "splat" => vec![ops[0][0]; size],
+            "vec" => ops.iter().map(|x| x[0]).collect(),
+            "component" => {
+                let shape = &ctx.node(node.ops[0]).unwrap().shape;
+                let flat = match ctx.field(h, "literal").unwrap() {
+                    Val::Int(k) => k as usize,
+                    Val::Tuple(ix) => ix.iter().zip(shape).fold(0, |acc, (i, &d)| match i {
+                        Val::Int(i) => acc * d as usize + *i as usize,
+                        other => panic!("an index of {other:?}"),
+                    }),
+                    other => panic!("a component at {other:?}"),
+                };
+                vec![ops[0][flat]]
+            }
+            "le" => each(&|v| truth(v[0] <= v[1])),
+            "eq" => each(&|v| truth(v[0] == v[1])),
+            "mul" => each(&|v| v[0] * v[1]),
+            "div" => each(&|v| v[0] / v[1]),
+            "add" => each(&|v| v[0] + v[1]),
+            other => panic!("an op of kind {other}"),
+        },
+        other => panic!("a node of class {other}"),
+    };
+    assert_eq!(
+        out.len(),
+        size.max(1),
+        "node {h} of shape {:?} holds {} entries",
+        node.shape,
+        out.len()
+    );
+    out
+}
+
+/// What the rule of `table` gives `kind(a, b)` over 2 x 2 operands: each operand's cotangent for a seed of ones, or the
+/// result's tangent for operand tangents of ones and tens.
+fn matrix_derivative(table: &str, kind: &str, a: [f64; 4], b: [f64; 4]) -> Vec<Vec<f64>> {
+    let mut ctx = Ctx::new().unwrap();
+    let square = |ctx: &mut Ctx, name: &str| {
+        ctx.make("Leaf", "f64", &[2, 2], None, &[], &leaf_fields(name))
+            .unwrap()
+    };
+    let (x, y) = (square(&mut ctx, "a"), square(&mut ctx, "b"));
+    let n = ctx.make_op(kind, &[x, y], &Val::None).unwrap();
+    let mut bound = vec![("n".to_string(), n), ("a".into(), x), ("b".into(), y)];
+    if table == "bin_vjp" {
+        bound.push(("g".into(), square(&mut ctx, "g")));
+    } else {
+        bound.push(("ta".into(), square(&mut ctx, "ta")));
+        bound.push(("tb".into(), square(&mut ctx, "tb")));
+    }
+    let roots = ctx.rule_factor(table, kind, &bound, &[]).unwrap();
+    let at: HashMap<String, Vec<f64>> = [
+        ("a", a.to_vec()),
+        ("b", b.to_vec()),
+        ("g", vec![1.0; 4]),
+        ("ta", vec![1.0; 4]),
+        ("tb", vec![10.0; 4]),
+    ]
+    .into_iter()
+    .map(|(k, v)| (k.to_string(), v))
+    .collect();
+    let parts: Vec<Vec<f64>> = roots.iter().map(|&r| entries(&ctx, r, &at)).collect();
+    if table == "bin_vjp" {
+        return parts.iter().skip(1).step_by(2).cloned().collect();
+    }
+    vec![(0..4).map(|k| parts.iter().map(|p| p[k]).sum()).collect()]
+}
+
+/// Oracle, by hand, entry by entry over `a = [1, NaN, inf, 4]`, `b = [2, 3, 5, -inf]`: an ordinary pair sends the derivative
+/// to the operand returned, a missing entry makes every derivative of that entry missing, an infinite entry is returned
+/// with its derivative; and every node the rule yields holds as many entries as its type says.
+#[test]
+fn over_matrices_each_entry_has_its_derivative_and_every_node_its_shape() {
+    let nan = f64::NAN;
+    let (a, b) = (
+        [1.0, nan, f64::INFINITY, 4.0],
+        [2.0, 3.0, 5.0, f64::NEG_INFINITY],
+    );
+    let cases = [
+        (
+            "maximum",
+            [vec![0.0, nan, 1.0, 1.0], vec![1.0, nan, 0.0, 0.0]],
+            vec![10.0, nan, 1.0, 1.0],
+        ),
+        (
+            "minimum",
+            [vec![1.0, nan, 0.0, 0.0], vec![0.0, nan, 1.0, 1.0]],
+            vec![1.0, nan, 10.0, 10.0],
+        ),
+    ];
+    for (kind, vjp, jvp) in cases {
+        let got = matrix_derivative("bin_vjp", kind, a, b);
+        assert!(
+            same(&got[0], &vjp[0]) && same(&got[1], &vjp[1]),
+            "{kind} vjp {got:?}"
+        );
+        let got = matrix_derivative("bin_jvp", kind, a, b);
+        assert!(same(&got[0], &jvp), "{kind} jvp {got:?}");
+    }
+    // the max and min rules, which writers spell today, yield nodes that hold their shapes too
+    for table in ["bin_vjp", "bin_jvp"] {
+        for plain in ["max", "min"] {
+            matrix_derivative(table, plain, a, b);
+        }
+    }
+}

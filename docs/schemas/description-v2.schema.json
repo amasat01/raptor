@@ -540,6 +540,32 @@
       "uniqueItems": true,
       "description": "The slots of the unit's held planes (hd0, hd1, ...), stated only when the unit has some: the backend's entry makes each plane and binds its slot, so no caller binds them and slots does not list them."
     },
+    "local_arrays": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "values",
+        "bytes"
+      ],
+      "properties": {
+        "values": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "The held values the unit's host function keeps in arrays of its own frame."
+        },
+        "bytes": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Their bytes as the held plan placed them, summed over the unit's bodies; the function may keep further copies, so this is not its whole stack."
+        }
+      },
+      "description": "The values a host unit keeps in local arrays of its generated function instead of held planes, stated only when it keeps some; the runtime is handed nothing of them, and a device unit or a unit of the plain-C library never states it."
+    },
+    "host_scratch_bytes": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "The bytes of scratch each host thread holds for the unit, as its host text states them: 0 when the host function keeps every row in its own frame."
+    },
     "schema_version": {
       "not": {},
       "description": "Never stated: a document that states schema_version is a sidecar of the 0.7 line, and fails this schema."

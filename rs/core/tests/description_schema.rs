@@ -44,3 +44,26 @@ fn the_schema_states_every_member_of_a_description_with_held_planes() {
         "{held:?} {slots:?}"
     );
 }
+
+/// Oracle: the members a host unit's text states, as the lowering writes them: `host_scratch_bytes`, an integer of at least
+/// 0, and `local_arrays`, an object of exactly `values` (at least 1) and `bytes` (at least 0), both integers.
+#[test]
+fn the_schema_states_the_host_scratch_and_the_local_arrays_of_a_host_unit() {
+    let schema = parse(SCHEMA).unwrap();
+    let properties = schema.get("properties").unwrap();
+    let integer_from = |rule: &J, least: i64| {
+        assert_eq!(rule.get("type").and_then(J::str), Some("integer"));
+        assert_eq!(rule.get("minimum").map(J::int), Some(least));
+    };
+    integer_from(properties.get("host_scratch_bytes").unwrap(), 0);
+    let local = properties.get("local_arrays").unwrap();
+    assert_eq!(local.get("type").and_then(J::str), Some("object"));
+    assert!(matches!(
+        local.get("additionalProperties"),
+        Some(J::Bool(false))
+    ));
+    assert_eq!(local.get("required").unwrap().strs(), ["values", "bytes"]);
+    let members = local.get("properties").unwrap();
+    integer_from(members.get("values").unwrap(), 1);
+    integer_from(members.get("bytes").unwrap(), 0);
+}

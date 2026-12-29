@@ -3,6 +3,7 @@ use raptor_door::decl::{rx_canonical, rx_ctx_free, rx_ctx_new, rx_last_error, rx
 use raptor_ir::record::Ctx;
 use raptor_wings::place::rw_wide_place;
 use raptor_wings::slotwise::{rw_slotwise_chain, rw_slotwise_is_structural_zero};
+use raptor_wings::wide::rw_wide_element_kind;
 use raptor_wings::*;
 use std::ffi::{CStr, CString};
 
@@ -445,4 +446,65 @@ fn slice_sinks_holds_a_wide_value_across_the_warp() {
     assert_eq!(ask(0, &mut out, &mut count, &mut found), 0);
     assert_eq!(found, 1);
     unsafe { rx_ctx_free(c.cast()) };
+}
+
+/// Oracle: `max` and `min` as the reference: `maximum` and `minimum` over floating operands are placed and read by element
+/// exactly as they are. A wide value of each stored whole is placed in the mutable's plane (changed, one resident), and a
+/// rank-1 value of each has the element kind of `max`.
+#[test]
+fn the_keeping_extrema_are_placed_and_read_by_element_as_max_and_min() {
+    let answer = |kind: &str| {
+        let c = unsafe { rx_ctx_new() }.cast::<Ctx>();
+        let leaf = |name: &str| {
+            make(c, "Leaf", "f64", &[100], &[], &format!("((\"kind\", \"vocab_read\"), (\"role\", \"plane_in\"), (\"name\", \"{name}\"), (\"quantity\", None), (\"wire_index\", 0), (\"sorted\", False))"))
+        };
+        let (a, b) = (leaf("a"), leaf("b"));
+        let fields = format!("((\"kind\", \"{kind}\"), (\"literal\", None))");
+        let value = make(c, "Op", "f64", &[100], &[a, b], &fields);
+        let mut element = -1;
+        assert_eq!(
+            unsafe { rw_wide_element_kind(c.cast(), value, &mut element) },
+            0
+        );
+        let sink = make(
+            c,
+            "Assign",
+            "f64",
+            &[100],
+            &[value],
+            "((\"kind\", \"assign\"), (\"name\", \"y\"), (\"role\", \"mutable\"))",
+        );
+        let (mut made, mut count, mut changed, rolled) = ([0u32; 1], 0usize, 0, 16i64);
+        let status = unsafe {
+            rw_wide_place(
+                c,
+                &sink,
+                1,
+                0,
+                [2i64, 4, 0, 8, 4096].as_ptr(),
+                5,
+                64,
+                &rolled,
+                c"auto".as_ptr(),
+                c"".as_ptr(),
+                made.as_mut_ptr(),
+                1,
+                &mut count,
+                &mut changed,
+            )
+        };
+        assert_eq!(status, 0, "{kind}");
+        let placed = unsafe { &*c }.nodes[made[0] as usize].ops[0];
+        let mut resident = 0;
+        assert_eq!(
+            unsafe { rw_wide_is_resident(c.cast(), placed, &mut resident) },
+            0
+        );
+        unsafe { rx_ctx_free(c.cast()) };
+        (element, count, changed, resident)
+    };
+    for (kind, plain) in [("maximum", "max"), ("minimum", "min")] {
+        assert_eq!(answer(kind), answer(plain), "{kind}");
+    }
+    assert_eq!(answer("max").2, 1);
 }

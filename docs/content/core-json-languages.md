@@ -197,7 +197,7 @@ A feather is a named property a kind states. The list is closed: it is the const
 | `PER_SAMPLE_ROLES` | 4 |
 | `ACCESS_CLASSES` | 4 |
 | `ROLE_ORDER` | 11 |
-| `ELEMENTWISE_BINARY` | 13 |
+| `ELEMENTWISE_BINARY` | 15 |
 | `UNARY_MATH` | 33 |
 | `ELEMENTWISE_TERNARY` | 2 |
 | `PREDICATE` | 3 |
@@ -258,8 +258,8 @@ A feather is a named property a kind states. The list is closed: it is the const
 | table | entries |
 |---|---|
 | `unary_d` | 26 |
-| `bin_vjp` | 13 |
-| `bin_jvp` | 13 |
+| `bin_vjp` | 15 |
+| `bin_jvp` | 15 |
 | `rays` | 3 |
 | `core` | 23 |
 | `defs` | 16 |

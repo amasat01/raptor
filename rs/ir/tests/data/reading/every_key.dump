@@ -138,6 +138,8 @@ n|Op|i32|()|None|(#12, #12)|(('kind', 'mod'), ('literal', None))
 n|Op|i32|()|None|(#12, #12)|(('kind', 'shl'), ('literal', None))
 n|Op|i32|()|None|(#12, #12)|(('kind', 'shr'), ('literal', None))
 n|Op|i32|()|None|(#12, #12)|(('kind', 'clamp_index'), ('literal', None))
+n|Op|f64|()|None|(#10, #10)|(('kind', 'maximum'), ('literal', None))
+n|Op|f64|()|None|(#10, #10)|(('kind', 'minimum'), ('literal', None))
 root|#18
 root|#19
 root|#20
@@ -257,3 +259,5 @@ root|#135
 root|#136
 root|#137
 root|#138
+root|#139
+root|#140

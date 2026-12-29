@@ -799,7 +799,11 @@ fn check_integer_use(kind: &str, ts: &[TT], int_op: bool) -> Checked<()> {
             .unwrap()
             .dtype
             .clone();
-        let allowed = ["add", "sub", "mul", "min", "max", "neg", "abs", "select"].contains(&kind)
+        // an integer plane value is never missing, so maximum and minimum mean max and min there
+        let allowed = [
+            "add", "sub", "mul", "min", "max", "minimum", "maximum", "neg", "abs", "select",
+        ]
+        .contains(&kind)
             || inn("COMPARE", kind)
             || inn("INT_BINARY", kind)
             || inn("INT_UNARY", kind);

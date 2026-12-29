@@ -17,9 +17,10 @@ use std::ffi::{c_char, c_int};
 /// The result of an analysis: its answer, or the refusal that stopped it.
 type Outcome<T> = Result<T, Fault>;
 
-/// The operations that act on each element alone.
-pub(crate) const ELEMENTWISE: [&str; 9] = [
-    "add", "sub", "mul", "div", "neg", "min", "max", "abs", "select",
+/// The operations that act on each element alone (`maximum` and `minimum` keep a missing value where `max` and `min`
+/// ignore it; each acts on each element alone all the same).
+pub(crate) const ELEMENTWISE: [&str; 11] = [
+    "add", "sub", "mul", "div", "neg", "min", "max", "minimum", "maximum", "abs", "select",
 ];
 
 /// What the pass reads of the target: the widest vector kept in registers when accessed at a

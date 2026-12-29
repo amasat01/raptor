@@ -1,5 +1,6 @@
 //! Questions about wide (vector) values: which nodes name planes, how element `k` of a vector is
 //! read without building the whole, and vectors that are runs of reads of one plane.
+use crate::place::ELEMENTWISE;
 use crate::{flag_out, in_kinds, is_a, unclamped, PLANE_PREFIX, RESIDENT_KIND};
 use raptor_ir::door::guard;
 use raptor_ir::record::{Ctx, Fault};
@@ -9,11 +10,6 @@ use std::ffi::c_int;
 
 /// The result of an analysis: its answer, or the refusal that stopped it.
 type Outcome<T> = Result<T, Fault>;
-
-/// Operations that act on each element alone.
-const ELEMENTWISE: [&str; 9] = [
-    "add", "sub", "mul", "div", "neg", "min", "max", "abs", "select",
-];
 
 /// A leaf that reads a vocabulary plane: its role, or None for any other node.
 fn plane_role(ctx: &Ctx, node: u32) -> Outcome<Option<String>> {

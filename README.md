@@ -18,9 +18,11 @@ repository ships no Python package.
 
 - `rs/core/` the dependency-free crate `rcore`: canonical form (key text), digest, manifest shape validation, and the specs generated
   from `core.json` by `build.rs`. Its data file is `rs/core/data/core.json`.
+- `rs/codec/` a JSON reader and SHA-256, nothing in it specific to the IR.
 - `rs/ir/` the crate `raptor_ir` and its C headers (`rs/ir/include`): the IR as a library.
-- `rs/wings/` the crate `raptor_wings` and its C headers (`rs/wings/include`): the declared vocabulary a backend states its support in.
-- `rs/support/` the crate `raptor_support`: the shared checks a backend library builds on.
+- `rs/wings/` the crate `raptor_wings` and its C headers (`rs/wings/include`): the analyses a backend asks about a lowered walk.
+- `rs/door/` the crate `raptor_door`: the C door as Rust sees it, declarations generated from the headers.
+- `rs/support/` the crate `raptor_support`: test tooling (text forms of nodes, a pseudo-code printer); the shipped libraries export none of it.
 - `docs/` the site, with the manifest format in `docs/content/core-json-languages.md`. `tools/` the maintainer's tools. `ci/` the gate legs.
 
 ## How a backend library consumes it
@@ -31,9 +33,9 @@ this repository.
 
 ## Build, test, gate
 
-    make gate-rs          # sh ci/gate_rs.sh: fmt, clippy, tests, headers, exports, globals, no-python, hardware, words
-    make gate-manifesto   # the manifesto text is the same in every repository
-    make gate-fresh       # generated files are current
+    make gate-rs          # sh ci/gate_rs.sh: fmt, clippy, test, headers, exports, corelink, globals, nopython, hardware, words
+    make gate-manifesto   # this repository's CONTRIBUTING.md carries the manifesto block of docs/content/principles.md
+    make gate-fresh SITE_SRC=<amasat01.github.io checkout> EAGLE_SRC=<eagle checkout>   # the documented numbers and the capability map are current
 
 `ci/gate_rs.sh LEG...` runs single legs.
 

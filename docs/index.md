@@ -80,6 +80,8 @@ The libraries are `libraptor_ir.a` and `libraptor_wings.a` under `target/release
 :hidden:
 
 content/concepts
+content/tutorial-small-producer
+content/example-worked-program
 ```
 
 ```{toctree}
@@ -91,7 +93,6 @@ content/core-json-languages
 content/c-headers
 content/ir_as_text
 content/glossary
-content/devguide/plugin_schema
 ```
 
 ```{toctree}

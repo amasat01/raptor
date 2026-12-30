@@ -51,19 +51,26 @@ Cargo runs with two jobs by default; set `GATE_JOBS` (or `JOBS` for the script) 
 
 ### gate-fresh
 
-`make gate-fresh` checks that the generated files and the documented numbers match the committed ones. It needs checkouts of
-the repositories whose files it reads; the message it prints when they are missing names them.
+`make gate-fresh` checks that the documented numbers and the capability map match the committed cards. It needs two checkouts,
+named on the command line: `SITE_SRC` is the landing site (`amasat01.github.io`) and `EAGLE_SRC` is eagle.
+
+```bash
+make gate-fresh SITE_SRC=../amasat01.github.io EAGLE_SRC=../eagle
+```
+
+`make gate` stops at this gate when they are missing, after the Rust legs have run.
 
 ## The documentation
 
-The pages are in `docs/`. Two of them are generated and are never edited by hand:
+The pages are in `docs/`. Two of them are generated and are never edited by hand, and a third has its excerpts filled in:
 
 ```bash
 python docs/_tools/gen_core_json_page.py       # docs/content/core-json-languages.md, from rs/core/data/core.json
 python docs/_tools/gen_c_headers_page.py       # docs/content/c-headers.md, from the C headers
+python docs/_tools/gen_ir_text_page.py         # the excerpts of ir_as_text.md and of the tutorial and worked-example pages, from rs/ir/tests/data/reading
 ```
 
-Add `--check` to either to see whether the committed page is current; it exits 1 when it is not. Change the data or a header,
+Add `--check` to any of them to see whether the committed page is current; it exits 1 when it is not. Change the data or a header,
 run the script without `--check`, and commit the page with the change.
 
 To build the site with warnings as errors:

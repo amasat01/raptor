@@ -16,7 +16,7 @@ one, read the reading form.
 A kernel that computes `y = x * x + 1.0`. Here is its dump:
 
 ```text
-raptor.ir.dump/2
+raptor.ir.dump/3
 n|Leaf|f64|()|None|()|(('kind', 'vocab_read'), ('role', 'plane_in'), ('name', 'x'), ('quantity', None), ('wire_index', 0), ('sorted', False), ('axes', ()))
 n|Op|f64|()|None|(#0, #0)|(('kind', 'mul'), ('literal', None))
 n|Const|f64|()|None|()|(('literal', 1.0),)
@@ -106,7 +106,7 @@ A loop is `for index in range(start, stop) with carry = init:`. The lines inside
 by one assignment, and a `break` sits where the loop exits:
 
 ```text
-raptor.ir.dump/2
+raptor.ir.dump/3
 n|Leaf|f64|()|None|()|(('kind', 'vocab_read'), ('role', 'plane_in'), ('name', 'x'), ('quantity', None), ('wire_index', 0), ('sorted', False), ('axes', ()))
 n|Leaf|f64|()|None|()|(('kind', 'uniform'), ('role', 'uniform'), ('name', 'lim'), ('quantity', None), ('wire_index', 0), ('sorted', False), ('axes', ()))
 n|LoopIndex|i32|()|None|()|(('depth', 0), ('name', '_k'), ('bounds', (0, 7)))
@@ -144,7 +144,7 @@ prints `if condition:` and `break` on lines of their own, with the nodes the con
 A group is a set of lanes that work together. Its body is indented under a `with` line, and a reduction inside it is a call:
 
 ```text
-raptor.ir.dump/2
+raptor.ir.dump/3
 n|Leaf|f64|()|None|()|(('kind', 'vocab_read'), ('role', 'plane_in'), ('name', 'x'), ('quantity', None), ('wire_index', 0), ('sorted', False), ('axes', ()))
 n|GroupReduce|f64|()|None|(#0,)|(('op', 'sum'), ('order', 'tree'))
 n|Assign|f64|()|None|(#1,)|(('kind', 'assign'), ('role', 'mutable'), ('name', 'y'), ('axes', ()))
@@ -175,20 +175,20 @@ and its fields:
     x: plane_in f64
     n_samples: nsamples i32
     %1: i32 = SampleIndex()
-    %2 = RoleConst(literal=4, label='lane_a_stride')
+    %2 = RoleConst(literal=4, label='sample_a_stride')
     %3 = div(%1, %2, rounding_mode='trunc')
     %6 = div(n_samples, 4, rounding_mode='trunc')
     %7: f64 = ReduceSamples.sum(x, over='b'); key=%3, count=%6
     %9 = %7 * 2.0
     %10: i32 = SampleIndex()
-    %11 = RoleConst(literal=4, label='lane_a_stride')
+    %11 = RoleConst(literal=4, label='sample_a_stride')
     %12 = div(%10, %11, rounding_mode='trunc')
     t[%12] = %9; edge='unchecked', axes=(('a', 2),)              # plane_out
 ```
 
 *From `sum_over.ir.txt`.*
 
-`SampleIndex()` and `RoleConst(literal=4, label='lane_a_stride')` are in the generic form: the class, then the operands, then
+`SampleIndex()` and `RoleConst(literal=4, label='sample_a_stride')` are in the generic form: the class, then the operands, then
 `field=value`, leaving out fields that are `None`. A name you can match against the dump is worth more than a name that looks
 friendly and is wrong. A front end can supply a word for a kind, and then that word is used; until it does, you read the class.
 

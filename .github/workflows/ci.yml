@@ -82,3 +82,15 @@ jobs:
           python-version: "3.13"
       - run: pip install pyyaml
       - run: sh ci/tools_test.sh
+
+  docs-check:
+    # Every generated page is current: each generator re-renders its page and fails on any difference.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - run: python docs/_tools/gen_core_json_page.py --check
+      - run: python docs/_tools/gen_c_headers_page.py --check
+      - run: python docs/_tools/gen_ir_text_page.py --check

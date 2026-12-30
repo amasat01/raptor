@@ -1,6 +1,6 @@
 # How we build
 
-Fast, portable, honest, small. These twelve rules are why aether, raptor, eagle and hawk look the way they do. Every pull request in
+Fast, portable, honest, small. These twelve rules are why aether, raptor, eagle, aerie and hawk look the way they do. Every pull request in
 the family is read against them.
 
 ## Manifesto
@@ -36,16 +36,16 @@ family's layers and are never reimplemented inside an application or an example.
 
 Each is already in force and checked somewhere.
 
-- **raptor has no dependencies.** Its Rust workspace builds from its own four crates and nothing else. (*Focus and clear boundaries*)
-- **aether is header-only C++23.** The Python arrays sit on top of it.
+- **raptor has no dependencies.** Its Rust workspace builds from its own seven crates and nothing else. (*Focus and clear boundaries*)
+- **aether is header-only C++23.** It has no Python.
   (*Efficiency safeguards portability*)
-- **eagle reaches a backend only through a versioned C seam**, `eagle-backend/1`, which only grows within a major version.
+- **eagle reaches a backend only through a versioned C seam**, `contract/aerie.h` of the backend repository, which only grows within a major version.
   (*Focus and clear boundaries*)
 - **One kernel source runs on CPU and GPU**, and hawk also writes it as standalone C (rule 2). (*Efficiency safeguards
   portability and scale*)
 - **Derivatives are exact or refused by name.** A kernel hawk cannot differentiate says why and says what to write
   instead. (*Rigor earns trust*)
-- **Adding a feature must not change the code of kernels that do not use it.** `hawk/tests/test_render_baseline.py` pins a
+- **Adding a feature must not change the code of kernels that do not use it.** `replay/tests/pinned_texts.rs` of the backend repository pins a
   hash of the generated text per kernel; a change fails there unless it re-pins in the same commit. (*Bloat is future
   technical debt*)
 - **A number appears in prose only from a measured card.** The site's `test_one_number_rule.py` checks it. (*Rigor earns
@@ -104,7 +104,8 @@ A change lives in the lowest layer that owns it.
 
 - **raptor** is the dependency-free protocol spine.
 - **aether** is the header-only C++23 expression library.
-- **eagle** launches and orchestrates: C++ first, then bind to Python. The plugin seam is versioned.
+- **eagle** launches and orchestrates, in C++. The seam to a backend is versioned.
+- **aerie** holds the backend libraries and the binding that loads them.
 - **hawk** turns the user's Python into kernels whose code mirrors that Python.
 
 *A PR shows:* the layer it touches and why no lower one owns the change.
@@ -141,8 +142,8 @@ The rules are the same everywhere; each repo's config holds the values.
 ## Releases
 
 A release is a tag `v<version>` that matches the version in the package; a mismatch fails CI before anything is published.
-`raptor-core` and `aether-dsc` have no family dependencies and publish first, in either order. `raptor-eagle` (needs `raptor-core`)
-and `raptor-hawk` (needs `aether-dsc`) follow. Each repo's `CONTRIBUTING.md` names the file to bump.
+The backend wheels (`raptor-backend`, `raptor-backend-cpu`, `raptor-backend-cuda`, `raptor-backend-embedded-c`, one version for all)
+have no family dependencies and publish first. `raptor-hawk` (needs the backend wheels) follows. Each repo's `CONTRIBUTING.md` names the file to bump.
 
 ## Terms
 

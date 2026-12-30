@@ -72,8 +72,8 @@ def items(text):
 
 
 def prose(comment):
-    """A comment as one markdown paragraph run: lines joined, identifiers in code spans, other asterisks escaped."""
-    text = " ".join(line.strip() for line in comment.strip().splitlines())
+    """A comment as one markdown paragraph run: the opening asterisk of "/**" dropped, lines joined, identifiers in code spans, other asterisks escaped."""
+    text = " ".join(line.strip() for line in re.sub(r"^\*+", "", comment.strip()).splitlines())
     text = re.sub(r"\s+", " ", text)
     parts = re.split(r"(`[^`]*`)", text)
     done = []

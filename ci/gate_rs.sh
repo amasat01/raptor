@@ -56,7 +56,7 @@ leg_exports() {
   # llvm-nm and nm that lists any symbol is used
   for nmtool in ${NM:-} llvm-nm "${HOMEBREW_PREFIX:-$HOME/homebrew}/opt/llvm/bin/llvm-nm" nm; do
     command -v "$nmtool" >/dev/null 2>&1 || continue
-    for lib in target/release/libraptor_ir.a target/release/libraptor_wings.a; do
+    for lib in "${CARGO_TARGET_DIR:-target}/release/libraptor_ir.a" "${CARGO_TARGET_DIR:-target}/release/libraptor_wings.a"; do
       "$nmtool" -g "$lib" 2>/dev/null | awk '$2 == "T" { print $3 }'
     done | sed 's/^_//' | grep -E '^(rx|rw)_' | sort -u >"$out.exp"
     [ -s "$out.exp" ] && break

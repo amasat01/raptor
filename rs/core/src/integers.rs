@@ -138,15 +138,17 @@ fn type_name(row: &Integer) -> String {
 /// committed file is this text.
 pub fn c_header() -> String {
     let mut h = String::from(
-        "/* The integer types of the IR, generated from the integer table of the contract: never edited by hand. */\n\
+        "/** The integer types of the IR, generated from the integer table of the contract: never edited by hand. */\n\
 #ifndef RAPTOR_INTEGERS_H\n#define RAPTOR_INTEGERS_H\n#include <stdint.h>\n#ifdef __cplusplus\nextern \"C\" {\n#endif\n\n\
-typedef struct {\n  uint32_t bits;\n  int32_t is_signed;\n  int32_t is_plane;\n} rx_integer_row;\n\n\
-/* 0 and *row filled for an integer dtype; 1 for any other dtype name, a null name or a null row (row untouched). */\n\
+/** One integer dtype of the IR: its width in bits, 1 in is_signed for a signed type, 1 in is_plane for a plane dtype (one that never mixes with another dtype without a cast) and 0 for an index dtype. */\n\
+typedef struct {\n  uint32_t bits; /**< The width in bits. */\n  int32_t is_signed; /**< 1 for a signed type, 0 for an unsigned one. */\n  int32_t is_plane; /**< 1 for a plane dtype, 0 for an index dtype. */\n} rx_integer_row;\n\n\
+/** 0 and *row filled for an integer dtype; 1 for any other dtype name, a null name or a null row (row untouched). */\n\
 int rx_integer(const char* dtype, rx_integer_row* row);\n\n#ifdef __cplusplus\n}\n#endif\n\n",
     );
     for r in INTEGERS {
         h.push_str(&format!(
-            "#define RAPTOR_{}_BITS {}\n",
+            "/** The width in bits of the dtype {}. */\n#define RAPTOR_{}_BITS {}\n",
+            r.dtype,
             r.dtype.to_uppercase(),
             r.bits
         ));
@@ -154,16 +156,20 @@ int rx_integer(const char* dtype, rx_integer_row* row);\n\n#ifdef __cplusplus\n}
     for r in INTEGERS {
         let unsigned = if r.signed { "" } else { "u" };
         h.push_str(&format!(
-            "typedef {unsigned}int{}_t {};\n",
+            "/** The C type of the dtype {}. */\ntypedef {unsigned}int{}_t {};\n",
+            r.dtype,
             r.bits,
             type_name(r)
         ));
     }
     h.push_str(&format!(
-        "\n#ifndef RAPTOR_ADDRESS_BITS\n#define RAPTOR_ADDRESS_BITS {ADDRESS_BITS}\n#endif\n\
+        "\n/** The width in bits of raptor_address_t, {ADDRESS_BITS} unless the including unit defines it as {WIDE_ADDRESS_BITS} before this header. */\n\
+#ifndef RAPTOR_ADDRESS_BITS\n#define RAPTOR_ADDRESS_BITS {ADDRESS_BITS}\n#endif\n\
+/** The unsigned type that holds an element address or count: RAPTOR_ADDRESS_BITS wide. */\n\
 #if RAPTOR_ADDRESS_BITS == {ADDRESS_BITS}\ntypedef uint{ADDRESS_BITS}_t raptor_address_t;\n\
 #elif RAPTOR_ADDRESS_BITS == {WIDE_ADDRESS_BITS}\ntypedef uint{WIDE_ADDRESS_BITS}_t raptor_address_t;\n\
 #else\n#error \"RAPTOR_ADDRESS_BITS is {ADDRESS_BITS} or {WIDE_ADDRESS_BITS}\"\n#endif\n\
+/** The size in bytes of raptor_address_t. */\n\
 #define RAPTOR_ADDRESS_BYTES (RAPTOR_ADDRESS_BITS / 8)\n\n#endif\n"
     ));
     h

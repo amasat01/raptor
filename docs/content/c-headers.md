@@ -9,7 +9,7 @@ This is every entry of the headers a backend library or a front end includes. Th
 | `raptor_ir.h` | 25 |
 | `raptor_ir_front.h` | 20 |
 | `raptor_ir_query.h` | 49 |
-| `raptor_wings.h` | 22 |
+| `raptor_wings.h` | 35 |
 | `raptor_wings_front.h` | 40 |
 | `raptor_integers.h` | 16 |
 
@@ -17,9 +17,11 @@ This is every entry of the headers a backend library or a front end includes. Th
 
 Build: what a front end makes a context and its nodes with. In the tree: `rs/ir/include/raptor_ir.h`.
 
-The C door of the IR core, the BUILD half: what a front end makes a context and its nodes with (what a front end reads back is `raptor_ir_front.h`, what a backend asks is `raptor_ir_query.h`). Every call returns a status; the text of a refusal is `rx_last_error`(ctx). Text outputs use the caller-buffer protocol (buf, cap, \*len): \*len is the length needed, without the terminating NUL; the text is copied with a NUL when cap >= \*len + 1, otherwise nothing is copied and the status is `RX_TRUNC`. A context is not thread safe.
+\* The C door of the IR core, the BUILD half: what a front end makes a context and its nodes with (what a front end reads back is `raptor_ir_front.h`, what a backend asks is `raptor_ir_query.h`). Every call returns a status; the text of a refusal is `rx_last_error`(ctx). Text outputs use the caller-buffer protocol (buf, cap, \*len): \*len is the length needed, without the terminating NUL; the text is copied with a NUL when cap >= \*len + 1, otherwise nothing is copied and the status is `RX_TRUNC`. A context is not thread safe.
 
 ### `rx_ctx`
+
+\* An IR context: the arena that owns every node and walk the calls make. Made by `rx_ctx_new`, freed by `rx_ctx_free`; opaque to a caller.
 
 ```c
 typedef struct rx_ctx rx_ctx;
@@ -27,11 +29,15 @@ typedef struct rx_ctx rx_ctx;
 
 ### `rx_node`
 
+\* The handle of a node: its index in the context that made it, valid only with that context.
+
 ```c
 typedef uint32_t rx_node;
 ```
 
 ### `rx_walk`
+
+\* The handle of a canonical walk that `rx_canonical` or `rx_canonical_like` stored in a context, valid only with that context.
 
 ```c
 typedef uint32_t rx_walk;
@@ -39,12 +45,16 @@ typedef uint32_t rx_walk;
 
 ### `RX_OK, RX_REFUSED, RX_BADARG, ...`
 
+\* The status every call returns: `RX_OK` done; `RX_REFUSED` the request is refused, and `rx_last_error` says why; `RX_BADARG` a NULL context or argument, or one malformed; `RX_TRUNC` the caller's buffer is too small; `RX_PANIC` an internal failure, caught at the door; `RX_ABSENT` a valid question whose answer is that there is none, not a refusal.
+
 ```c
 enum { RX_OK = 0, RX_REFUSED = 1, RX_BADARG = 2, RX_TRUNC = 3, RX_PANIC = 4,
-       RX_ABSENT = 5 /* a valid question whose answer is that there is none */ };
+       RX_ABSENT = 5 /**< a valid question whose answer is that there is none */ };
 ```
 
 ### `rx_ctx_new`
+
+\* A new empty context, or NULL when it cannot be made.
 
 ```c
 rx_ctx* rx_ctx_new(void);
@@ -52,11 +62,15 @@ rx_ctx* rx_ctx_new(void);
 
 ### `rx_ctx_free`
 
+\* Frees the context and every node and walk it holds; NULL is allowed. No handle of the context is valid afterwards.
+
 ```c
 void rx_ctx_free(rx_ctx* ctx);
 ```
 
 ### `rx_last_error`
+
+\* The text of the last refusal or failure of a call on the context, "" before any and for a NULL context. The pointer is valid until the next failing call on the context or `rx_ctx_free`.
 
 ```c
 const char* rx_last_error(const rx_ctx* ctx);
@@ -64,7 +78,7 @@ const char* rx_last_error(const rx_ctx* ctx);
 
 ### `rx_last_code`
 
-The code of the last refusal, "" when it has none. A code is a promise to callers, who may match on it; the text is not. The codes: "derived_loop_rewrite" (`rx_rebuild` of a loop that commits once per iteration).
+\* The code of the last refusal, "" when it has none. A code is a promise to callers, who may match on it; the text is not. The codes: "derived_loop_rewrite" (`rx_rebuild` of a loop that commits once per iteration).
 
 ```c
 const char* rx_last_code(const rx_ctx* ctx);
@@ -72,7 +86,7 @@ const char* rx_last_code(const rx_ctx* ctx);
 
 ### `rx_declare_dialect`
 
-Declares the node classes of a dialect manifest (JSON) in this context.
+\* Declares the node classes of a dialect manifest (JSON) in this context.
 
 ```c
 int rx_declare_dialect(rx_ctx* ctx, const char* manifest_json, size_t n, const char* first_party_kt);
@@ -80,7 +94,7 @@ int rx_declare_dialect(rx_ctx* ctx, const char* manifest_json, size_t n, const c
 
 ### `rx_make`
 
-Appends one node record and returns its handle; two equal calls give two handles. fields_kt is key text: a tuple of (name, value) pairs, a value being None, True, False, an int, a float, a string, a tuple, a list, a record Name(f=v, ...) or a node reference #h.
+\* Appends one node record and returns its handle; two equal calls give two handles. fields_kt is key text: a tuple of (name, value) pairs, a value being None, True, False, an int, a float, a string, a tuple, a list, a record Name(f=v, ...) or a node reference #h.
 
 ```c
 int rx_make(rx_ctx* ctx, const char* cls, const char* dtype, const int64_t* shape, size_t rank, const char* tag /* NULL = None */,
@@ -89,7 +103,7 @@ int rx_make(rx_ctx* ctx, const char* cls, const char* dtype, const int64_t* shap
 
 ### `rx_new`
 
-Builds a node from constructor parameters (a tuple of (name, value) pairs; #i in a value is refs[i]): the declared program runs forward.
+\* Builds a node from constructor parameters (a tuple of (name, value) pairs; #i in a value is refs[i]): the declared program runs forward.
 
 ```c
 int rx_new(rx_ctx* ctx, const char* cls, const char* params_kt, size_t n, const rx_node* refs, size_t nrefs, rx_node* out);
@@ -97,7 +111,7 @@ int rx_new(rx_ctx* ctx, const char* cls, const char* params_kt, size_t n, const 
 
 ### `rx_make_op`
 
-Builds an Op of a kind with its result type inferred from the operands; literal_kt is value text, empty for None.
+\* Builds an Op of a kind with its result type inferred from the operands; literal_kt is value text, empty for None.
 
 ```c
 int rx_make_op(rx_ctx* ctx, const char* kind, const rx_node* ops, size_t nops, const char* literal_kt, size_t n, rx_node* out);
@@ -105,13 +119,15 @@ int rx_make_op(rx_ctx* ctx, const char* kind, const rx_node* ops, size_t nops, c
 
 ### `rx_make_op_like`
 
-Builds an Op of a kind over the operands that carries the `literal` field of the node \*like (NULL: no literal); the result type is inferred as `rx_make_op` does.
+\* Builds an Op of a kind over the operands that carries the `literal` field of the node \*like (NULL: no literal); the result type is inferred as `rx_make_op` does.
 
 ```c
 int rx_make_op_like(rx_ctx* ctx, const char* kind, const rx_node* ops, size_t nops, const rx_node* like /* NULL */, rx_node* out);
 ```
 
 ### `rx_canonical`
+
+\* The canonical walk of the sinks, stored in the context, its handle in \*out: the traversal of the sinks (and of the loop bodies they commit), the slots the walk binds in argument order, its access class and a digest. declared_kt is the key text of a tuple of Slot records and one IndexWidth(bits=n) record (NULL: none); force_access raises the access class to the one named when that is higher (NULL: no raising); exempt_kt is a tuple of plane names (NULL: none). Refuses an empty set of roots, a root that is not a sink, and a binding conflict.
 
 ```c
 int rx_canonical(rx_ctx* ctx, const rx_node* sinks, size_t n, const char* declared_kt, const char* force_access /* NULL */,
@@ -120,7 +136,7 @@ int rx_canonical(rx_ctx* ctx, const rx_node* sinks, size_t n, const char* declar
 
 ### `rx_canonical_like`
 
-The canonical walk over the sinks that keeps the slots the walk `like` binds (a sub-render of a unit binds the same arguments as its entry); no plane is exempt.
+\* The canonical walk over the sinks that keeps the slots the walk `like` binds (a sub-render of a unit binds the same arguments as its entry); no plane is exempt.
 
 ```c
 int rx_canonical_like(rx_ctx* ctx, const rx_node* sinks, size_t n, rx_walk like, rx_walk* out);
@@ -128,13 +144,15 @@ int rx_canonical_like(rx_ctx* ctx, const rx_node* sinks, size_t n, rx_walk like,
 
 ### `rx_digest`
 
+\* The digest of the walk as 64 lower-case hexadecimal digits and a NUL in out65. Equal digests mean equal walks.
+
 ```c
 int rx_digest(rx_ctx* ctx, rx_walk walk, char out65[65]);
 ```
 
 ### `rx_set_error`
 
-Sets the context's last error text (a backend reports its own refusals through the same channel).
+\* Sets the context's last error text (a backend reports its own refusals through the same channel).
 
 ```c
 int rx_set_error(rx_ctx* ctx, const char* msg, size_t n);
@@ -142,7 +160,7 @@ int rx_set_error(rx_ctx* ctx, const char* msg, size_t n);
 
 ### `rx_set_code`
 
-Sets the code of the last refusal (see `rx_last_code`), for a backend that forwards a refusal of its own context. Every call clears the code, so this one follows the `rx_set_error` it belongs to.
+\* Sets the code of the last refusal (see `rx_last_code`), for a backend that forwards a refusal of its own context. Every call clears the code, so this one follows the `rx_set_error` it belongs to.
 
 ```c
 int rx_set_code(rx_ctx* ctx, const char* code, size_t n);
@@ -150,7 +168,7 @@ int rx_set_code(rx_ctx* ctx, const char* code, size_t n);
 
 ### `rx_new_loop`
 
-Builds a Loop and computes its boundary: the free operands are not given but found, as the maximal loop-invariant subexpressions of the body (reads under a dispatch arm are gated first). carries, inits and nexts are ncarries long; exit_cond, count and dynamic are NULL for none.
+\* Builds a Loop and computes its boundary: the free operands are not given but found, as the maximal loop-invariant subexpressions of the body (reads under a dispatch arm are gated first). carries, inits and nexts are ncarries long; exit_cond, count and dynamic are NULL for none.
 
 ```c
 int rx_new_loop(rx_ctx* ctx, rx_node index, const rx_node* carries, size_t ncarries,
@@ -163,7 +181,7 @@ int rx_new_loop(rx_ctx* ctx, rx_node index, const rx_node* carries, size_t ncarr
 
 ### `rx_loop_boundary`
 
-The loop-invariant boundary values of the body roots, maximal and in deterministic order (two-call array protocol: \*n is the count, `RX_TRUNC` when cap is smaller): the walk from the roots stops at the highest node that does not depend on the nodes in own (the carries and the index). A read under a dispatch or select arm that gathers stays in the body unless it is in gates.
+\* The loop-invariant boundary values of the body roots, maximal and in deterministic order (two-call array protocol: \*n is the count, `RX_TRUNC` when cap is smaller): the walk from the roots stops at the highest node that does not depend on the nodes in own (the carries and the index). A read under a dispatch or select arm that gathers stays in the body unless it is in gates.
 
 ```c
 int rx_loop_boundary(rx_ctx* ctx, const rx_node* roots, size_t nroots, const rx_node* own, size_t nown,
@@ -172,7 +190,7 @@ int rx_loop_boundary(rx_ctx* ctx, const rx_node* roots, size_t nroots, const rx_
 
 ### `rx_substitute`
 
-The roots with every node of the mapping (from[i] becomes to[i], by handle) replaced; an unchanged subtree is reused, not copied.
+\* The roots with every node of the mapping (from[i] becomes to[i], by handle) replaced; an unchanged subtree is reused, not copied.
 
 ```c
 int rx_substitute(rx_ctx* ctx, const rx_node* roots, size_t nroots, const rx_node* from,
@@ -181,7 +199,7 @@ int rx_substitute(rx_ctx* ctx, const rx_node* roots, size_t nroots, const rx_nod
 
 ### `rx_rebuild`
 
-The node over other operands, every other field kept (a loop is minted again by the loop constructor).
+\* The node over other operands, every other field kept (a loop is minted again by the loop constructor).
 
 ```c
 int rx_rebuild(rx_ctx* ctx, rx_node node, const rx_node* operands, size_t nops, rx_node* out);
@@ -189,19 +207,23 @@ int rx_rebuild(rx_ctx* ctx, rx_node node, const rx_node* operands, size_t nops, 
 
 ### `rx_dump`
 
+\* The text record of the graph the n roots reach, which `rx_load` reads back (the text protocol of this header).
+
 ```c
 int rx_dump(rx_ctx* ctx, const rx_node* roots, size_t n, char* buf, size_t cap, size_t* len);
 ```
 
 ### `rx_dump_numbers`
 
-The line of the dump of the roots that each root is (the number `root|#p` of its line), in the order of roots: the number a node has in that dump.
+\* The line of the dump of the roots that each root is (the number `root|#p` of its line), in the order of roots: the number a node has in that dump.
 
 ```c
 int rx_dump_numbers(rx_ctx* ctx, const rx_node* roots, size_t n, int64_t* buf, size_t cap, size_t* count);
 ```
 
 ### `rx_load`
+
+\* Makes the nodes of a text written by `rx_dump` (n bytes, not NUL-terminated) in the context and gives the handles of its roots in roots: \*nroots is their count, `RX_TRUNC` when cap is smaller. A text that is not a dump is a refusal and no node is kept.
 
 ```c
 int rx_load(rx_ctx* ctx, const char* text, size_t n, rx_node* roots, size_t cap, size_t* nroots);
@@ -211,11 +233,11 @@ int rx_load(rx_ctx* ctx, const char* text, size_t n, rx_node* roots, size_t cap,
 
 Read: what a front end reads back of the nodes it made. In the tree: `rs/ir/include/raptor_ir_front.h`.
 
-The C door of the IR core, the FRONT-END half: what a front end may READ of the nodes it made: a node's class, operands, type and typed fields. The binding is generated from the build half (`raptor_ir.h`) and this one; a backend reads these through `raptor_ir_query.h`, which includes this header. Every call returns a status; the text of a refusal is `rx_last_error`(ctx).
+\* The C door of the IR core, the FRONT-END half: what a front end may READ of the nodes it made: a node's class, operands, type and typed fields. The binding is generated from the build half (`raptor_ir.h`) and this one; a backend reads these through `raptor_ir_query.h`, which includes this header. Every call returns a status; the text of a refusal is `rx_last_error`(ctx).
 
 ### `rx_class`
 
-The class name of a node (the text protocol of `raptor_ir.h`).
+\* The class name of a node (the text protocol of `raptor_ir.h`).
 
 ```c
 int rx_class(rx_ctx* ctx, rx_node node, char* buf, size_t cap, size_t* len);
@@ -223,7 +245,7 @@ int rx_class(rx_ctx* ctx, rx_node node, char* buf, size_t cap, size_t* len);
 
 ### `RX_MAX_RANK, RX_TAG_CAP`
 
-The type of a node: rank, extents, dtype code and tag (an empty text for none). Refuses a rank over `RX_MAX_RANK` or a tag of `RX_TAG_CAP` bytes or more. The dtype codes are the positions in the core's dtype list.
+\* The most extents a node type holds, and the size in bytes of a tag with its NUL.
 
 ```c
 enum { RX_MAX_RANK = 8, RX_TAG_CAP = 64 };
@@ -231,22 +253,28 @@ enum { RX_MAX_RANK = 8, RX_TAG_CAP = 64 };
 
 ### `RX_F64, RX_F32, RX_I32, ...`
 
+\* The dtype codes of `rx_type`: the positions in the core's dtype list.
+
 ```c
 enum { RX_F64 = 0, RX_F32 = 1, RX_I32 = 2, RX_I64 = 3, RX_BOOL = 4, RX_INT32 = 5, RX_UINT32 = 6, RX_UINT64 = 7 };
 ```
 
 ### `rx_type`
 
+\* The type of a node: the rank, the extents in dims (those past rank are zero), the dtype code and the tag (empty for none, NUL-terminated).
+
 ```c
 typedef struct {
-  uint32_t rank;
-  int64_t dims[RX_MAX_RANK];
-  int dtype;
-  char tag[RX_TAG_CAP];
+  uint32_t rank; /**< The number of extents, at most RX_MAX_RANK. */
+  int64_t dims[RX_MAX_RANK]; /**< The extents; those past rank are zero. */
+  int dtype; /**< The dtype code, one of RX_F64 to RX_UINT64. */
+  char tag[RX_TAG_CAP]; /**< The tag, NUL-terminated; empty for none. */
 } rx_type;
 ```
 
 ### `rx_ttype_of`
+
+\* The type of a node, in \*out. Refuses a rank over `RX_MAX_RANK` or a tag of `RX_TAG_CAP` bytes or more.
 
 ```c
 int rx_ttype_of(rx_ctx* ctx, rx_node node, rx_type* out);
@@ -254,7 +282,7 @@ int rx_ttype_of(rx_ctx* ctx, rx_node node, rx_type* out);
 
 ### `rx_field_text`
 
-Typed field readers. A field that holds None answers `RX_ABSENT` (a valid question, no value); a field of another kind than the reader's, or a node without such a field, is a refusal. Text has no quotes.
+\* A field that holds text, copied without quotes (the text protocol). Every typed field reader answers `RX_ABSENT` for a field that holds None (a valid question, no value) and refuses a field of another kind than its own or a node without such a field.
 
 ```c
 int rx_field_text(rx_ctx* ctx, rx_node node, const char* name, char* buf, size_t cap, size_t* len);
@@ -262,13 +290,15 @@ int rx_field_text(rx_ctx* ctx, rx_node node, const char* name, char* buf, size_t
 
 ### `rx_field_int`
 
+\* A field that holds an integer, in \*out; a refusal for one that does not fit 64 bits.
+
 ```c
 int rx_field_int(rx_ctx* ctx, rx_node node, const char* name, int64_t* out);
 ```
 
 ### `rx_field_real`
 
-An integer field is read as its real value.
+\* An integer field is read as its real value.
 
 ```c
 int rx_field_real(rx_ctx* ctx, rx_node node, const char* name, double* out);
@@ -276,7 +306,7 @@ int rx_field_real(rx_ctx* ctx, rx_node node, const char* name, double* out);
 
 ### `rx_field_flag`
 
-\*out is 0 or 1.
+\* \*out is 0 or 1.
 
 ```c
 int rx_field_flag(rx_ctx* ctx, rx_node node, const char* name, int* out);
@@ -284,7 +314,7 @@ int rx_field_flag(rx_ctx* ctx, rx_node node, const char* name, int* out);
 
 ### `rx_field_nodes`
 
-The nodes a field refers to, each distinct node once in order of first appearance, wherever they sit in the value (two-call array protocol: \*n is the count, `RX_TRUNC` when cap is smaller). A field with no reference answers an empty array.
+\* The nodes a field refers to, each distinct node once in order of first appearance, wherever they sit in the value (two-call array protocol: \*n is the count, `RX_TRUNC` when cap is smaller). A field with no reference answers an empty array.
 
 ```c
 int rx_field_nodes(rx_ctx* ctx, rx_node node, const char* name, rx_node* buf, size_t cap,
@@ -293,7 +323,7 @@ int rx_field_nodes(rx_ctx* ctx, rx_node node, const char* name, rx_node* buf, si
 
 ### `rx_field_node_list`
 
-The nodes a field refers to in the order they appear, a node listed as often as the field names it (a positional list; the same two-call array protocol).
+\* The nodes a field refers to in the order they appear, a node listed as often as the field names it (a positional list; the same two-call array protocol).
 
 ```c
 int rx_field_node_list(rx_ctx* ctx, rx_node node, const char* name, rx_node* buf, size_t cap,
@@ -302,7 +332,7 @@ int rx_field_node_list(rx_ctx* ctx, rx_node node, const char* name, rx_node* buf
 
 ### `RX_KIND_ABSENT, RX_KIND_TEXT, RX_KIND_INTEGER, ...`
 
-The kind of value a field holds (\*out is one of the `RX_KIND_` codes), so a caller picks the typed reader; a field that holds None answers `RX_KIND_ABSENT` with the status `RX_OK`. A list of integers is `RX_KIND_INTS`, of texts `RX_KIND_NAMES`, of references `RX_KIND_NODES`.
+\* The kinds of value a field holds, as `rx_field_kind` answers them.
 
 ```c
 enum {
@@ -320,34 +350,38 @@ enum {
 
 ### `rx_field_kind`
 
+\* The kind of value a field holds (\*out is one of the `RX_KIND_` codes), so a caller picks the typed reader; a field that holds None answers `RX_KIND_ABSENT` with the status `RX_OK`. A list of integers is `RX_KIND_INTS`, of texts `RX_KIND_NAMES`, of references `RX_KIND_NODES`. Refuses a node without the field.
+
 ```c
 int rx_field_kind(rx_ctx* ctx, rx_node node, const char* name, int* out);
 ```
 
 ### `rx_pair_part`
 
-A pair of parts, each absent (kind 0), a whole number (kind 1, in number) or a text shorter than `RX_TAG_CAP` (kind 2, in text): what a tuple of pairs holds, such as the kept sample axes (label, extent). An absent part is the kind, never a text that stands for it.
+\* A pair of parts, each absent (kind 0), a whole number (kind 1, in number) or a text shorter than `RX_TAG_CAP` (kind 2, in text): what a tuple of pairs holds, such as the kept sample axes (label, extent). An absent part is the kind, never a text that stands for it.
 
 ```c
 typedef struct {
-  int kind;
-  int64_t number;
-  char text[RX_TAG_CAP];
+  int kind; /**< 0 for an absent part, 1 for a whole number (in number), 2 for a text (in text). */
+  int64_t number; /**< The whole number, when kind is 1. */
+  char text[RX_TAG_CAP]; /**< The text, NUL-terminated and shorter than RX_TAG_CAP, when kind is 2. */
 } rx_pair_part;
 ```
 
 ### `rx_pair`
 
+\* A pair of two parts, as a tuple of pairs holds them.
+
 ```c
 typedef struct {
-  rx_pair_part first;
-  rx_pair_part second;
+  rx_pair_part first; /**< The first part of the pair. */
+  rx_pair_part second; /**< The second part of the pair. */
 } rx_pair;
 ```
 
 ### `rx_field_pairs`
 
-A field that holds a tuple of pairs (the tuple field of kind `RX_KIND_OTHER`): \*n is the count (`RX_TRUNC` when cap is smaller). A field that holds None answers `RX_ABSENT`; anything but pairs of those parts is a refusal.
+\* A field that holds a tuple of pairs (the tuple field of kind `RX_KIND_OTHER`): \*n is the count (`RX_TRUNC` when cap is smaller). A field that holds None answers `RX_ABSENT`; anything but pairs of those parts is a refusal.
 
 ```c
 int rx_field_pairs(rx_ctx* ctx, rx_node node, const char* name, rx_pair* buf, size_t cap, size_t* n);
@@ -355,7 +389,7 @@ int rx_field_pairs(rx_ctx* ctx, rx_node node, const char* name, rx_pair* buf, si
 
 ### `rx_field_ints`
 
-A tuple or list of integers (the two-call array protocol: \*n is the count, `RX_TRUNC` when cap is smaller).
+\* A tuple or list of integers (the two-call array protocol: \*n is the count, `RX_TRUNC` when cap is smaller).
 
 ```c
 int rx_field_ints(rx_ctx* ctx, rx_node node, const char* name, int64_t* buf, size_t cap, size_t* n);
@@ -363,7 +397,7 @@ int rx_field_ints(rx_ctx* ctx, rx_node node, const char* name, int64_t* buf, siz
 
 ### `rx_field_names`
 
-A tuple or list of texts: \*count names, each NUL-terminated, back to back in buf; \*len is the bytes they take with their NULs (the text protocol: cap is at least \*len + 1).
+\* A tuple or list of texts: \*count names, each NUL-terminated, back to back in buf; \*len is the bytes they take with their NULs (the text protocol: cap is at least \*len + 1).
 
 ```c
 int rx_field_names(rx_ctx* ctx, rx_node node, const char* name, char* buf, size_t cap,
@@ -372,7 +406,7 @@ int rx_field_names(rx_ctx* ctx, rx_node node, const char* name, char* buf, size_
 
 ### `rx_operands`
 
-The operands of a node, in order (two-call array protocol: \*n is the count, `RX_TRUNC` when cap is smaller).
+\* The operands of a node, in order (two-call array protocol: \*n is the count, `RX_TRUNC` when cap is smaller).
 
 ```c
 int rx_operands(rx_ctx* ctx, rx_node node, rx_node* buf, size_t cap, size_t* n);
@@ -380,7 +414,7 @@ int rx_operands(rx_ctx* ctx, rx_node node, rx_node* buf, size_t cap, size_t* n);
 
 ### `rx_reading`
 
-The reading form of the graph the roots reach, for a person; not stable across releases (`rx_dump` is the record). words: a JSON object of word tables by category (role, tag, dtype, call, keyword), or an empty text for the IR's own words. Text protocol of `raptor_ir.h`; a refused table is `RX_REFUSED` with a sentence naming the key.
+\* The reading form of the graph the roots reach, for a person; not stable across releases (`rx_dump` is the record). words: a JSON object of word tables by category (role, tag, dtype, call, keyword), or an empty text for the IR's own words. Text protocol of `raptor_ir.h`; a refused table is `RX_REFUSED` with a sentence naming the key.
 
 ```c
 int rx_reading(rx_ctx* ctx, const rx_node* roots, size_t n, const char* words, size_t nwords, char* buf, size_t cap,
@@ -391,11 +425,11 @@ int rx_reading(rx_ctx* ctx, const rx_node* roots, size_t n, const char* words, s
 
 Query: what a backend asks of a built context. In the tree: `rs/ir/include/raptor_ir_query.h`.
 
-The C door of the IR core, the QUERY half: what a backend asks of a built context (the BUILD half is `raptor_ir.h`, which defines the types and status codes used here; the typed reads of a node, which a front end shares, are `raptor_ir_front.h`, included here). Every call returns a status; the text of a refusal is `rx_last_error`(ctx).
+\* The C door of the IR core, the QUERY half: what a backend asks of a built context (the BUILD half is `raptor_ir.h`, which defines the types and status codes used here; the typed reads of a node, which a front end shares, are `raptor_ir_front.h`, included here). Every call returns a status; the text of a refusal is `rx_last_error`(ctx).
 
 ### `rx_in_loop_body`
 
-Whether a node lies inside a loop body of the walk (\*out is 0 or 1): the flat walk gives such a node no position. Refuses a node or walk the context does not hold.
+\* Whether a node lies inside a loop body of the walk (\*out is 0 or 1): the flat walk gives such a node no position. Refuses a node or walk the context does not hold.
 
 ```c
 int rx_in_loop_body(rx_ctx* ctx, rx_walk walk, rx_node node, int* out);
@@ -403,7 +437,7 @@ int rx_in_loop_body(rx_ctx* ctx, rx_walk walk, rx_node node, int* out);
 
 ### `rx_node_count`
 
-How many nodes the context holds: every handle below it is a node of the context.
+\* How many nodes the context holds: every handle below it is a node of the context.
 
 ```c
 int rx_node_count(rx_ctx* ctx, size_t* out);
@@ -411,13 +445,15 @@ int rx_node_count(rx_ctx* ctx, size_t* out);
 
 ### `rx_walk_order`
 
+\* The nodes of the walk in canonical order, children before parents (the two-call array protocol: \*n is the count, `RX_TRUNC` when cap is smaller).
+
 ```c
 int rx_walk_order(rx_ctx* ctx, rx_walk walk, rx_node* buf, size_t cap, size_t* n);
 ```
 
 ### `rx_walk_binds`
 
-Whether the walk binds the slot (role, name): \*out is 1 when its argument list holds that pair, else 0.
+\* Whether the walk binds the slot (role, name): \*out is 1 when its argument list holds that pair, else 0.
 
 ```c
 int rx_walk_binds(rx_ctx* ctx, rx_walk walk, const char* role, const char* name, int* out);
@@ -425,7 +461,7 @@ int rx_walk_binds(rx_ctx* ctx, rx_walk walk, const char* role, const char* name,
 
 ### `rx_walk_zeroed`
 
-Whether the runtime zeroes the written plane (role, name) before the run (\*out is 0 or 1): some sink on it accumulates, sums samples or is an ordered accumulate. A slot that is not a written plane, or is not bound, answers 0.
+\* Whether the runtime zeroes the written plane (role, name) before the run (\*out is 0 or 1): some sink on it accumulates, sums samples or is an ordered accumulate. A slot that is not a written plane, or is not bound, answers 0.
 
 ```c
 int rx_walk_zeroed(rx_ctx* ctx, rx_walk walk, const char* role, const char* name, int* out);
@@ -433,7 +469,7 @@ int rx_walk_zeroed(rx_ctx* ctx, rx_walk walk, const char* role, const char* name
 
 ### `rx_walk_reduces_over_samples`
 
-Whether the walk reduces over samples (\*out is 0 or 1): some sink, or a node reached from a sink through its operands or the nodes its fields hold (a keyed update's reduced value, a loop body), states the feather reduces_samples. A keyed scatter-add does not.
+\* Whether the walk reduces over samples (\*out is 0 or 1): some sink, or a node reached from a sink through its operands or the nodes its fields hold (a keyed update's reduced value, a loop body), states the feather reduces_samples. A keyed scatter-add does not.
 
 ```c
 int rx_walk_reduces_over_samples(rx_ctx* ctx, rx_walk walk, int* out);
@@ -441,7 +477,7 @@ int rx_walk_reduces_over_samples(rx_ctx* ctx, rx_walk walk, int* out);
 
 ### `rx_walk_args`
 
-The walk's argument list as (role, name) pairs in argument order: \*count pairs, role then name, each NUL-terminated, back to back in buf; \*len is the bytes they take with their NULs (the text protocol: cap is at least \*len + 1).
+\* The walk's argument list as (role, name) pairs in argument order: \*count pairs, role then name, each NUL-terminated, back to back in buf; \*len is the bytes they take with their NULs (the text protocol: cap is at least \*len + 1).
 
 ```c
 int rx_walk_args(rx_ctx* ctx, rx_walk walk, char* buf, size_t cap, size_t* len, size_t* count);
@@ -449,7 +485,7 @@ int rx_walk_args(rx_ctx* ctx, rx_walk walk, char* buf, size_t cap, size_t* len, 
 
 ### `rx_walk_position`
 
-The canonical position of any node the walk's traversal reached (a duplicate answers its representative's position).
+\* The canonical position of any node the walk's traversal reached (a duplicate answers its representative's position).
 
 ```c
 int rx_walk_position(rx_ctx* ctx, rx_walk walk, rx_node node, uint32_t* pos);
@@ -457,7 +493,7 @@ int rx_walk_position(rx_ctx* ctx, rx_walk walk, rx_node node, uint32_t* pos);
 
 ### `rx_body_nodes`
 
-The nodes of a loop's body, post-order, by record identity (boundary values and the loop's placeholders excluded).
+\* The nodes of a loop's body, post-order, by record identity (boundary values and the loop's placeholders excluded).
 
 ```c
 int rx_body_nodes(rx_ctx* ctx, rx_node loop, rx_node* buf, size_t cap, size_t* n);
@@ -465,7 +501,7 @@ int rx_body_nodes(rx_ctx* ctx, rx_node loop, rx_node* buf, size_t cap, size_t* n
 
 ### `rx_body_roots`
 
-What a loop's body evaluates, in emission order: carried results, sink operands, then the break condition and values.
+\* What a loop's body evaluates, in emission order: carried results, sink operands, then the break condition and values.
 
 ```c
 int rx_body_roots(rx_ctx* ctx, rx_node loop, rx_node* buf, size_t cap, size_t* n);
@@ -473,7 +509,7 @@ int rx_body_roots(rx_ctx* ctx, rx_node loop, rx_node* buf, size_t cap, size_t* n
 
 ### `rx_same_index`
 
-Whether two index expressions are the same value (out is 0 or 1).
+\* Whether two index expressions are the same value (out is 0 or 1).
 
 ```c
 int rx_same_index(rx_ctx* ctx, rx_node a, rx_node b, int* out);
@@ -481,7 +517,7 @@ int rx_same_index(rx_ctx* ctx, rx_node a, rx_node b, int* out);
 
 ### `rx_is_a`
 
-Whether a node is of the kind named (a kind name as the manifest lists it) or of a kind that refines it.
+\* Whether a node is of the kind named (a kind name as the manifest lists it) or of a kind that refines it.
 
 ```c
 int rx_is_a(rx_ctx* ctx, rx_node node, const char* name, int* out);
@@ -489,7 +525,7 @@ int rx_is_a(rx_ctx* ctx, rx_node node, const char* name, int* out);
 
 ### `rx_zeroes_plane`
 
-Whether the runtime zeroes the written plane a sink node commits to before the run (out is 0 or 1): the one rule the walk's per-slot zeroed fact is built from. A node that is not a sink on a written plane answers 0.
+\* Whether the runtime zeroes the written plane a sink node commits to before the run (out is 0 or 1): the one rule the walk's per-slot zeroed fact is built from. A node that is not a sink on a written plane answers 0.
 
 ```c
 int rx_zeroes_plane(rx_ctx* ctx, rx_node node, int* out);
@@ -497,7 +533,7 @@ int rx_zeroes_plane(rx_ctx* ctx, rx_node node, int* out);
 
 ### `rx_dispatch_nodes`
 
-The dispatch nodes of a walk, top-level first, then those inside loop bodies: the nodes its `dispatches` listing names, in its order.
+\* The dispatch nodes of a walk, top-level first, then those inside loop bodies: the nodes its `dispatches` listing names, in its order.
 
 ```c
 int rx_dispatch_nodes(rx_ctx* ctx, rx_walk walk, rx_node* buf, size_t cap, size_t* n);
@@ -505,7 +541,7 @@ int rx_dispatch_nodes(rx_ctx* ctx, rx_walk walk, rx_node* buf, size_t cap, size_
 
 ### `rx_const_names`
 
-A constant raptor owns that is a list of strings (a string constant answers its one text): \*count texts, each NUL-terminated, back to back in buf; \*len is the bytes they take with their NULs (the text protocol: cap is at least \*len + 1). A name that is no such list is a refusal.
+\* A constant raptor owns that is a list of strings (a string constant answers its one text, an integer fact its decimal text): \*count texts, each NUL-terminated, back to back in buf; \*len is the bytes they take with their NULs (the text protocol: cap is at least \*len + 1). A name that is no such list is a refusal.
 
 ```c
 int rx_const_names(rx_ctx* ctx, const char* name, char* buf, size_t cap, size_t* len, size_t* count);
@@ -513,7 +549,7 @@ int rx_const_names(rx_ctx* ctx, const char* name, char* buf, size_t cap, size_t*
 
 ### `rx_has_feather`
 
-Whether the kind of a node states the feather `name` (\*out is 0 or 1); a name that is no feather is a refusal.
+\* Whether the kind of a node states the feather `name` (\*out is 0 or 1); a name that is no feather is a refusal.
 
 ```c
 int rx_has_feather(rx_ctx* ctx, rx_node node, const char* name, int* out);
@@ -521,7 +557,7 @@ int rx_has_feather(rx_ctx* ctx, rx_node node, const char* name, int* out);
 
 ### `rx_is_per_run`
 
-Whether the value of a node is one value per run that a whole-run reduction gives (\*out is 0 or 1): it reads a reduction over all the samples and otherwise only constants, uniforms, the sample count and parameter-cell reads, through operations and selections. A per-sample leaf, a keyed reduction, a loop, a dispatch or a group below makes it 0; so does a value with no reduction in it.
+\* Whether the value of a node is one value per run that a whole-run reduction gives (\*out is 0 or 1): it reads a reduction over all the samples and otherwise only constants, uniforms, the sample count and parameter-cell reads, through operations and selections. A per-sample leaf, a keyed reduction, a loop, a dispatch or a group below makes it 0; so does a value with no reduction in it.
 
 ```c
 int rx_is_per_run(rx_ctx* ctx, rx_node node, int* out);
@@ -529,7 +565,7 @@ int rx_is_per_run(rx_ctx* ctx, rx_node node, int* out);
 
 ### `rx_is_per_key`
 
-The sample axes over which the value of a node is one value per key: it reads at least one reduction over the samples and otherwise only constants, uniforms, the sample count and parameter-cell reads, and every reduction it reads is a plain-sum reduction over some sample axes keeping the same axes (or a whole-run reduction, which keeps none). The kept axes, a label and an extent each when it has one, come by the two-call protocol of `rx_field_pairs` (\*n is the count; none: a value per run, the case `rx_is_per_run` answers). A value per sample (a per-sample leaf, a keyed reduction over other axes or one that is not a plain sum, a loop, a dispatch, a group, a value with no reduction in it) answers `RX_ABSENT`.
+\* The sample axes over which the value of a node is one value per key: it reads at least one reduction over the samples and otherwise only constants, uniforms, the sample count and parameter-cell reads, and every reduction it reads is a plain-sum reduction over some sample axes keeping the same axes (or a whole-run reduction, which keeps none). The kept axes, a label and an extent each when it has one, come by the two-call protocol of `rx_field_pairs` (\*n is the count; none: a value per run, the case `rx_is_per_run` answers). A value per sample (a per-sample leaf, a keyed reduction over other axes or one that is not a plain sum, a loop, a dispatch, a group, a value with no reduction in it) answers `RX_ABSENT`.
 
 ```c
 int rx_is_per_key(rx_ctx* ctx, rx_node node, rx_pair* buf, size_t cap, size_t* n);
@@ -537,7 +573,7 @@ int rx_is_per_key(rx_ctx* ctx, rx_node node, rx_pair* buf, size_t cap, size_t* n
 
 ### `rx_is_param_cell`
 
-Whether a node reads a parameter cell: an At of a role constant labelled so (\*out is 0 or 1).
+\* Whether a node reads a parameter cell: an At of a role constant labelled so (\*out is 0 or 1).
 
 ```c
 int rx_is_param_cell(rx_ctx* ctx, rx_node node, int* out);
@@ -545,7 +581,7 @@ int rx_is_param_cell(rx_ctx* ctx, rx_node node, int* out);
 
 ### `rx_with_value`
 
-The sink `sink` committing `value` instead (a commit, sample sum, keyed accumulate or finish, or a sink whose kind states the commits_value feather; any other sink is a refusal).
+\* The sink `sink` committing `value` instead (a commit, sample sum, keyed accumulate or finish, or a sink whose kind states the commits_value feather; any other sink is a refusal).
 
 ```c
 int rx_with_value(rx_ctx* ctx, rx_node sink, rx_node value, rx_node* out);
@@ -553,7 +589,7 @@ int rx_with_value(rx_ctx* ctx, rx_node sink, rx_node value, rx_node* out);
 
 ### `rx_as_matrix`
 
-The node where a matrix is wanted: a Cholesky factor becomes its projection, another factor is refused by name, any other node answers itself.
+\* The node where a matrix is wanted: a Cholesky factor becomes its projection, another factor is refused by name, any other node answers itself.
 
 ```c
 int rx_as_matrix(rx_ctx* ctx, rx_node node, rx_node* out);
@@ -561,7 +597,7 @@ int rx_as_matrix(rx_ctx* ctx, rx_node node, rx_node* out);
 
 ### `rx_add_terms`
 
-The terms of an add chain, left to right (the two-call array protocol); any other node is its own one term. A sub at the top alternates the sign of what follows, so only add is flattened.
+\* The terms of an add chain, left to right (the two-call array protocol); any other node is its own one term. A sub at the top alternates the sign of what follows, so only add is flattened.
 
 ```c
 int rx_add_terms(rx_ctx* ctx, rx_node node, rx_node* buf, size_t cap, size_t* n);
@@ -569,7 +605,7 @@ int rx_add_terms(rx_ctx* ctx, rx_node node, rx_node* buf, size_t cap, size_t* n)
 
 ### `rx_refuse_nesting`
 
-Refuses, by name, a loop whose body holds a nested loop that leaves early, commits a sink or runs a recorded trip count (neither direction of differentiation can carry it); answers `RX_OK` otherwise.
+\* Refuses, by name, a loop whose body holds a nested loop that leaves early, commits a sink or runs a recorded trip count (neither direction of differentiation can carry it); answers `RX_OK` otherwise.
 
 ```c
 int rx_refuse_nesting(rx_ctx* ctx, rx_node loop);
@@ -577,7 +613,7 @@ int rx_refuse_nesting(rx_ctx* ctx, rx_node loop);
 
 ### `rx_loop_is_accumulator`
 
-Whether a loop is an accumulator (\*out is 1: every carry's next value is an add chain holding that carry once as a bare term, read nowhere else) or a recurrence (0). Refuses a loop neither direction can carry, by name.
+\* Whether a loop is an accumulator (\*out is 1: every carry's next value is an add chain holding that carry once as a bare term, read nowhere else) or a recurrence (0). Refuses a loop neither direction can carry, by name.
 
 ```c
 int rx_loop_is_accumulator(rx_ctx* ctx, rx_node loop, int* out);
@@ -585,7 +621,7 @@ int rx_loop_is_accumulator(rx_ctx* ctx, rx_node loop, int* out);
 
 ### `rx_loop_addends`
 
-The addend a of each carry of an accumulator loop (c = c + a), in carry order (the two-call array protocol); the addends of one carry are summed left to right in the context. A recurrence is a refusal.
+\* The addend a of each carry of an accumulator loop (c = c + a), in carry order (the two-call array protocol); the addends of one carry are summed left to right in the context. A recurrence is a refusal.
 
 ```c
 int rx_loop_addends(rx_ctx* ctx, rx_node loop, rx_node* buf, size_t cap, size_t* n);
@@ -593,7 +629,7 @@ int rx_loop_addends(rx_ctx* ctx, rx_node loop, rx_node* buf, size_t cap, size_t*
 
 ### `rx_compensates`
 
-Whether the update commits through a companion plane (\*out is 0 or 1): an add under the compensated summation.
+\* Whether the update commits through a companion plane (\*out is 0 or 1): an add under the compensated summation.
 
 ```c
 int rx_compensates(rx_ctx* ctx, rx_node node, int* out);
@@ -601,7 +637,7 @@ int rx_compensates(rx_ctx* ctx, rx_node node, int* out);
 
 ### `rx_param_cell`
 
-The read of the named parameter of the type (dtype, shape, tag; tag NULL = none): cell 0 of a one-cell lookup plane, or, with per_cell, the cell the sample's param_cell plane names. `rx_is_param_cell` answers 1 for the first form.
+\* The read of the named parameter of the type (dtype, shape, tag; tag NULL = none): cell 0 of a one-cell lookup plane, or, with per_cell, the cell the sample's param_cell plane names. `rx_is_param_cell` answers 1 for the first form.
 
 ```c
 int rx_param_cell(rx_ctx* ctx, const char* name, const char* dtype, const int64_t* shape, size_t rank,
@@ -610,7 +646,7 @@ int rx_param_cell(rx_ctx* ctx, const char* name, const char* dtype, const int64_
 
 ### `rx_index_form`
 
-The affine form of an integer index expression in the index variable var (NULL: the sample index): how the index moves with the variable. The answer is a list of texts (the names protocol): the one text "none" when no form is claimed, else "form", the coefficient "n/d", the offset "n/d" or "-" (not a compile-time integer), "1" when a bare literal scales it else "0", the symbol ("n_samples" when the launch's sample count scales it) or "-", then the declaration-named constants it is scaled by. A non-integer coefficient means the index depends on the variable only through floor(coefficient \* s + offset). quotients: 0 refuses a division. Conservative: "none" claims nothing.
+\* The affine form of an integer index expression in the index variable var (NULL: the sample index): how the index moves with the variable. The answer is a list of texts (the names protocol): the one text "none" when no form is claimed, else "form", the coefficient "n/d", the offset "n/d" or "-" (not a compile-time integer), "1" when a bare literal scales it else "0", the symbol ("n_samples" when the launch's sample count scales it) or "-", then the declaration-named constants it is scaled by. A non-integer coefficient means the index depends on the variable only through floor(coefficient \* s + offset). quotients: 0 refuses a division. Conservative: "none" claims nothing.
 
 ```c
 int rx_index_form(rx_ctx* ctx, rx_node node, const rx_node* var /* NULL */, int quotients, char* buf, size_t cap,
@@ -619,7 +655,7 @@ int rx_index_form(rx_ctx* ctx, rx_node node, const rx_node* var /* NULL */, int 
 
 ### `rx_structural_keys`
 
-A number per node of an order (children before parents; the two-call array protocol into \*buf): equal numbers mean the nodes are one value, so a value traced twice counts once. Two nodes are one value when their class, kind, type, literal (as the core's key text: nan equals nan, -0.0 is not 0.0, True is not 1), identity state, name and operand numbers are equal; an operand outside the order has no number. The numbers are dense from 0 in order of first appearance and mean something only within one call.
+\* A number per node of an order (children before parents; the two-call array protocol into \*buf): equal numbers mean the nodes are one value, so a value traced twice counts once. Two nodes are one value when their class, kind, type, literal (as the core's key text: nan equals nan, -0.0 is not 0.0, True is not 1), identity state, name and operand numbers are equal; an operand outside the order has no number. The numbers are dense from 0 in order of first appearance and mean something only within one call.
 
 ```c
 int rx_structural_keys(rx_ctx* ctx, const rx_node* order, size_t n, int64_t* buf, size_t cap, size_t* count);
@@ -627,17 +663,17 @@ int rx_structural_keys(rx_ctx* ctx, const rx_node* order, size_t n, int64_t* buf
 
 ### `rx_quantity_check`
 
-Refuses, by name, a compound quantity declaration: a pack outside the manifest's QUANTITY_PACKS, an empty slug, no wire, a wire whose role no leaf kind mints (QUANTITY_ROLE_PAIRS) or two wires of one name. wires_kt is the key text of a tuple of (role, name) pairs, in declaration order, such as (('plane_in', 'x'), ('plane_in', 'm')). Answers `RX_OK` for a sound one.
+\* Refuses, by name, a compound quantity declaration: a pack outside the manifest's QUANTITY_PACKS, an empty slug, no wire, a wire whose role no leaf kind mints (QUANTITY_ROLE_PAIRS) or two wires of one name. wires_kt is the key text of a tuple of (role, name) pairs, in declaration order, such as (('plane_in', 'x'), ('plane_in', 'm')). Answers `RX_OK` for a sound one.
 
 ```c
 int rx_quantity_check(rx_ctx* ctx, const char* slug, const char* pack, const char* wires_kt);
 ```
 
-The derivative rules, as templates of the manifest run over the nodes of the context. A table is one of the manifest's rule tables (unary_d, bin_vjp, bin_jvp for `rx_rule_factor`; core, linalg, rays for the programs of `rx_rule_vjp` / `rx_rule_jvp`). Results come back as nodes in buf (the array protocol: \*n is the count, `RX_TRUNC` when cap is smaller).
+\* The derivative rules, as templates of the manifest run over the nodes of the context. A table is one of the manifest's rule tables (unary_d, bin_vjp, bin_jvp for `rx_rule_factor`; core, linalg, rays for the programs of `rx_rule_vjp` / `rx_rule_jvp`). Results come back as nodes in buf (the array protocol: \*n is the count, `RX_TRUNC` when cap is smaller).
 
 ### `rx_rule_factor`
 
-The factor table/kind names over the nodes bound by name: bound is the names separated by white space, nodes[i] the node of the i-th name; the names in absent are bound to no value (an operand without a tangent). Answers one node for a factor, the live entries for bin_jvp (their sum is the tangent), the pairs (child, contribution) flattened for bin_vjp.
+\* The factor table/kind names over the nodes bound by name: bound is the names separated by white space, nodes[i] the node of the i-th name; the names in absent are bound to no value (an operand without a tangent). Answers one node for a factor, the live entries for bin_jvp (their sum is the tangent), the pairs (child, contribution) flattened for bin_vjp.
 
 ```c
 int rx_rule_factor(rx_ctx* ctx, const char* table, const char* kind, const char* bound, size_t bound_len, const rx_node* nodes,
@@ -646,7 +682,7 @@ int rx_rule_factor(rx_ctx* ctx, const char* table, const char* kind, const char*
 
 ### `rx_rule_vjp`
 
-The reverse contributions of node under the program table/kind, cot the incoming adjoint: pairs (child, adjoint) flattened.
+\* The reverse contributions of node under the program table/kind, cot the incoming adjoint: pairs (child, adjoint) flattened.
 
 ```c
 int rx_rule_vjp(rx_ctx* ctx, const char* table, const char* kind, rx_node node, rx_node cot, rx_node* buf, size_t cap, size_t* n);
@@ -654,7 +690,7 @@ int rx_rule_vjp(rx_ctx* ctx, const char* table, const char* kind, rx_node node, 
 
 ### `rx_rule_jvp`
 
-The tangent of node under the program table/kind: tangent[i] is the tangent of the operand tangent_of[i], an operand not listed has none. Answers one node, or none when the rule yields no derivative.
+\* The tangent of node under the program table/kind: tangent[i] is the tangent of the operand tangent_of[i], an operand not listed has none. Answers one node, or none when the rule yields no derivative.
 
 ```c
 int rx_rule_jvp(rx_ctx* ctx, const char* table, const char* kind, rx_node node, const rx_node* tangent_of, const rx_node* tangent,
@@ -663,13 +699,15 @@ int rx_rule_jvp(rx_ctx* ctx, const char* table, const char* kind, rx_node node, 
 
 ### `rx_reduce_vjp`
 
-The same two directions for a sum over samples read in the body (a ReduceSamples node); any other reduction is refused by name. The reverse answers the pair (operand, the sum over cot).
+\* The same two directions for a sum over samples read in the body (a ReduceSamples node); any other reduction is refused by name. The reverse answers the pair (operand, the sum over cot).
 
 ```c
 int rx_reduce_vjp(rx_ctx* ctx, rx_node node, rx_node cot, rx_node* buf, size_t cap, size_t* n);
 ```
 
 ### `rx_reduce_jvp`
+
+\* The tangent of a sum over samples (a ReduceSamples node), as `rx_rule_jvp` takes its tangents (tangent_of[i] has the tangent tangent[i]; an operand not listed has none): zero or one node into buf.
 
 ```c
 int rx_reduce_jvp(rx_ctx* ctx, rx_node node, const rx_node* tangent_of, const rx_node* tangent, size_t count, rx_node* buf,
@@ -678,7 +716,7 @@ int rx_reduce_jvp(rx_ctx* ctx, rx_node node, const rx_node* tangent_of, const rx
 
 ### `rx_rule_kinds`
 
-The kinds a rule table has templates for, in manifest order (the names protocol of `rx_const_names`).
+\* The kinds a rule table has templates for, in manifest order (the names protocol of `rx_const_names`).
 
 ```c
 int rx_rule_kinds(rx_ctx* ctx, const char* table, char* buf, size_t cap, size_t* len, size_t* count);
@@ -686,7 +724,7 @@ int rx_rule_kinds(rx_ctx* ctx, const char* table, char* buf, size_t cap, size_t*
 
 ### `rx_rule_modes`
 
-The kinds of a rule mode, in table order: "zero" (no derivative) or "walker" (left to the transform).
+\* The kinds of a rule mode, in table order: "zero" (no derivative) or "walker" (left to the transform).
 
 ```c
 int rx_rule_modes(rx_ctx* ctx, const char* mode, char* buf, size_t cap, size_t* len, size_t* count);
@@ -694,7 +732,7 @@ int rx_rule_modes(rx_ctx* ctx, const char* mode, char* buf, size_t cap, size_t* 
 
 ### `rx_entrywise`
 
-kind over the nodes entry by entry when any is not rank-0, re-assembled with vec.
+\* An op of the kind over the nodes: made directly when every node is rank 0, else entry by entry and re-assembled with vec.
 
 ```c
 int rx_entrywise(rx_ctx* ctx, const char* kind, const rx_node* nodes, size_t nnodes, rx_node* out);
@@ -702,7 +740,7 @@ int rx_entrywise(rx_ctx* ctx, const char* kind, const rx_node* nodes, size_t nno
 
 ### `rx_zero_of`
 
-A structural zero of the dtype and shape: a rank-0 constant, else a splat of it.
+\* A structural zero of the dtype and shape: a rank-0 constant, else a splat of it.
 
 ```c
 int rx_zero_of(rx_ctx* ctx, const char* dtype, const int64_t* shape, size_t rank, rx_node* out);
@@ -710,7 +748,7 @@ int rx_zero_of(rx_ctx* ctx, const char* dtype, const int64_t* shape, size_t rank
 
 ### `rx_walk_slot_type`
 
-The type of the slot (role, name) the walk binds; refuses a slot it does not bind.
+\* The type of the slot (role, name) the walk binds; refuses a slot it does not bind.
 
 ```c
 int rx_walk_slot_type(rx_ctx* ctx, rx_walk walk, const char* role, const char* name, rx_type* out);
@@ -718,7 +756,7 @@ int rx_walk_slot_type(rx_ctx* ctx, rx_walk walk, const char* role, const char* n
 
 ### `rx_walk_prior`
 
-The names of the planes whose launch-start value the walk reads, sorted (the names protocol of `rx_const_names`).
+\* The names of the planes whose launch-start value the walk reads, sorted (the names protocol of `rx_const_names`).
 
 ```c
 int rx_walk_prior(rx_ctx* ctx, rx_walk walk, char* buf, size_t cap, size_t* len, size_t* count);
@@ -726,7 +764,7 @@ int rx_walk_prior(rx_ctx* ctx, rx_walk walk, char* buf, size_t cap, size_t* len,
 
 ### `rx_walk_static_selector`
 
-Whether the selector of the dispatch at index (the order of `rx_dispatch_nodes`) is static: no sink of the walk writes a plane it reads (\*out is 0 or 1).
+\* Whether the selector of the dispatch at index (the order of `rx_dispatch_nodes`) is static: no sink of the walk writes a plane it reads (\*out is 0 or 1).
 
 ```c
 int rx_walk_static_selector(rx_ctx* ctx, rx_walk walk, int64_t index, int* out);
@@ -734,7 +772,7 @@ int rx_walk_static_selector(rx_ctx* ctx, rx_walk walk, int64_t index, int* out);
 
 ### `rx_walk_selector_reads`
 
-The (role, name) slots the selector of the dispatch at index (the order of `rx_dispatch_nodes`) reads, sorted, as pairs (the two-call protocol of `rx_field_pairs`); refuses an index the walk lacks.
+\* The (role, name) slots the selector of the dispatch at index (the order of `rx_dispatch_nodes`) reads, sorted, as pairs (the two-call protocol of `rx_field_pairs`); refuses an index the walk lacks.
 
 ```c
 int rx_walk_selector_reads(rx_ctx* ctx, rx_walk walk, int64_t index, rx_pair* buf, size_t cap, size_t* n);
@@ -742,7 +780,7 @@ int rx_walk_selector_reads(rx_ctx* ctx, rx_walk walk, int64_t index, rx_pair* bu
 
 ### `rx_walk_accum_companions`
 
-The companion planes of the compensated keyed accumulates of the walk as pairs (the companion plane the declaration states with companion_of, the plane it compensates), in the walk's order, once per companion (the two-call protocol of `rx_field_pairs`). A walk holds no compensated accumulate whose plane has no stated companion: `rx_canonical` refuses it by name.
+\* The companion planes of the compensated keyed accumulates of the walk as pairs (the companion plane the declaration states with companion_of, the plane it compensates), in the walk's order, once per companion (the two-call protocol of `rx_field_pairs`). A walk holds no compensated accumulate whose plane has no stated companion: `rx_canonical` refuses it by name.
 
 ```c
 int rx_walk_accum_companions(rx_ctx* ctx, rx_walk walk, rx_pair* buf, size_t cap, size_t* n);
@@ -750,7 +788,7 @@ int rx_walk_accum_companions(rx_ctx* ctx, rx_walk walk, rx_pair* buf, size_t cap
 
 ### `rx_walk_counts`
 
-The counting planes of the walk as pairs (count plane, the plane it counts), in the order the caller declared them: a Slot record's counts member states which plane a one-element count belongs to (the two-call protocol of `rx_field_pairs`).
+\* The counting planes of the walk as pairs (count plane, the plane it counts), in the order the caller declared them: a Slot record's counts member states which plane a one-element count belongs to (the two-call protocol of `rx_field_pairs`).
 
 ```c
 int rx_walk_counts(rx_ctx* ctx, rx_walk walk, rx_pair* buf, size_t cap, size_t* n);
@@ -758,7 +796,7 @@ int rx_walk_counts(rx_ctx* ctx, rx_walk walk, rx_pair* buf, size_t cap, size_t* 
 
 ### `rx_walk_winners`
 
-The winner planes of the walk as pairs (winner plane, the plane it ranks), in the order the caller declared them: a Slot record's winner_of member states which plane a plane of samples belongs to; each element of it names the sample whose value a minimum or a maximum kept, as an unsigned sample index, all ones for none (the two-call protocol of `rx_field_pairs`).
+\* The winner planes of the walk as pairs (winner plane, the plane it ranks), in the order the caller declared them: a Slot record's winner_of member states which plane a plane of samples belongs to; each element of it names the sample whose value a minimum or a maximum kept, as an unsigned sample index, all ones for none (the two-call protocol of `rx_field_pairs`).
 
 ```c
 int rx_walk_winners(rx_ctx* ctx, rx_walk walk, rx_pair* buf, size_t cap, size_t* n);
@@ -766,7 +804,7 @@ int rx_walk_winners(rx_ctx* ctx, rx_walk walk, rx_pair* buf, size_t cap, size_t*
 
 ### `rx_walk_quantity_wires`
 
-The wires of the quantities the walk reaches, in the walk's order, one pair (namespace, slot name of the wire) per wire in declaration order, the pairs of a quantity together; the two-call protocol of `rx_field_pairs`.
+\* The wires of the quantities the walk reaches, in the walk's order, one pair (namespace, slot name of the wire) per wire in declaration order, the pairs of a quantity together; the two-call protocol of `rx_field_pairs`.
 
 ```c
 int rx_walk_quantity_wires(rx_ctx* ctx, rx_walk walk, rx_pair* buf, size_t cap, size_t* n);
@@ -774,7 +812,7 @@ int rx_walk_quantity_wires(rx_ctx* ctx, rx_walk walk, rx_pair* buf, size_t cap, 
 
 ### `rx_walk_quantity_slots`
 
-The slot numbers of those wires (the place of each in the walk's arguments): one pair (namespace, slot number) per wire, in exactly the order of `rx_walk_quantity_wires`.
+\* The slot numbers of those wires (the place of each in the walk's arguments): one pair (namespace, slot number) per wire, in exactly the order of `rx_walk_quantity_wires`.
 
 ```c
 int rx_walk_quantity_slots(rx_ctx* ctx, rx_walk walk, rx_pair* buf, size_t cap, size_t* n);
@@ -782,7 +820,7 @@ int rx_walk_quantity_slots(rx_ctx* ctx, rx_walk walk, rx_pair* buf, size_t cap, 
 
 ### `rx_walk_access_class`
 
-The access class of the walk as text ("sample_local", "cross_sample_read", ...: the text protocol, cap is at least \*len + 1).
+\* The access class of the walk as text ("sample_local", "cross_sample_read", ...: the text protocol, cap is at least \*len + 1).
 
 ```c
 int rx_walk_access_class(rx_ctx* ctx, rx_walk walk, char* buf, size_t cap, size_t* len);
@@ -792,11 +830,11 @@ int rx_walk_access_class(rx_ctx* ctx, rx_walk walk, char* buf, size_t cap, size_
 
 Wings: the analyses and rewrites a backend asks about a lowered walk. In the tree: `rs/wings/include/raptor_wings.h`.
 
-The analyses the writers ask about a lowered walk. Every call returns a status (0 ok, 1 refused, 2 bad argument, 3 buffer too small, 4 internal failure); a refusal's text is `rx_last_error`(ctx) where a context is given. Text and list outputs use the caller-buffer protocol of `raptor_ir.h` (buf, cap, \*len or \*n: the size needed; `RX_TRUNC` when cap is too small).
+\* The analyses the writers ask about a lowered walk. Every call returns a status (0 ok, 1 refused, 2 bad argument, 3 buffer too small, 4 internal failure); a refusal's text is `rx_last_error`(ctx) where a context is given. Text and list outputs use the caller-buffer protocol of `raptor_ir.h` (buf, cap, \*len or \*n: the size needed; `RX_TRUNC` when cap is too small).
 
 ### `rw_cpu_lane_form_access`
 
-Whether the lanes of a tile may run side by side over the walk (\*out is 0 or 1).
+\* Whether the lanes of a tile may run side by side over the walk (\*out is 0 or 1).
 
 ```c
 int rw_cpu_lane_form_access(rx_ctx* ctx, rx_walk walk, int* out);
@@ -804,7 +842,7 @@ int rw_cpu_lane_form_access(rx_ctx* ctx, rx_walk walk, int* out);
 
 ### `rw_cpu_interchanged_loops`
 
-The top-level loops the host runs interchanged, in walk order; a loop folding a vector longer than unroll_limit (the most trips the host compiler unrolls) is not one.
+\* The top-level loops the host runs interchanged, in walk order; a loop folding a vector longer than unroll_limit (the most trips the host compiler unrolls) is not one.
 
 ```c
 int rw_cpu_interchanged_loops(rx_ctx* ctx, rx_walk walk, int64_t unroll_limit, rx_node* buf, size_t cap, size_t* n);
@@ -812,7 +850,7 @@ int rw_cpu_interchanged_loops(rx_ctx* ctx, rx_walk walk, int64_t unroll_limit, r
 
 ### `rw_cost_is_library_call`
 
-Whether the node is a call of a library function (\*out is 0 or 1).
+\* Whether the node is a call of a library function (\*out is 0 or 1).
 
 ```c
 int rw_cost_is_library_call(rx_ctx* ctx, rx_node node, int* out);
@@ -820,7 +858,7 @@ int rw_cost_is_library_call(rx_ctx* ctx, rx_node node, int* out);
 
 ### `rw_linalg_is_linalg`
 
-Whether the node is a linear-algebra factorisation, consumer or projection, which branches per sample (\*out is 0 or 1).
+\* Whether the node is a linear-algebra factorisation, consumer or projection, which branches per sample (\*out is 0 or 1).
 
 ```c
 int rw_linalg_is_linalg(rx_ctx* ctx, rx_node node, int* out);
@@ -828,7 +866,7 @@ int rw_linalg_is_linalg(rx_ctx* ctx, rx_node node, int* out);
 
 ### `rw_dispatch_switch_form`
 
-Whether a dispatch node renders as a switch (\*out is 0 or 1).
+\* Whether a dispatch node renders as a switch (\*out is 0 or 1).
 
 ```c
 int rw_dispatch_switch_form(rx_ctx* ctx, rx_node node, int* out);
@@ -836,7 +874,7 @@ int rw_dispatch_switch_form(rx_ctx* ctx, rx_node node, int* out);
 
 ### `rw_ir_param_plane`
 
-Whether the walk promotes the lookup plane of that name to a parameter cell (\*out is 0 or 1).
+\* Whether the walk promotes the lookup plane of that name to a parameter cell (\*out is 0 or 1).
 
 ```c
 int rw_ir_param_plane(rx_ctx* ctx, rx_walk walk, const char* name, int* out);
@@ -844,7 +882,7 @@ int rw_ir_param_plane(rx_ctx* ctx, rx_walk walk, const char* name, int* out);
 
 ### `rw_loops_speculative_step`
 
-Whether one trip of the loop is safe to run and discard for a stopped sample (no computed-index read, switch or integer division) (\*out is 0 or 1).
+\* Whether one trip of the loop is safe to run and discard for a stopped sample (no computed-index read, switch or integer division) (\*out is 0 or 1).
 
 ```c
 int rw_loops_speculative_step(rx_ctx* ctx, rx_node loop, int* out);
@@ -852,7 +890,7 @@ int rw_loops_speculative_step(rx_ctx* ctx, rx_node loop, int* out);
 
 ### `rw_loops_flat`
 
-The nodes and everything inside their loop bodies, in order.
+\* The nodes and everything inside their loop bodies, in order.
 
 ```c
 int rw_loops_flat(rx_ctx* ctx, const rx_node* nodes, size_t n, rx_node* buf, size_t cap, size_t* count);
@@ -860,7 +898,7 @@ int rw_loops_flat(rx_ctx* ctx, const rx_node* nodes, size_t n, rx_node* buf, siz
 
 ### `rw_box_boxed_sinks`
 
-The sinks of a boxed entry: each sink once per sample of the box (lanes along sample axis `axis`, `stride` flat samples apart), as copies made in ctx, whose dialect must declare box_store. buf must hold nsinks \* lanes nodes: otherwise `RX_TRUNC` with \*count set and nothing made. A loop result that moves along the axis is refused (it needs the core's loop constructor).
+\* The sinks of a boxed entry: each sink once per sample of the box (lanes along sample axis `axis`, `stride` flat samples apart), as copies made in ctx, whose dialect must declare box_store. buf must hold nsinks \* lanes nodes: otherwise `RX_TRUNC` with \*count set and nothing made. A loop that moves along the axis is made once for the box, each carried slot as one carry holding the lanes' values (a vector of `lanes`, each lane reading its component). Every kernel `rw_choose_box` keeps unboxed is refused by name (a loop that exits, counts, commits or nests, a carry that is not a real scalar, a per-sample plane of rank one or more, a mutable, a dispatch, a random draw, a sink that is not a scalar write of the sample's own column).
 
 ```c
 int rw_box_boxed_sinks(rx_ctx* ctx, const rx_node* sinks, size_t nsinks, size_t axis, size_t lanes, int64_t stride,
@@ -869,7 +907,7 @@ int rw_box_boxed_sinks(rx_ctx* ctx, const rx_node* sinks, size_t nsinks, size_t 
 
 ### `rw_lstsq_lowered`
 
-The sinks with every least-squares node (lstsq, lstsq_gram_solve, lstsq_info) lowered to a Cholesky factor of J^T J and its solve, or to QR when J has more columns than \*max_dim; max_dim is NULL when the target states none (refused when a node needs it). \*changed is 0 when the sinks come back as given. buf must hold nsinks nodes (else `RX_TRUNC`, nothing made). A least-squares node inside a loop body is refused (it needs the core's loop constructor). The caller takes the walk again over the result.
+\* The sinks with every least-squares node (lstsq, lstsq_gram_solve, lstsq_info) lowered to a Cholesky factor of J^T J and its solve, or to QR when J has more columns than \*max_dim; max_dim is NULL when the target states none (refused when a node needs it). \*changed is 0 when the sinks come back as given. buf must hold nsinks nodes (else `RX_TRUNC`, nothing made). A least-squares node inside a loop body is refused (it needs the core's loop constructor). The caller takes the walk again over the result.
 
 ```c
 int rw_lstsq_lowered(rx_ctx* ctx, const rx_node* sinks, size_t nsinks, const int64_t* max_dim, rx_node* buf, size_t cap,
@@ -878,16 +916,17 @@ int rw_lstsq_lowered(rx_ctx* ctx, const rx_node* sinks, size_t nsinks, const int
 
 ### `rw_lanes_slice_sinks`
 
-The sinks of a kernel in the warp form (one warp serves a sample; every wide value is held sliced across the warp's lanes: element j of lane l is element j \* warp + l), made in ctx, whose dialect must declare warp_lane and warp_store. A value is sliced when it is a vector of a whole number of warps and at least slice_min long. \*found is 0 when a node has no rule in the form, or the automatic choice (explicit 0) declines the kernel (only run-time indexed writes, or nothing sliced wider than team_min); then nothing is returned. A commit becomes a warp store, a sum, dot or norm of sliced values a sum over the lanes of each lane's partial sum. buf must hold nsinks nodes (else `RX_TRUNC`, nothing made). The caller takes the walk again over the result.
+\* The sinks of a kernel in the warp form (one warp serves a sample; every wide value is held sliced across the warp's lanes: element j of lane l is element j \* warp + l), made in ctx, whose dialect must declare warp_lane and warp_store. A value is sliced when it is a vector of a whole number of warps and at least slice_min long. A kernel with a sliced value whose slice (its length / warp) is more than fold_min elements (the build's rolled_fold_min) is not in the form, explicit or not: \*found is 0 and the kernel keeps the thread form, where `rw_held_plan` plans its wide values. \*found is 0 when a node has no rule in the form, or the automatic choice (explicit 0) declines the kernel (only run-time indexed writes, or nothing sliced wider than team_min); then nothing is returned. A commit becomes a warp store, a sum, dot or norm of sliced values a sum over the lanes of each lane's partial sum. buf must hold nsinks nodes (else `RX_TRUNC`, nothing made). The caller takes the walk again over the result.
 
 ```c
-int rw_lanes_slice_sinks(rx_ctx* ctx, const rx_node* sinks, size_t nsinks, int64_t warp, int64_t slice_min, int64_t team_min, int explicit,
+int rw_lanes_slice_sinks(rx_ctx* ctx, const rx_node* sinks, size_t nsinks, int64_t warp, int64_t slice_min, int64_t team_min,
+                         int64_t fold_min, int explicit,
                          rx_node* buf, size_t cap, size_t* count, int* found);
 ```
 
 ### `rw_names_under`
 
-The names the nodes under the sinks carry (a caller that names a new plane must not reuse one), in the order they are found, as the names protocol of `raptor_ir_front.h`.
+\* The names the nodes under the sinks carry (a caller that names a new plane must not reuse one), in the order they are found, as the names protocol of `raptor_ir_front.h`.
 
 ```c
 int rw_names_under(rx_ctx* ctx, const rx_node* sinks, size_t nsinks, char* buf, size_t cap, size_t* len, size_t* count);
@@ -895,7 +934,7 @@ int rw_names_under(rx_ctx* ctx, const rx_node* sinks, size_t nsinks, char* buf, 
 
 ### `rw_scatter_plan`
 
-The scratch planes of the ordered scatter into the plane `target`, as the names protocol: its keys, its values, its partial sums and its status, in that order.
+\* The scratch planes of the ordered scatter into the plane `target`, as the names protocol: its keys, its values, its partial sums and its status, in that order.
 
 ```c
 int rw_scatter_plan(rx_ctx* ctx, const char* target, char* buf, size_t cap, size_t* len, size_t* count);
@@ -903,7 +942,7 @@ int rw_scatter_plan(rx_ctx* ctx, const char* target, char* buf, size_t cap, size
 
 ### `rw_step_fp64_ops`
 
-The 64-bit floating-point operations of one trip of the walk's one top-level loop (a finishing kernel's step); `RX_ABSENT` when the walk has no such loop or more than one.
+\* The 64-bit floating-point operations of one trip of the walk's one top-level loop (a finishing kernel's step); `RX_ABSENT` when the walk has no such loop or more than one.
 
 ```c
 int rw_step_fp64_ops(rx_ctx* ctx, rx_walk walk, int64_t* out);
@@ -911,17 +950,17 @@ int rw_step_fp64_ops(rx_ctx* ctx, rx_walk walk, int64_t* out);
 
 ### `rw_working_set_bytes`
 
-The bytes of per-sample storage the kernel of the walk declares for its library results: every linear-algebra node at its own size, each product or reduction site rolled under fold_min and form (as `rw_fold_rolled`), and each built matrix with more entries than fold_min. fold_min is NULL when the facts name no threshold (refused under form "auto").
+\* The bytes of per-sample storage the kernel of the walk declares for its library results: every linear-algebra node at its own size, each product or reduction site rolled under fold_min and form (as `rw_fold_rolled`), and nothing for a value the held plan keeps off the stack: a matrix of more entries than the core's held.THREAD_ELEMENTS_MAX, or a vector of more than fold_min. fold_min is NULL when the facts name no threshold (refused under form "auto"; nothing is held then).
 
 ```c
 int rw_working_set_bytes(rx_ctx* ctx, rx_walk walk, const int64_t* fold_min /* NULL */, const char* form, int64_t* out);
 ```
 
-The JSON answers below are the records of the door's declarations crate, written by the text protocol; `RX_ABSENT` where the answer is that there is none.
+\* The JSON answers below are the records of the door's declarations crate, written by the text protocol; `RX_ABSENT` where the answer is that there is none.
 
 ### `rw_dispatch_costs`
 
-The cost of each branch of every dispatch group of the walk, in the walk's dispatch listing order: a JSON list of GroupCost records ({"branches": [BranchCost ...], "selector_reads": [[role, name] ...]}).
+\* The cost of each branch of every dispatch group of the walk, in the walk's dispatch listing order: a JSON list of GroupCost records ({"branches": [BranchCost ...], "selector_reads": [[role, name] ...]}).
 
 ```c
 int rw_dispatch_costs(rx_ctx* ctx, rx_walk walk, char* buf, size_t cap, size_t* len);
@@ -929,7 +968,7 @@ int rw_dispatch_costs(rx_ctx* ctx, rx_walk walk, char* buf, size_t cap, size_t* 
 
 ### `rw_contraction`
 
-The contraction the sinks commit, a Contraction record; `RX_ABSENT` for sinks outside the family (plain or wide writes of folds over one loop reading one or two operands). staged names the planes the caller declared staged, one per line.
+\* The contraction the sinks commit, a Contraction record; `RX_ABSENT` for sinks outside the family (plain or wide writes of folds over one loop reading one or two operands). staged names the planes the caller declared staged, one per line.
 
 ```c
 int rw_contraction(rx_ctx* ctx, const rx_node* sinks, size_t nsinks, const char* staged, char* buf, size_t cap, size_t* len);
@@ -937,7 +976,7 @@ int rw_contraction(rx_ctx* ctx, const rx_node* sinks, size_t nsinks, const char*
 
 ### `rw_gemm_plan`
 
-The matrix product of the contraction the sinks commit (as `rw_contraction`), a GemmPlan record; `RX_ABSENT` when the sinks are no contraction or the strides do not state a product.
+\* The matrix product of the contraction the sinks commit (as `rw_contraction`), a GemmPlan record; `RX_ABSENT` when the sinks are no contraction or the strides do not state a product.
 
 ```c
 int rw_gemm_plan(rx_ctx* ctx, const rx_node* sinks, size_t nsinks, const char* staged, char* buf, size_t cap, size_t* len);
@@ -945,7 +984,7 @@ int rw_gemm_plan(rx_ctx* ctx, const rx_node* sinks, size_t nsinks, const char* s
 
 ### `rw_choose_box`
 
-The thread box of the kernel with the sinks, a ChosenBox record; `RX_ABSENT` when the kernel is not written boxed. card_lanes is the target's lanes per thread for the scalar type and group the lanes the launch compacts by.
+\* The thread box of the kernel with the sinks, a ChosenBox record; `RX_ABSENT` when the kernel is not written boxed. card_lanes is the target's lanes per thread for the scalar type and group the lanes the launch compacts by.
 
 ```c
 int rw_choose_box(rx_ctx* ctx, const rx_node* sinks, size_t nsinks, int64_t group, int64_t card_lanes, char* buf, size_t cap,
@@ -954,7 +993,7 @@ int rw_choose_box(rx_ctx* ctx, const rx_node* sinks, size_t nsinks, int64_t grou
 
 ### `rw_plain_blocks`
 
-The sinks with every block sum the form ("auto", "team" or "thread") does not keep made its plain sum, made in ctx, in buf; \*changed is 0 when every block stays and the sinks come back as given. rolled_fold_min is the element count above which a block is big enough for a team under "auto", team_max_dim the largest extent a team works on. An answer of `RX_TRUNC` has made the nodes already: a caller sizes buf from the sinks it gives and their block sums.
+\* The sinks with every block sum the form ("auto", "team" or "thread") does not keep made its plain sum, made in ctx, in buf; \*changed is 0 when every block stays and the sinks come back as given. rolled_fold_min is the element count above which a block is big enough for a team under "auto", team_max_dim the largest extent a team works on. An answer of `RX_TRUNC` has made the nodes already: a caller sizes buf from the sinks it gives and their block sums.
 
 ```c
 int rw_plain_blocks(rx_ctx* ctx, const rx_node* sinks, size_t nsinks, const char* form, int64_t rolled_fold_min,
@@ -963,7 +1002,7 @@ int rw_plain_blocks(rx_ctx* ctx, const rx_node* sinks, size_t nsinks, const char
 
 ### `rw_chain_cuts`
 
-The boundaries the fusion cost rule cuts in a chain of kernels (boundary b is before member b), greedy from the left, in buf. The members' sinks lie back to back in sinks, member i holding member_sinks[i] of them; names holds the members' names, one per line. row is the target's FusionRow record (JSON); single is 1 for a single-precision real type. A cut is weighed at one sample count, the extent of a chain being unknown when it is built. buf must hold nmembers - 1 entries (else `RX_TRUNC` with \*count set and nothing made).
+\* The boundaries the fusion cost rule cuts in a chain of kernels (boundary b is before member b), greedy from the left, in buf. The members' sinks lie back to back in sinks, member i holding member_sinks[i] of them; names holds the members' names, one per line. row is the target's FusionRow record (JSON); single is 1 for a single-precision real type. A cut is weighed at one sample count, the extent of a chain being unknown when it is built. buf must hold nmembers - 1 entries (else `RX_TRUNC` with \*count set and nothing made).
 
 ```c
 int rw_chain_cuts(rx_ctx* ctx, const rx_node* sinks, size_t nsinks, const size_t* member_sinks, size_t nmembers,
@@ -972,21 +1011,149 @@ int rw_chain_cuts(rx_ctx* ctx, const rx_node* sinks, size_t nsinks, const size_t
 
 ### `rw_stages`
 
-The cut of a kernel's sinks into stages (the team stages of linear algebra, block sums and ordered scatters included), a Stages record: the whole kernel, its cut (stages, cells, keyed planes, correction planes), the refusal of an ordered accumulate the log cannot hold, or a block payload whose stages are not planned. facts is a StageFacts record (JSON). The split makes nodes in ctx on every call: on `RX_TRUNC` (\*len set) a caller calls again with a larger buffer and reads the second call's answer.
+\* The cut of a kernel's sinks into stages (the team stages of linear algebra, block sums and ordered scatters included), a Stages record: the whole kernel, its cut (stages, cells, keyed planes, correction planes), the refusal of an ordered accumulate the log cannot hold, or a block payload whose stages are not planned. facts is a StageFacts record (JSON). The split makes nodes in ctx on every call: on `RX_TRUNC` (\*len set) a caller calls again with a larger buffer and reads the second call's answer.
 
 ```c
 int rw_stages(rx_ctx* ctx, const rx_node* sinks, size_t nsinks, const char* facts, char* buf, size_t cap, size_t* len);
+```
+
+### `RW_HELD_SAMPLE, RW_HELD_ONCE, RW_HELD_KEY`
+
+\* What a held plan's stage ranges over, in `rw_held_stage`.unit and `rw_held_plane`.unit: `RW_HELD_SAMPLE` a whole unit or a stage over the samples, `RW_HELD_ONCE` a stage that runs once, `RW_HELD_KEY` a stage over keys.
+
+```c
+enum { RW_HELD_SAMPLE = 0, RW_HELD_ONCE = 1, RW_HELD_KEY = 2 };
+```
+
+### `RW_HELD_CONTIGUOUS, RW_HELD_ELEMENT_MAJOR`
+
+\* How a writer lays out a stage's held planes (`rw_held_stage`.layout): a slice per unit index, or element k of every index together.
+
+```c
+enum { RW_HELD_CONTIGUOUS = 0, RW_HELD_ELEMENT_MAJOR = 1 };
+```
+
+### `RW_HELD_STORES_SLICED, RW_HELD_STORES_PLAIN`
+
+\* How a stage's writer spells its whole stores (`rw_held_stage`.stores): not every one as the sample's slice of its plane, or every one so.
+
+```c
+enum { RW_HELD_STORES_SLICED = 0, RW_HELD_STORES_PLAIN = 1 };
+```
+
+### `rw_held_stage`
+
+\* The stage the sinks belong to: the ONE tuple `rw_held_plan` and `rw_held_class` both take, so a class a writer asks is the class the plan placed by. unit is what the stage ranges over (above); layout is how the writer lays out the stage's held planes: `RW_HELD_CONTIGUOUS` (the default: a slice per unit index) or `RW_HELD_ELEMENT_MAJOR` (element k of every index together, the stage of a writer that runs one sample per thread). frame_bytes is what the body's frame gives the stage (0: none): a HELD value whose readers all lie in the loop body it lies in and whose life holds no point of a loop it does not lie in, not a loop's carried slot or next value nor a factorisation's part, is FRAME, its own array of the body with no resident, leaf or plane, taken in walk order while the values' bytes (summed with no reuse) and the structs of the stage's thread-form factorisations stay within frame_bytes; the value that would pass it, and every one after, is HELD in a plane. A code that names nothing, or frame_bytes other than 0 with `RW_HELD_ELEMENT_MAJOR`, is refused, by both calls alike. stores is how the stage's writer spells its whole stores: `RW_HELD_STORES_SLICED` (the default: some whole store is not written as the sample's slice of its plane, as a compensated sum, a group's pointer outputs or a warp or team stage writes it) or `RW_HELD_STORES_PLAIN` (every whole store is the sample's slice of its plane); only a PLAIN stage has values of class SELECT_STORE (see `rw_held_class`). A stage that holds is never boxed: a unit the thread box copies (`rw_box_boxed_sinks`) holds nothing.
+
+```c
+typedef struct {
+  int32_t unit; /**< What the stage ranges over: RW_HELD_SAMPLE, RW_HELD_ONCE or RW_HELD_KEY. */
+  int32_t layout; /**< How the writer lays out the held planes: RW_HELD_CONTIGUOUS or RW_HELD_ELEMENT_MAJOR. */
+  int64_t frame_bytes; /**< The bytes the body's frame gives the stage; 0 for none. */
+  int32_t stores; /**< How the writer spells whole stores: RW_HELD_STORES_SLICED or RW_HELD_STORES_PLAIN. */
+} rw_held_stage;
+```
+
+### `RW_HELD_REAL, RW_HELD_BOOL, RW_HELD_INT32, ...`
+
+\* The element type of a held plane (`rw_held_plane`.dtype): REAL is the unit's real type, then truth value, 32-bit signed, 64-bit signed, 32-bit unsigned and 64-bit unsigned integers.
+
+```c
+enum { RW_HELD_REAL = 0, RW_HELD_BOOL = 1, RW_HELD_INT32 = 2, RW_HELD_INT64 = 3, RW_HELD_UINT32 = 4, RW_HELD_UINT64 = 5 };
+```
+
+### `RW_HELD_NAME_CAP`
+
+\* The size in bytes of a held plane's name with its NUL.
+
+```c
+enum { RW_HELD_NAME_CAP = 16 };
+```
+
+### `rw_held_plane`
+
+\* One held plane of a stage: a plane `hd<k>` that holds the slices of the values `rw_held_plan` placed in it.
+
+```c
+typedef struct {
+  char name[RW_HELD_NAME_CAP]; /**< The plane's name, NUL-terminated. */
+  int32_t dtype; /**< The element type: one of RW_HELD_REAL to RW_HELD_UINT64. */
+  int32_t unit; /**< What one slice stands for: RW_HELD_SAMPLE, RW_HELD_ONCE or RW_HELD_KEY. */
+  int64_t size; /**< The elements of one slice: the largest value the plane holds. */
+} rw_held_plane;
+```
+
+### `rw_held_frame`
+
+\* What `rw_held_plan` put in the body's frame (see `rw_held_stage`), in \*frame when frame is not NULL: values, the FRAME values, and bytes, their bytes summed with no reuse, which the stack a writer declares for them holds; and guarded, the products of class SELECT_STORE, which have no plane.
+
+```c
+typedef struct {
+  size_t values; /**< How many values the frame holds (class FRAME). */
+  int64_t bytes; /**< Their bytes, summed with no reuse. */
+  size_t guarded; /**< How many products of class SELECT_STORE the plan found; they have no plane. */
+} rw_held_frame;
+```
+
+### `rw_held_plan`
+
+\* The plan of the matrices of more elements than the core's held.THREAD_ELEMENTS_MAX that no stage holds on its stack. Every such value is read where it lies (an input or team plane, a placed vector, a constant table), written straight into the plane of its one reader (a team store or copy, or a store of an index form whose expression does not read that plane), computed at its readers' index or passed to a product as a view (`rw_held_class`: AT_READER, VIEW; no plane), or HELD: in the sample's (or the run's, or the key's) slice of a plane `hd<k>`, as a `resident` op over the value and a `table_read` lookup leaf naming the plane, made in ctx. stage->unit is what the stage the sinks belong to ranges over: `RW_HELD_SAMPLE` for a whole unit or a stage over the samples, `RW_HELD_ONCE` for a stage that runs once, `RW_HELD_KEY` for a stage over keys (a stage cut from a unit reads its cells at its own unit index, so its graph does not say which); every plane of the call has it, another code is refused. A held `resident` op's operands are, in order: the value, then one `table_read` lookup leaf per plane (one for a value, one per kind of plane for a factorisation, below). A carried slot of a loop is held in two planes, the carry and its next value. A factorisation made ahead of a loop that reads it, of more elements than the core's held.THREAD_ELEMENTS_MAX and of an operand that differs per sample, is held by its parts (the core's LINALG_HELD_PARTS: kind, part, plane, extent; an eigh no eigh_v reads is the kind eigh_values): one `resident` op over the factorisation and one lookup leaf per kind of plane it has a part in, in the order real (the factorisation's dtype), int32 (the status word last), work (the factorisation's dtype, read only where it is made), each plane's parts in the table's order; qr has no row and keeps the thread form. Held values share a plane only within one dtype and only when their closed intervals [made, read last] share no node, a loop counting as one node for its body. taken holds the names to avoid, one per line. made must hold nsinks nodes and planes the planes (\*count and \*npl are set; `RX_TRUNC` when either is too small, nothing made). A plane's size is the elements of one slice.
+
+```c
+int rw_held_plan(rx_ctx* ctx, const rx_node* sinks, size_t nsinks, const rw_held_stage* stage, const char* taken,
+                 rx_node* made, size_t cap, size_t* count, rw_held_plane* planes, size_t pcap, size_t* npl,
+                 rw_held_frame* frame);
+```
+
+### `RW_HELD_CLASS_UNPLANNED, RW_HELD_CLASS_IN_MEMORY, RW_HELD_CLASS_STRAIGHT, ...`
+
+\* The classes the held plan gives a value, as `rw_held_class` answers them.
+
+```c
+enum { RW_HELD_CLASS_UNPLANNED = 0, RW_HELD_CLASS_IN_MEMORY = 1, RW_HELD_CLASS_STRAIGHT = 2, RW_HELD_CLASS_AT_READER = 3,
+       RW_HELD_CLASS_VIEW = 4, RW_HELD_CLASS_HELD = 5, RW_HELD_CLASS_FACTOR = 6, RW_HELD_CLASS_FRAME = 7,
+       RW_HELD_CLASS_SELECT_STORE = 8 };
+```
+
+### `rw_held_class`
+
+\* The class the held plan gives node under the sinks a writer writes (the sinks `rw_held_plan` made, or any sinks), in \*class: `RW_HELD_CLASS_UNPLANNED` for a value of at most held.THREAD_ELEMENTS_MAX elements or of rank below two, whose form the writer's own rules decide; IN_MEMORY, read where it lies; STRAIGHT, written into its one reader's plane (a resident's, or the slice a store or team store of the whole value writes); AT_READER, a rank-two matrix computed at each reader's index inside the reader's element loop (an elementwise op or select, a splat, a transpose at the swapped index, an outer product of two vectors as a[r] \* b[c]); VIEW, a transpose a product reads, passed to the product as its view of the operand; HELD, a value that needs a plane: on sinks `rw_held_plan` made, a HELD value is one no resident places, which a writer refuses; FACTOR, a factorisation the thread form keeps; FRAME, a value the stage's frame holds (see `rw_held_stage`), which no resident places and the writer declares as an array of the body where the value is made; SELECT_STORE, on a stage whose stores are `RW_HELD_STORES_PLAIN`, a product (mm or mv) whose one use is an arm of a select whose condition has one value per sample and whose other arm is a constant of its shape or a splat of a scalar constant, the select's one use an output store of the whole value (a store or an assignment, never a team store or copy) into a plane the select does not read, and that select: neither has a plane, and the writer writes the product into the store's slice when the condition picks it and the constant otherwise (`rw_held_guard_of` names the select, the store and the arm). stage is the stage `rw_held_plan` was given. A node not under the sinks is refused.
+
+```c
+int rw_held_class(rx_ctx* ctx, const rx_node* sinks, size_t nsinks, const rw_held_stage* stage, rx_node node,
+                  int32_t* class);
+```
+
+### `rw_held_guard`
+
+\* The guard of a SELECT_STORE value, as `rw_held_guard_of` answers it.
+
+```c
+typedef struct {
+  rx_node select; /**< The select. */
+  rx_node store; /**< The store of its value. */
+  int32_t arm; /**< 1 when the product is the select's value on a true condition, 2 on a false one. */
+} rw_held_guard;
+```
+
+### `rw_held_guard_of`
+
+\* The guard of node, a product or select of class `RW_HELD_CLASS_SELECT_STORE` under the sinks on the stage, in \*guard: select, the select; store, the store of its value; arm, 1 when the product is the select's value on a true condition, 2 on a false one. A node of any other class is refused by name.
+
+```c
+int rw_held_guard_of(rx_ctx* ctx, const rx_node* sinks, size_t nsinks, const rw_held_stage* stage, rx_node node,
+                     rw_held_guard* guard);
 ```
 
 ## `raptor_wings_front.h`
 
 Wings, front end: the analyses a front end asks about nodes it made. In the tree: `rs/wings/include/raptor_wings_front.h`.
 
-The analyses of the IR a front end asks about nodes it made (a derivative pass reads them). The binding is generated from `raptor_ir.h`, `raptor_ir_front.h` and this header. Every call returns a status (0 ok, 1 refused, 2 bad argument, 3 buffer too small, 4 internal failure); a refusal's text is `rx_last_error`(ctx). Lists use the caller-buffer protocol of `raptor_ir.h` (\*n is the size needed).
+\* The analyses of the IR a front end asks about nodes it made (a derivative pass reads them). The binding is generated from `raptor_ir.h`, `raptor_ir_front.h` and this header. Every call returns a status (0 ok, 1 refused, 2 bad argument, 3 buffer too small, 4 internal failure); a refusal's text is `rx_last_error`(ctx). Lists use the caller-buffer protocol of `raptor_ir.h` (\*n is the size needed).
 
 ### `rw_slotwise_chain`
 
-The base of an add_at chain in \*base and its links as (index, value) pairs flattened into buf, in the order they were added; \*n counts the nodes written (twice the links). A node that is no add_at is its own base.
+\* The base of an add_at chain in \*base and its links as (index, value) pairs flattened into buf, in the order they were added; \*n counts the nodes written (twice the links). A node that is no add_at is its own base.
 
 ```c
 int rw_slotwise_chain(rx_ctx* ctx, rx_node node, rx_node* base, rx_node* buf, size_t cap, size_t* n);
@@ -994,7 +1161,7 @@ int rw_slotwise_chain(rx_ctx* ctx, rx_node node, rx_node* base, rx_node* buf, si
 
 ### `rw_slotwise_is_structural_zero`
 
-Whether the node is a vec or splat of zero literals (\*out is 0 or 1).
+\* Whether the node is a vec or splat of zero literals (\*out is 0 or 1).
 
 ```c
 int rw_slotwise_is_structural_zero(rx_ctx* ctx, rx_node node, int* out);
@@ -1002,7 +1169,7 @@ int rw_slotwise_is_structural_zero(rx_ctx* ctx, rx_node node, int* out);
 
 ### `rw_slotwise`
 
-The roots in slotwise form, one for one in buf: a wide value built from vec/splat becomes a vec of scalar parts with the structural zeros folded (component, sum, add/sub/neg/mul/div, select and dispatch per slot; an add_at chain over a slot-form base stays a chain and is lowered to selects where a static slot is forced). A root may be a value, a sink (rebuilt over its rewritten value) or a loop (never entered); a node with nothing to rewrite comes back as the same node. The wing kinds must be declared (`rw_declare_kinds`) before a dispatch is pinned to a strategy.
+\* The roots in slotwise form, one for one in buf: a wide value built from vec/splat becomes a vec of scalar parts with the structural zeros folded (component, sum, add/sub/neg/mul/div, select and dispatch per slot; an add_at chain over a slot-form base stays a chain and is lowered to selects where a static slot is forced). A root may be a value, a sink (rebuilt over its rewritten value) or a loop (never entered); a node with nothing to rewrite comes back as the same node. The wing kinds must be declared (`rw_declare_kinds`) before a dispatch is pinned to a strategy.
 
 ```c
 int rw_slotwise(rx_ctx* ctx, const rx_node* roots, size_t nroots, rx_node* buf, size_t cap, size_t* n);
@@ -1010,7 +1177,7 @@ int rw_slotwise(rx_ctx* ctx, const rx_node* roots, size_t nroots, rx_node* buf, 
 
 ### `rw_logs_ordered`
 
-The sinks with each ordered accumulate replaced by the two log stores of its slot (the list in buf can be longer than the sinks); a site in a loop takes one slot per iteration. Refuses, with the reason, an accumulate the log cannot hold (nested loops, a step other than 1, a value that is not a scalar). The wing kinds must be declared (`rw_declare_kinds`).
+\* The sinks with each ordered accumulate replaced by the two log stores of its slot (the list in buf can be longer than the sinks); a site in a loop takes one slot per iteration. Refuses, with the reason, an accumulate the log cannot hold (nested loops, a step other than 1, a value that is not a scalar). The wing kinds must be declared (`rw_declare_kinds`).
 
 ```c
 int rw_logs_ordered(rx_ctx* ctx, const rx_node* sinks, size_t nsinks, rx_node* buf, size_t cap, size_t* n);
@@ -1018,7 +1185,7 @@ int rw_logs_ordered(rx_ctx* ctx, const rx_node* sinks, size_t nsinks, rx_node* b
 
 ### `rw_wing_names`
 
-The names a wing owns, by name, as the names protocol: SPECIAL_KINDS (the op kinds that call the math library or draw a random number), FUSED_STEPS_PLANE and FINISHED_PLANE (the reserved lookup planes). Refuses any other name.
+\* The names a wing owns, by name, as the names protocol: SPECIAL_KINDS (the op kinds that call the math library or draw a random number), FUSED_STEPS_PLANE and FINISHED_PLANE (the reserved lookup planes). Refuses any other name.
 
 ```c
 int rw_wing_names(rx_ctx* ctx, const char* name, char* buf, size_t cap, size_t* len, size_t* count);
@@ -1026,7 +1193,7 @@ int rw_wing_names(rx_ctx* ctx, const char* name, char* buf, size_t cap, size_t* 
 
 ### `rw_dispatch_strategies`
 
-The strategies a dispatch can be pinned to: "switch", then one for each wing kind that refines dispatch (&lt;strategy>_dispatch) in the order of the wing manifests, as the names protocol.
+\* The strategies a dispatch can be pinned to: "switch", then one for each wing kind that refines dispatch (&lt;strategy>_dispatch) in the order of the wing manifests, as the names protocol.
 
 ```c
 int rw_dispatch_strategies(rx_ctx* ctx, char* buf, size_t cap, size_t* len, size_t* count);
@@ -1034,7 +1201,7 @@ int rw_dispatch_strategies(rx_ctx* ctx, char* buf, size_t cap, size_t* len, size
 
 ### `rw_walk_strategies`
 
-The strategy word of each dispatch group of the walk in the walk's order ("switch", "predicated", "segmented" or "auto"), as the names protocol; the nodes are `rx_dispatch_nodes`', the group's name is dispatch&lt;index>.
+\* The strategy word of each dispatch group of the walk in the walk's order ("switch", "predicated", "segmented" or "auto"), as the names protocol; the nodes are `rx_dispatch_nodes`', the group's name is dispatch&lt;index>.
 
 ```c
 int rw_walk_strategies(rx_ctx* ctx, rx_walk walk, char* buf, size_t cap, size_t* len, size_t* count);
@@ -1042,7 +1209,7 @@ int rw_walk_strategies(rx_ctx* ctx, rx_walk walk, char* buf, size_t cap, size_t*
 
 ### `rw_walk_mix_slots`
 
-The dispatch groups of the walk in the walk's order as pairs (group name, name of its branch-mix slot): the second part is absent (kind 0) for a group that has no mix slot, which only an automatic group has. The two-call protocol of `rx_field_pairs` (\*n is the count, `RX_TRUNC` when cap is smaller).
+\* The dispatch groups of the walk in the walk's order as pairs (group name, name of its branch-mix slot): the second part is absent (kind 0) for a group that has no mix slot, which only an automatic group has. The two-call protocol of `rx_field_pairs` (\*n is the count, `RX_TRUNC` when cap is smaller).
 
 ```c
 int rw_walk_mix_slots(rx_ctx* ctx, rx_walk walk, rx_pair* buf, size_t cap, size_t* n);
@@ -1050,7 +1217,7 @@ int rw_walk_mix_slots(rx_ctx* ctx, rx_walk walk, rx_pair* buf, size_t cap, size_
 
 ### `rw_walk_companions`
 
-The summing sample sums of the walk in the walk's order as pairs (the sum's plane, the companion plane the walk states for it), the two-call protocol of `rx_field_pairs`.
+\* The summing sample sums of the walk in the walk's order as pairs (the sum's plane, the companion plane the walk states for it), the two-call protocol of `rx_field_pairs`.
 
 ```c
 int rw_walk_companions(rx_ctx* ctx, rx_walk walk, rx_pair* buf, size_t cap, size_t* n);
@@ -1058,7 +1225,7 @@ int rw_walk_companions(rx_ctx* ctx, rx_walk walk, rx_pair* buf, size_t cap, size
 
 ### `rw_group_plane_names`
 
-The names a dispatch group owns, from the group's name, as the names protocol: the offsets plane and the class plane of a segmented group, its stale mask, and the branch-mix slot of an automatic group, in that order.
+\* The names a dispatch group owns, from the group's name, as the names protocol: the offsets plane and the class plane of a segmented group, its stale mask, and the branch-mix slot of an automatic group, in that order.
 
 ```c
 int rw_group_plane_names(rx_ctx* ctx, const char* group, char* buf, size_t cap, size_t* len, size_t* count);
@@ -1066,7 +1233,7 @@ int rw_group_plane_names(rx_ctx* ctx, const char* group, char* buf, size_t cap, 
 
 ### `rw_cells_walk`
 
-The canonical walk of a kernel's sinks, a walk number like `rx_canonical`'s: over declared_kt (the key text of a tuple of Slot records), the compensation slot &lt;name>_comp of every summing sample_sum (refused, by name, when a sink already holds a plane of that role and name), the finished-count slot when a sink finishes, and the branch-mix slot &lt;group>_mix of every dispatch group that counts its branch mix; the fused-steps plane is exempt from the access class. force_access is NULL for none.
+\* The canonical walk of a kernel's sinks, a walk number like `rx_canonical`'s: over declared_kt (the key text of a tuple of Slot records), the compensation slot &lt;name>_comp of every summing sample_sum (refused, by name, when a sink already holds a plane of that role and name), the finished-count slot when a sink finishes, and the branch-mix slot &lt;group>_mix of every dispatch group that counts its branch mix; the fused-steps plane is exempt from the access class. force_access is NULL for none.
 
 ```c
 int rw_cells_walk(rx_ctx* ctx, const rx_node* sinks, size_t nsinks, const char* declared_kt, const char* force_access /* NULL */, rx_walk* out);
@@ -1074,7 +1241,7 @@ int rw_cells_walk(rx_ctx* ctx, const rx_node* sinks, size_t nsinks, const char* 
 
 ### `rw_cells_stored`
 
-The cell sinks that store a reduction over samples to the plane name, in buf: one for a scalar, one per component (planes name_0, name_1, ...) for a vector or matrix, or the keyed accumulates of a reduction over some sample axes.
+\* The cell sinks that store a reduction over samples to the plane name, in buf: one for a scalar, one per component (planes name_0, name_1, ...) for a vector or matrix, or the keyed accumulates of a reduction over some sample axes.
 
 ```c
 int rw_cells_stored(rx_ctx* ctx, rx_node reduction, const char* name, rx_node* buf, size_t cap, size_t* n);
@@ -1082,7 +1249,7 @@ int rw_cells_stored(rx_ctx* ctx, rx_node reduction, const char* name, rx_node* b
 
 ### `rw_blocks_expand_stores`
 
-The sinks with every block-sum write replaced by the per-entry accumulates of its keyed form (an all-sample block is at key 0 of 1), in buf; any other sink stays. The wing kinds must be declared (`rw_declare_kinds`).
+\* The sinks with every block-sum write replaced by the per-entry accumulates of its keyed form (an all-sample block is at key 0 of 1), in buf; any other sink stays. The wing kinds must be declared (`rw_declare_kinds`).
 
 ```c
 int rw_blocks_expand_stores(rx_ctx* ctx, const rx_node* sinks, size_t nsinks, rx_node* buf, size_t cap, size_t* n);
@@ -1090,7 +1257,7 @@ int rw_blocks_expand_stores(rx_ctx* ctx, const rx_node* sinks, size_t nsinks, rx
 
 ### `rw_block_factors`
 
-The factors of a keyed-sum payload that is a sum over per-row rank-1 products: u and v, in buf (an outer product, a vector times a scalar, or the product of a transposed matrix with itself or with a vector of its rows); no node for any other payload.
+\* The factors of a keyed-sum payload that is a sum over per-row rank-1 products: u and v, in buf (an outer product, a vector times a scalar, or the product of a transposed matrix with itself or with a vector of its rows); no node for any other payload.
 
 ```c
 int rw_block_factors(rx_ctx* ctx, rx_node payload, rx_node* buf, size_t cap, size_t* n);
@@ -1098,7 +1265,7 @@ int rw_block_factors(rx_ctx* ctx, rx_node payload, rx_node* buf, size_t cap, siz
 
 ### `rw_block_factor_rows`
 
-How many rows a sample holds of a payload that has factors (1 for an outer product or a vector times a scalar); refuses a payload that has none.
+\* How many rows a sample holds of a payload that has factors (1 for an outer product or a vector times a scalar); refuses a payload that has none.
 
 ```c
 int rw_block_factor_rows(rx_ctx* ctx, rx_node payload, int64_t* out);
@@ -1106,7 +1273,7 @@ int rw_block_factor_rows(rx_ctx* ctx, rx_node payload, int64_t* out);
 
 ### `rw_block_ordered_case`
 
-Whether the ordered contract keeps the payload (a floating scalar or vector whose extents are all at most the limit) as one block (\*out is 0 or 1). limit holds no entry (any extent) or one (the largest extent).
+\* Whether the ordered contract keeps the payload (a floating scalar or vector whose extents are all at most the limit) as one block (\*out is 0 or 1). limit holds no entry (any extent) or one (the largest extent).
 
 ```c
 int rw_block_ordered_case(rx_ctx* ctx, rx_node payload, const char* contract, const int64_t* limit, size_t nlimit, int* out);
@@ -1114,7 +1281,7 @@ int rw_block_ordered_case(rx_ctx* ctx, rx_node payload, const char* contract, co
 
 ### `rw_block_shaped`
 
-Whether the keyed sum of the payload can be one block by its structure alone: ordered_case, or a float payload within the limit that has factors.
+\* Whether the keyed sum of the payload can be one block by its structure alone: ordered_case, or a float payload within the limit that has factors.
 
 ```c
 int rw_block_shaped(rx_ctx* ctx, rx_node payload, const char* contract, const int64_t* limit, size_t nlimit, int* out);
@@ -1122,7 +1289,7 @@ int rw_block_shaped(rx_ctx* ctx, rx_node payload, const char* contract, const in
 
 ### `rw_sample_expand`
 
-The Sample node written as At reads of its plane, in \*out, the node that takes its place: nearest reads at floor(x + 0.5) on each axis, linear reads at floor(x) and the next whole index and weighs the 2, 4 or 8 corners by the products of (1 - w) and w; the edge rule is the At rule of each read. Refuses a node that is not a Sample.
+\* The Sample node written as At reads of its plane, in \*out, the node that takes its place: nearest reads at floor(x + 0.5) on each axis, linear reads at floor(x) and the next whole index and weighs the 2, 4 or 8 corners by the products of (1 - w) and w; the edge rule is the At rule of each read. Refuses a node that is not a Sample.
 
 ```c
 int rw_sample_expand(rx_ctx* ctx, rx_node node, rx_node* out);
@@ -1130,7 +1297,7 @@ int rw_sample_expand(rx_ctx* ctx, rx_node node, rx_node* out);
 
 ### `rw_wide_is_resident`
 
-Whether the node places a value in a plane (\*out is 0 or 1).
+\* Whether the node places a value in a plane (\*out is 0 or 1).
 
 ```c
 int rw_wide_is_resident(rx_ctx* ctx, rx_node node, int* out);
@@ -1138,7 +1305,7 @@ int rw_wide_is_resident(rx_ctx* ctx, rx_node node, int* out);
 
 ### `rw_wide_is_tiled`
 
-Whether the node names a scratch plane the runtime made (flat or warp-tiled), not a mutable's own (\*out is 0 or 1).
+\* Whether the node names a scratch plane the runtime made (flat or warp-tiled), not a mutable's own (\*out is 0 or 1).
 
 ```c
 int rw_wide_is_tiled(rx_ctx* ctx, rx_node node, int* out);
@@ -1146,7 +1313,7 @@ int rw_wide_is_tiled(rx_ctx* ctx, rx_node node, int* out);
 
 ### `RW_LAYOUT_PLANE_MAJOR, RW_LAYOUT_WARP_TILED`
 
-How a placed plane is laid out.
+\* How a placed plane is laid out.
 
 ```c
 enum { RW_LAYOUT_PLANE_MAJOR = 0, RW_LAYOUT_WARP_TILED = 1 };
@@ -1154,15 +1321,20 @@ enum { RW_LAYOUT_PLANE_MAJOR = 0, RW_LAYOUT_WARP_TILED = 1 };
 
 ### `rw_plane_row`
 
-One placed plane: the leaf that names it, its layout and width.
+\* One placed plane: the leaf that names it, its layout and width.
 
 ```c
-typedef struct { rx_node plane; int layout; int64_t width; } rw_plane_row;
+typedef struct {
+  rx_node plane; /**< The leaf that names the plane. */
+  int layout; /**< How the plane is laid out: RW_LAYOUT_PLANE_MAJOR or RW_LAYOUT_WARP_TILED. */
+  /** The number of elements of the placed vector; 0 when it is not rank 1. */
+  int64_t width;
+} rw_plane_row;
 ```
 
 ### `rw_wide_record`
 
-The placements of the given nodes (loop bodies included), one row per plane, sorted by plane name; \*count is the rows needed (`RX_TRUNC` when cap is too small).
+\* The placements of the given nodes (loop bodies included), one row per plane, sorted by plane name; \*count is the rows needed (`RX_TRUNC` when cap is too small).
 
 ```c
 int rw_wide_record(rx_ctx* ctx, const rx_node* order, size_t n, rw_plane_row* rows, size_t cap, size_t* count);
@@ -1170,7 +1342,7 @@ int rw_wide_record(rx_ctx* ctx, const rx_node* order, size_t n, rw_plane_row* ro
 
 ### `rw_fold_rolled`
 
-Whether the node is spelled as its runtime twin; fold_min is NULL when the facts name no threshold, form is "auto", "rolled" or "static" (\*out is 0 or 1).
+\* Whether the node is spelled as its runtime twin; fold_min is NULL when the facts name no threshold, form is "auto", "rolled" or "static" (\*out is 0 or 1).
 
 ```c
 int rw_fold_rolled(rx_ctx* ctx, rx_node node, const int64_t* fold_min /* NULL */, const char* form, int* out);
@@ -1178,7 +1350,7 @@ int rw_fold_rolled(rx_ctx* ctx, rx_node node, const int64_t* fold_min /* NULL */
 
 ### `RW_KEY_PROVEN, RW_KEY_SORTED, RW_KEY_TESTED`
 
-The key run of one keyed sink of the kernel with the given sinks: found is 0 for none; run_max and block_run are the target's sample numbers. A store with several indices (one per axis of the plane written) has a run only when every index is invariant along the run axes, so the samples of a run write one element; its form is always `RW_KEY_PROVEN`.
+\* How the key of a run moves: PROVEN by the sample algebra of the kernel, SORTED because it is read from a plane declared sorted, TESTED by a test at run time.
 
 ```c
 enum { RW_KEY_PROVEN = 1, RW_KEY_SORTED = 2, RW_KEY_TESTED = 3 };
@@ -1186,11 +1358,20 @@ enum { RW_KEY_PROVEN = 1, RW_KEY_SORTED = 2, RW_KEY_TESTED = 3 };
 
 ### `rw_key_run`
 
+\* The key run of a sink, as `rw_key_run_in_kernel` answers it.
+
 ```c
-typedef struct { int found; int form; int64_t width; int block; } rw_key_run;
+typedef struct {
+  int found; /**< 1 when the sink has a key run, else 0 (the other members are then 0). */
+  int form; /**< How the key moves: RW_KEY_PROVEN, RW_KEY_SORTED or RW_KEY_TESTED. */
+  int64_t width; /**< How many consecutive samples the run covers. */
+  int block; /**< 1 when the key is constant over a block of samples, else 0. */
+} rw_key_run;
 ```
 
 ### `rw_key_run_in_kernel`
+
+\* The key run of one keyed sink of the kernel with the given sinks: found is 0 for none; run_max and block_run are the target's sample numbers. A store with several indices (one per axis of the plane written) has a run only when every index is invariant along the run axes, so the samples of a run write one element; its form is always `RW_KEY_PROVEN`.
 
 ```c
 int rw_key_run_in_kernel(rx_ctx* ctx, const rx_node* sinks, size_t nsinks, rx_node sink, int64_t run_max, int64_t block_run, rw_key_run* out);
@@ -1198,7 +1379,7 @@ int rw_key_run_in_kernel(rx_ctx* ctx, const rx_node* sinks, size_t nsinks, rx_no
 
 ### `rw_wide_is_scratch`
 
-Whether the node names a plane a placement writes (a mutable's own or a scratch plane) (\*out is 0 or 1).
+\* Whether the node names a plane a placement writes (a mutable's own or a scratch plane) (\*out is 0 or 1).
 
 ```c
 int rw_wide_is_scratch(rx_ctx* ctx, rx_node node, int* out);
@@ -1206,7 +1387,7 @@ int rw_wide_is_scratch(rx_ctx* ctx, rx_node node, int* out);
 
 ### `rw_wide_is_prior`
 
-Whether the node is the launch-start value of a vector mutable (\*out is 0 or 1).
+\* Whether the node is the launch-start value of a vector mutable (\*out is 0 or 1).
 
 ```c
 int rw_wide_is_prior(rx_ctx* ctx, rx_node node, int* out);
@@ -1214,7 +1395,7 @@ int rw_wide_is_prior(rx_ctx* ctx, rx_node node, int* out);
 
 ### `RW_ELEMENT_NONE, RW_ELEMENT_PROXY, RW_ELEMENT_INPUT, ...`
 
-How element k of a rank-1 node is read.
+\* How element k of a rank-1 node is read, as `rw_wide_element_kind` answers it: `RW_ELEMENT_NONE` none of the other ways; PROXY the node names a plane; INPUT it is a rank-1 input plane; PARTS it is a vec, its element k the k-th operand; SPLAT it is a splat of one value; ELEMENTWISE it is an elementwise op or select of operands of rank 1 or less, its element k the op over the elements k.
 
 ```c
 enum { RW_ELEMENT_NONE = 0, RW_ELEMENT_PROXY = 1, RW_ELEMENT_INPUT = 2, RW_ELEMENT_PARTS = 3, RW_ELEMENT_SPLAT = 4, RW_ELEMENT_ELEMENTWISE = 5 };
@@ -1222,19 +1403,32 @@ enum { RW_ELEMENT_NONE = 0, RW_ELEMENT_PROXY = 1, RW_ELEMENT_INPUT = 2, RW_ELEME
 
 ### `rw_wide_element_kind`
 
+\* How element k of a rank-1 node is read (\*kind is one of the `RW_ELEMENT_` codes), without building the whole vector.
+
 ```c
 int rw_wide_element_kind(rx_ctx* ctx, rx_node node, int* kind);
 ```
 
 ### `rw_gather`
 
-Whether a vector is reads of one plane at lead.., base + start + k \* step: the running index is the last one of each read and lead[0..nlead] holds the index nodes ahead of it, shared by every read of the run (none for a plane read at one index; a plane has at most eight axes). found is 0 or 1; base is UINT32_MAX when the running index has no runtime part. Reads at several indices are a run only with the same lead nodes and the same edge rule.
+\* The gather a vector of reads is, as `rw_wide_gather` answers it.
 
 ```c
-typedef struct { int found; rx_node plane; rx_node base; int64_t start; int64_t step; int clamped; size_t nlead; rx_node lead[8]; } rw_gather;
+typedef struct {
+  int found; /**< 1 when the vector is such a run of reads, else 0 (the other members are then 0). */
+  rx_node plane; /**< The plane read. */
+  rx_node base; /**< The run-time part of the running index, UINT32_MAX when it has none. */
+  int64_t start; /**< The running index of the first element, without its run-time part. */
+  int64_t step; /**< The distance between the running indices of neighbouring elements. */
+  int clamped; /**< 1 when the reads keep the clamp of the original index, else 0. */
+  size_t nlead; /**< How many nodes lead holds. */
+  rx_node lead[8]; /**< The index nodes ahead of the running index, shared by every read of the run. */
+} rw_gather;
 ```
 
 ### `rw_wide_gather`
+
+\* Whether a vector is reads of one plane at lead.., base + start + k \* step: the running index is the last one of each read and lead[0..nlead] holds the index nodes ahead of it, shared by every read of the run (none for a plane read at one index; a plane has at most eight axes). found is 0 or 1; base is UINT32_MAX when the running index has no runtime part. Reads at several indices are a run only with the same lead nodes and the same edge rule.
 
 ```c
 int rw_wide_gather(rx_ctx* ctx, rx_node node, rw_gather* out);
@@ -1242,7 +1436,7 @@ int rw_wide_gather(rx_ctx* ctx, rx_node node, rw_gather* out);
 
 ### `rw_wide_place`
 
-The sinks with each wide value that needs a plane placed in one: a `resident` op over the value and a leaf naming the plane, made in ctx; a vector of scaled reads first becomes a scaled run. A kernel the pass leaves alone (thread_form != 0, no sinks, nothing needing a plane) comes back as given and \*changed is 0. The target's facts: runtime_min (nruntime = 5) five numbers (read, slot_read, rotate, write, accum): the widest vector kept in registers when accessed at a run-time index in that pattern, wide_min the widest with only compile-time indices that stays there (the table of the build's scalar width), rolled_min and form (as `rw_fold_rolled`; rolled_min NULL is refused where a threshold is read), taken the plane names to avoid, one per line. buf must hold nsinks nodes (else `RX_TRUNC`, nothing made). Loops with placed slots are made again by the core's loop constructor. The caller takes the walk again over the result.
+\* The sinks with each wide value that needs a plane placed in one: a `resident` op over the value and a leaf naming the plane, made in ctx; a vector of scaled reads first becomes a scaled run. A kernel the pass leaves alone (thread_form != 0, no sinks, nothing needing a plane) comes back as given and \*changed is 0. The target's facts: runtime_min (nruntime = 5) five numbers (read, slot_read, rotate, write, accum): the widest vector kept in registers when accessed at a run-time index in that pattern, wide_min the widest with only compile-time indices that stays there (the table of the build's scalar width), rolled_min and form (as `rw_fold_rolled`; rolled_min NULL is refused where a threshold is read), taken the plane names to avoid, one per line. buf must hold nsinks nodes (else `RX_TRUNC`, nothing made). Loops with placed slots are made again by the core's loop constructor. The caller takes the walk again over the result.
 
 ```c
 int rw_wide_place(rx_ctx* ctx, const rx_node* sinks, size_t nsinks, int thread_form, const int64_t* runtime_min,
@@ -1252,7 +1446,7 @@ int rw_wide_place(rx_ctx* ctx, const rx_node* sinks, size_t nsinks, int thread_f
 
 ### `rw_lanes_warp_uniform`
 
-For each of the nodes whether it is proven equal over every aligned run of \*warp consecutive lanes in the kernel with the given sinks (flags[i] is 0 or 1; warp is NULL when the target names no run width, so only what needs no run is proven). Proven: a constant, a uniform or nsamples value, a loop index, a read at a proven index, an op (not a random one) of proven operands, and floor(y / d) or y \* (1 / d) of a sample form y when d is a multiple of the warp and a run differs only in y's fastest axis, with coefficient 1. Unknown is 0. flags must hold nnodes ints.
+\* For each of the nodes whether it is proven equal over every aligned run of \*warp consecutive lanes in the kernel with the given sinks (flags[i] is 0 or 1; warp is NULL when the target names no run width, so only what needs no run is proven). Proven: a constant, a uniform or nsamples value, a loop index, a read at a proven index, an op (not a random one) of proven operands, and floor(y / d) or y \* (1 / d) of a sample form y when d is a multiple of the warp and a run differs only in y's fastest axis, with coefficient 1. Unknown is 0. flags must hold nnodes ints.
 
 ```c
 int rw_lanes_warp_uniform(rx_ctx* ctx, const rx_node* sinks, size_t nsinks, const int64_t* warp /* NULL */, const rx_node* nodes, size_t nnodes,
@@ -1261,7 +1455,7 @@ int rw_lanes_warp_uniform(rx_ctx* ctx, const rx_node* sinks, size_t nsinks, cons
 
 ### `rw_fold_exceeds`
 
-Whether n exceeds the fold threshold (\*out is 0 or 1); refused when fold_min is NULL, the facts naming no threshold. The rule is the library's: a caller never restates it.
+\* Whether n exceeds the fold threshold (\*out is 0 or 1); refused when fold_min is NULL, the facts naming no threshold. The rule is the library's: a caller never restates it.
 
 ```c
 int rw_fold_exceeds(rx_ctx* ctx, int64_t n, const int64_t* fold_min /* NULL */, int* out);
@@ -1269,7 +1463,7 @@ int rw_fold_exceeds(rx_ctx* ctx, int64_t n, const int64_t* fold_min /* NULL */, 
 
 ### `rw_walk_gather_mats`
 
-The matrix input planes the walk reads only through a gather, sorted, as the names protocol: their column count is the caller's, not the sample count.
+\* The matrix input planes the walk reads only through a gather, sorted, as the names protocol: their column count is the caller's, not the sample count.
 
 ```c
 int rw_walk_gather_mats(rx_ctx* ctx, rx_walk walk, char* buf, size_t cap, size_t* len, size_t* count);
@@ -1277,13 +1471,18 @@ int rw_walk_gather_mats(rx_ctx* ctx, rx_walk walk, char* buf, size_t cap, size_t
 
 ### `rw_compensated_target`
 
-The target of a compensated sink: found is 0 when sink_id is not "compensated" (the name is then empty), else the target's name is written to name_buf (text protocol: \*len, cap) and own_column is 0 or 1. returned_slot is NULL unless the kernel returns a typed value; output_names holds the declared output names, one per line (empty for none). The name is written before \*out is set, so a `RX_TRUNC` answer leaves \*out untouched: call again with a larger buffer.
+\* The answer of `rw_split_compensated_target`.
 
 ```c
-typedef struct { int found; int own_column; } rw_compensated_target;
+typedef struct {
+  int found; /**< 1 when the sink is compensated, else 0. */
+  int own_column; /**< 1 when a sink of the kernel commits straight into the sample's own column (an assignment, or an accumulate without an index), else 0. */
+} rw_compensated_target;
 ```
 
 ### `rw_split_compensated_target`
+
+\* The target of a compensated sink: found is 0 when sink_id is not "compensated" (the name is then empty), else the target's name is written to name_buf (text protocol: \*len, cap) and own_column is 0 or 1. returned_slot is NULL unless the kernel returns a typed value; output_names holds the declared output names, one per line (empty for none). The name is written before \*out is set, so a `RX_TRUNC` answer leaves \*out untouched: call again with a larger buffer. Refuses when the output names do not name exactly one target, or the target is a wide output.
 
 ```c
 int rw_split_compensated_target(rx_ctx* ctx, const char* sink_id, const char* compensation, const char* returned_slot /* NULL */,
@@ -1294,7 +1493,7 @@ int rw_split_compensated_target(rx_ctx* ctx, const char* sink_id, const char* co
 
 ### `rw_declare_kinds`
 
-Declares in ctx every kind the wings declare (the base and simt manifests, embedded in this library), which the rewrites of this library make nodes of (a box store, for one). Call it once on a context before the first rewrite or before making a node of such a kind; it may be called again, and after a unit has declared the same kinds, with no effect.
+\* Declares in ctx every kind the wings declare (the base and simt manifests, embedded in this library), which the rewrites of this library make nodes of (a box store, for one). Call it once on a context before the first rewrite or before making a node of such a kind; it may be called again, and after a unit has declared the same kinds, with no effect.
 
 ```c
 int rw_declare_kinds(rx_ctx* ctx);
@@ -1304,21 +1503,23 @@ int rw_declare_kinds(rx_ctx* ctx);
 
 Integers: the integer types of the IR, generated from the integer table. The address type is `raptor_address_t`: 32 bits unless `RAPTOR_ADDRESS_BITS` is 64, which is why it is declared twice below. In the tree: `rs/core/include/raptor_integers.h`.
 
-The integer types of the IR, generated from the integer table of the contract: never edited by hand.
+\* The integer types of the IR, generated from the integer table of the contract: never edited by hand.
 
 ### `rx_integer_row`
 
+\* One integer dtype of the IR: its width in bits, 1 in is_signed for a signed type, 1 in is_plane for a plane dtype (one that never mixes with another dtype without a cast) and 0 for an index dtype.
+
 ```c
 typedef struct {
-  uint32_t bits;
-  int32_t is_signed;
-  int32_t is_plane;
+  uint32_t bits; /**< The width in bits. */
+  int32_t is_signed; /**< 1 for a signed type, 0 for an unsigned one. */
+  int32_t is_plane; /**< 1 for a plane dtype, 0 for an index dtype. */
 } rx_integer_row;
 ```
 
 ### `rx_integer`
 
-0 and \*row filled for an integer dtype; 1 for any other dtype name, a null name or a null row (row untouched).
+\* 0 and \*row filled for an integer dtype; 1 for any other dtype name, a null name or a null row (row untouched).
 
 ```c
 int rx_integer(const char* dtype, rx_integer_row* row);
@@ -1326,11 +1527,15 @@ int rx_integer(const char* dtype, rx_integer_row* row);
 
 ### `RAPTOR_I32_BITS`
 
+\* The width in bits of the dtype i32.
+
 ```c
 #define RAPTOR_I32_BITS 32
 ```
 
 ### `RAPTOR_I64_BITS`
+
+\* The width in bits of the dtype i64.
 
 ```c
 #define RAPTOR_I64_BITS 64
@@ -1338,11 +1543,15 @@ int rx_integer(const char* dtype, rx_integer_row* row);
 
 ### `RAPTOR_INT32_BITS`
 
+\* The width in bits of the dtype int32.
+
 ```c
 #define RAPTOR_INT32_BITS 32
 ```
 
 ### `RAPTOR_UINT32_BITS`
+
+\* The width in bits of the dtype uint32.
 
 ```c
 #define RAPTOR_UINT32_BITS 32
@@ -1350,11 +1559,15 @@ int rx_integer(const char* dtype, rx_integer_row* row);
 
 ### `RAPTOR_UINT64_BITS`
 
+\* The width in bits of the dtype uint64.
+
 ```c
 #define RAPTOR_UINT64_BITS 64
 ```
 
 ### `raptor_i32`
+
+\* The C type of the dtype i32.
 
 ```c
 typedef int32_t raptor_i32;
@@ -1362,11 +1575,15 @@ typedef int32_t raptor_i32;
 
 ### `raptor_i64`
 
+\* The C type of the dtype i64.
+
 ```c
 typedef int64_t raptor_i64;
 ```
 
 ### `raptor_int32`
+
+\* The C type of the dtype int32.
 
 ```c
 typedef int32_t raptor_int32;
@@ -1374,11 +1591,15 @@ typedef int32_t raptor_int32;
 
 ### `raptor_uint32`
 
+\* The C type of the dtype uint32.
+
 ```c
 typedef uint32_t raptor_uint32;
 ```
 
 ### `raptor_uint64`
+
+\* The C type of the dtype uint64.
 
 ```c
 typedef uint64_t raptor_uint64;
@@ -1386,11 +1607,15 @@ typedef uint64_t raptor_uint64;
 
 ### `RAPTOR_ADDRESS_BITS`
 
+\* The width in bits of `raptor_address_t`, 32 unless the including unit defines it as 64 before this header.
+
 ```c
 #define RAPTOR_ADDRESS_BITS 32
 ```
 
 ### `raptor_address_t`
+
+\* The unsigned type that holds an element address or count: `RAPTOR_ADDRESS_BITS` wide.
 
 ```c
 typedef uint32_t raptor_address_t;
@@ -1403,6 +1628,8 @@ typedef uint64_t raptor_address_t;
 ```
 
 ### `RAPTOR_ADDRESS_BYTES`
+
+\* The size in bytes of `raptor_address_t`.
 
 ```c
 #define RAPTOR_ADDRESS_BYTES (RAPTOR_ADDRESS_BITS / 8)

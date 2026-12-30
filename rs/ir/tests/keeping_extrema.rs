@@ -218,22 +218,24 @@ fn entries(ctx: &Ctx, h: u32, at: &HashMap<String, Vec<f64>>) -> Vec<f64> {
     out
 }
 
-/// What the rule of `table` gives `kind(a, b)` over 2 x 2 operands: each operand's cotangent for a seed of ones, or the
-/// result's tangent for operand tangents of ones and tens.
-fn matrix_derivative(table: &str, kind: &str, a: [f64; 4], b: [f64; 4]) -> Vec<Vec<f64>> {
+/// What the rule of `table` gives `kind(a, b)` over a 2 x 2 `a` and a `b` of 4 entries (2 x 2) or of one (a scalar): each
+/// operand's cotangent for a seed of ones, or the result's tangent for operand tangents of ones and tens.
+fn matrix_derivative(table: &str, kind: &str, a: [f64; 4], b: &[f64]) -> Vec<Vec<f64>> {
     let mut ctx = Ctx::new().unwrap();
-    let square = |ctx: &mut Ctx, name: &str| {
-        ctx.make("Leaf", "f64", &[2, 2], None, &[], &leaf_fields(name))
+    let b_shape: &[i64] = if b.len() == 4 { &[2, 2] } else { &[] };
+    let of_shape = |ctx: &mut Ctx, name: &str, shape: &[i64]| {
+        ctx.make("Leaf", "f64", shape, None, &[], &leaf_fields(name))
             .unwrap()
     };
-    let (x, y) = (square(&mut ctx, "a"), square(&mut ctx, "b"));
+    let square = |ctx: &mut Ctx, name: &str| of_shape(ctx, name, &[2, 2]);
+    let (x, y) = (square(&mut ctx, "a"), of_shape(&mut ctx, "b", b_shape));
     let n = ctx.make_op(kind, &[x, y], &Val::None).unwrap();
     let mut bound = vec![("n".to_string(), n), ("a".into(), x), ("b".into(), y)];
     if table == "bin_vjp" {
         bound.push(("g".into(), square(&mut ctx, "g")));
     } else {
         bound.push(("ta".into(), square(&mut ctx, "ta")));
-        bound.push(("tb".into(), square(&mut ctx, "tb")));
+        bound.push(("tb".into(), of_shape(&mut ctx, "tb", b_shape)));
     }
     let roots = ctx.rule_factor(table, kind, &bound, &[]).unwrap();
     let at: HashMap<String, Vec<f64>> = [
@@ -241,7 +243,7 @@ fn matrix_derivative(table: &str, kind: &str, a: [f64; 4], b: [f64; 4]) -> Vec<V
         ("b", b.to_vec()),
         ("g", vec![1.0; 4]),
         ("ta", vec![1.0; 4]),
-        ("tb", vec![10.0; 4]),
+        ("tb", vec![10.0; b.len()]),
     ]
     .into_iter()
     .map(|(k, v)| (k.to_string(), v))
@@ -250,7 +252,10 @@ fn matrix_derivative(table: &str, kind: &str, a: [f64; 4], b: [f64; 4]) -> Vec<V
     if table == "bin_vjp" {
         return parts.iter().skip(1).step_by(2).cloned().collect();
     }
-    vec![(0..4).map(|k| parts.iter().map(|p| p[k]).sum()).collect()]
+    let at_k = |p: &Vec<f64>, k: usize| if p.len() == 1 { p[0] } else { p[k] };
+    vec![(0..4)
+        .map(|k| parts.iter().map(|p| at_k(p, k)).sum())
+        .collect()]
 }
 
 /// Oracle, by hand, entry by entry over `a = [1, NaN, inf, 4]`, `b = [2, 3, 5, -inf]`: an ordinary pair sends the derivative
@@ -276,18 +281,61 @@ fn over_matrices_each_entry_has_its_derivative_and_every_node_its_shape() {
         ),
     ];
     for (kind, vjp, jvp) in cases {
-        let got = matrix_derivative("bin_vjp", kind, a, b);
+        let got = matrix_derivative("bin_vjp", kind, a, &b);
         assert!(
             same(&got[0], &vjp[0]) && same(&got[1], &vjp[1]),
             "{kind} vjp {got:?}"
         );
-        let got = matrix_derivative("bin_jvp", kind, a, b);
+        let got = matrix_derivative("bin_jvp", kind, a, &b);
         assert!(same(&got[0], &jvp), "{kind} jvp {got:?}");
     }
     // the max and min rules, which writers spell today, yield nodes that hold their shapes too
     for table in ["bin_vjp", "bin_jvp"] {
         for plain in ["max", "min"] {
-            matrix_derivative(table, plain, a, b);
+            matrix_derivative(table, plain, a, &b);
         }
+    }
+}
+
+/// Oracle: at a tie the whole derivative goes to the first operand, the side the value takes: `maximum` and `minimum` of
+/// (2, 2), (inf, inf), (-inf, -inf), (0, -0) and (-0, 0) give the cotangents (1, 0) and the tangent of `a` (1, not 10).
+#[test]
+fn at_a_tie_the_whole_derivative_goes_to_the_first_operand() {
+    let ties = [
+        (2.0, 2.0),
+        (f64::INFINITY, f64::INFINITY),
+        (f64::NEG_INFINITY, f64::NEG_INFINITY),
+        (0.0, -0.0),
+        (-0.0, 0.0),
+    ];
+    for kind in ["maximum", "minimum"] {
+        for pair in ties {
+            assert_eq!(
+                derivative("bin_vjp", kind, pair),
+                vec![1.0, 0.0],
+                "{kind}{pair:?}"
+            );
+            assert_eq!(
+                derivative("bin_jvp", kind, pair),
+                vec![1.0],
+                "{kind}{pair:?}"
+            );
+        }
+    }
+}
+
+/// Oracle, by hand, entry by entry: a 2 x 2 `a = [1, NaN, inf, 2]` against the scalar `b = 2`, tangents of ones for `a` and
+/// 10 for `b`: `maximum` takes b, nothing (missing), a, a (the tie) and gives (10, NaN, 1, 1); `minimum` takes a, nothing, b, a
+/// and gives (1, NaN, 10, 1); every node holds as many entries as its type says.
+#[test]
+fn a_matrix_against_a_scalar_has_the_forward_derivative_of_each_entry() {
+    let a = [1.0, f64::NAN, f64::INFINITY, 2.0];
+    let cases = [
+        ("maximum", [10.0, f64::NAN, 1.0, 1.0]),
+        ("minimum", [1.0, f64::NAN, 10.0, 1.0]),
+    ];
+    for (kind, want) in cases {
+        let got = matrix_derivative("bin_jvp", kind, a, &[2.0]);
+        assert!(same(&got[0], &want), "{kind} {got:?}");
     }
 }

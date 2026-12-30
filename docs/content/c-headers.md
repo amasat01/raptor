@@ -1623,6 +1623,8 @@ typedef uint32_t raptor_address_t;
 
 ### `raptor_address_t`
 
+\* The unsigned type that holds an element address or count when `RAPTOR_ADDRESS_BITS` is 64: 64 bits wide.
+
 ```c
 typedef uint64_t raptor_address_t;
 ```

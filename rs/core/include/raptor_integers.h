@@ -49,6 +49,7 @@ typedef uint64_t raptor_uint64;
 #if RAPTOR_ADDRESS_BITS == 32
 typedef uint32_t raptor_address_t;
 #elif RAPTOR_ADDRESS_BITS == 64
+/** The unsigned type that holds an element address or count when RAPTOR_ADDRESS_BITS is 64: 64 bits wide. */
 typedef uint64_t raptor_address_t;
 #else
 #error "RAPTOR_ADDRESS_BITS is 32 or 64"

@@ -25,4 +25,8 @@ printf 'jobs:\n  j:\n    steps:\n      - uses: actions/setup-python@v7\n' >"$tmp
 if "$PYTHON" tools/ci_publish_subset.py "$tmp/w.yml" >/dev/null; then fail "guard accepted setup-python"; fi
 pass "guard refuses setup-python"
 
+# The reference index the C headers page reader writes: its own unit tests.
+"$PYTHON" -m unittest discover --start-directory docs/_tools --pattern "test_gen_c_headers_index.py" >/dev/null 2>&1 || fail "the C headers index tests"
+pass "the C headers index tests"
+
 echo "examined: $n cases"

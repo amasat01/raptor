@@ -9,7 +9,7 @@ SPHINXBUILD   ?= python -m sphinx
 SOURCEDIR     = .
 BUILDDIR      = _build
 
-.PHONY: help Makefile clean livehtml strict linkcheck
+.PHONY: help Makefile clean livehtml strict linkcheck index html
 
 help:
 	@$(SPHINXBUILD) -M help "$(SOURCEDIR)" "$(BUILDDIR)" $(SPHINXOPTS) $(O)
@@ -17,10 +17,20 @@ help:
 clean:
 	rm -rf $(BUILDDIR)
 
+# The reference index of the C headers, written beside the pages; fails when an entry has no text.
+index:
+	@mkdir -p "$(BUILDDIR)/html"
+	@python _tools/gen_c_headers_page.py --index "$(BUILDDIR)/html/reference.jsonl"
+
+html: Makefile
+	@$(SPHINXBUILD) -M html "$(SOURCEDIR)" "$(BUILDDIR)" $(SPHINXOPTS) $(O)
+	@$(MAKE) index
+
 # Build with warnings promoted to errors, but keep going so a single run
 # reports every warning instead of stopping at the first.
 strict:
 	@$(SPHINXBUILD) -M html "$(SOURCEDIR)" "$(BUILDDIR)" -W --keep-going $(SPHINXOPTS) $(O)
+	@$(MAKE) index
 
 # Check every internal + external link. Named explicitly (rather than left to
 # the catch-all below) so it is documented and discoverable the same way the

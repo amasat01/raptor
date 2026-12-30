@@ -167,7 +167,7 @@ int rx_integer(const char* dtype, rx_integer_row* row);\n\n#ifdef __cplusplus\n}
 #ifndef RAPTOR_ADDRESS_BITS\n#define RAPTOR_ADDRESS_BITS {ADDRESS_BITS}\n#endif\n\
 /** The unsigned type that holds an element address or count: RAPTOR_ADDRESS_BITS wide. */\n\
 #if RAPTOR_ADDRESS_BITS == {ADDRESS_BITS}\ntypedef uint{ADDRESS_BITS}_t raptor_address_t;\n\
-#elif RAPTOR_ADDRESS_BITS == {WIDE_ADDRESS_BITS}\ntypedef uint{WIDE_ADDRESS_BITS}_t raptor_address_t;\n\
+#elif RAPTOR_ADDRESS_BITS == {WIDE_ADDRESS_BITS}\n/** The unsigned type that holds an element address or count when RAPTOR_ADDRESS_BITS is {WIDE_ADDRESS_BITS}: {WIDE_ADDRESS_BITS} bits wide. */\ntypedef uint{WIDE_ADDRESS_BITS}_t raptor_address_t;\n\
 #else\n#error \"RAPTOR_ADDRESS_BITS is {ADDRESS_BITS} or {WIDE_ADDRESS_BITS}\"\n#endif\n\
 /** The size in bytes of raptor_address_t. */\n\
 #define RAPTOR_ADDRESS_BYTES (RAPTOR_ADDRESS_BITS / 8)\n\n#endif\n"

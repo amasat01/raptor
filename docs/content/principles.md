@@ -45,9 +45,7 @@ Each is already in force and checked somewhere.
   portability and scale*)
 - **Derivatives are exact or refused by name.** A kernel hawk cannot differentiate says why and says what to write
   instead. (*Rigor earns trust*)
-- **Adding a feature must not change the code of kernels that do not use it.** `replay/tests/pinned_texts.rs` of the backend repository pins a
-  hash of the generated text per kernel; a change fails there unless it re-pins in the same commit. (*Bloat is future
-  technical debt*)
+- **Adding a feature must not change the code of kernels that do not use it.** (*Bloat is future technical debt*)
 - **A number appears in prose only from a measured card.** The site's `test_one_number_rule.py` checks it. (*Rigor earns
   trust. Performance unlocks capabilities.*)
 
@@ -142,8 +140,7 @@ The rules are the same everywhere; each repo's config holds the values.
 ## Releases
 
 A release is a tag `v<version>` that matches the version in the package; a mismatch fails CI before anything is published.
-The backend wheels (`raptor-backend`, `raptor-backend-cpu`, `raptor-backend-cuda`, `raptor-backend-embedded-c`, one version for all)
-have no family dependencies and publish first. `raptor-hawk` (needs the backend wheels) follows. Each repo's `CONTRIBUTING.md` names the file to bump.
+Each repo's `CONTRIBUTING.md` names the file to bump.
 
 ## Terms
 

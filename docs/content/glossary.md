@@ -1,125 +1,57 @@
 # Glossary
 
-The words the RAPTOR family uses across raptor, [eagle](https://amasat01.github.io/eagle/) and [hawk](https://amasat01.github.io/hawk/), in plain language. Each site keeps its own glossary for its own terms and points here for the shared ones.
+The words of the RAPTOR family that someone who builds or changes a piece needs, one meaning each. The family is five
+repositories: raptor (the IR, this one), [aether](https://amasat01.github.io/aether/) (device-neutral math and code text),
+[eagle](https://amasat01.github.io/eagle/) (the C++ run layer), [aerie](https://amasat01.github.io/aerie/) (the backend
+libraries and their Python binding) and [hawk](https://amasat01.github.io/hawk/) (the Python front end). Each word is explained
+in full on one page; the line here is the short form and a link.
 
 ```{glossary}
-kernel
-  One compiled function that runs once per sample, on a GPU or on the CPU. raptor describes it in a small dict so that one package can build it and another can run it.
+kind
+  A sort of node of the IR: its operands, parameters, type rule and construction checks. Kinds are rows of `rs/core/data/core.json`. See [Concepts](concepts.md).
+
+node
+  One value of a program in a context: a kind with its operands. Equal nodes are merged in the canonical form.
+
+context
+  The arena that nodes are made in. Every make call appends one record and returns a handle. A context is not shared between threads.
+
+contract
+  The number that states which version of the IR a manifest, a dump or a library was written for. A build reads only its own and refuses any other.
+
+canonical form
+  The walk of the nodes a program's sinks reach, with equal nodes merged and argument slots ordered. See [Concepts](concepts.md).
+
+digest
+  The SHA-256 of the canonical form, as 64 hexadecimal characters; the name of a program.
 
 sample
-  One independent item in a batch, for example one orbit or one oscillator. A kernel runs once per sample, and each sample usually has its own data column.
-
-manifest
-  The file (`manifest.json`) that lists a deployment's plugins in order. Each entry names an artifact and its sidecar.
-
-artifact
-  The compiled kernel itself, stored as a `.ptx`, `.cubin` or `.fatbin` file (GPU), or a `.so` (host).
-
-PTX
-  NVIDIA's architecture-portable GPU assembly format. The driver compiles it to real machine code when it is loaded, so one `.ptx` file runs on any supported GPU generation.
-
-sidecar
-  The small JSON file that sits next to an artifact and says how to call it: the entry point, the argument list, and which kind of kernel it is.
-
-arg_spec
-  The sidecar's ordered list of `[role, name]` pairs. A loader binds arguments in exactly this order. See {ref}`the role vocabulary <role-vocab>`.
-
-role
-  What kind of argument a name is, such as `nsamples`, `per_sample` or `mutable`.
-
-pattern
-  Which shape a kernel has. A *pure* kernel writes its results in place; a *vector* kernel accumulates one output value.
-
-producer
-  The code that compiles a kernel and writes the artifact and sidecar. hawk is a producer.
-
-loader
-  The code that reads a manifest and sidecar back and hands you something you can call. eagle is a loader.
-
-sink
-  Where a kernel's result goes: the `mutable` slots of a pure kernel, or the single accumulated value of a vector kernel.
-
-consolidation
-  The one-time upload of a read-only lookup table before a run starts, as opposed to per-launch arguments that travel with every call.
-
-schema version
-  Which rules a manifest or sidecar follows (`schema_version`, currently 1 or 2). It describes the JSON shape. See {doc}`devguide/plugin_schema/compatibility`.
-
-aether_abi
-  A separate tag for the binary struct layout, so it can change without the JSON shape changing. See {ref}`aether-abi-tag`.
-
-execution axis
-  Schema v2's declaration of which execution structures may run a kernel body (`exec_targets`) and how it touches other samples' data (`exec_access`). See {ref}`execution-axis-v2`.
-
-plan
-  A kernel body bound to an execution structure and, optionally, a split of its samples into partitions, ready to run. Splitting a sample-local body into partitions never changes any sample's answer. In eagle, `eagle.plan` makes one and `eagle.deploy` returns one; see {doc}`devguide/plugin_schema/execution_axis`.
-
-exec
-  Short for execution structure: how a plan's body runs, such as one GPU kernel, a team of host threads, a set of MPI ranks or a group of devices (`eagle.exec` names them; the device-group structure is planned). A schema v2 manifest lists the ones a body allows (`exec_targets`).
-
-capability
-  A feature a consumer may or may not support, named in the schema so a missing one is a clear refusal, never a silent fallback.
-
-backend
-  An eagle execution backend: a device kind behind `eagle-backend/1`. raptor's `Backend` and `Executable` protocols describe whole-program execution, which is a different thing.
-
-language
-  hawk's IR: the target-free form a kernel is built in.
-
-dialect
-  Extra IR operations that have a direct native counterpart on a target.
-
-Writer
-  How one language writes each IR construct as source text for a target.
-
-Wrapper
-  How a kernel is wrapped for one execution model: the declaration, the index, the argument unpacking and the reduction frame.
-
-target
-  A Writer and a Wrapper with their compile and package facts. Its id is what `hawk.build(targets=...)` takes.
-
-translation
-  The act of turning the IR into native source text.
-
-entry kind
-  `device` or `host`: how eagle enters a built kernel.
-
-format
-  The artifact container: `ptx`, `cubin`, `fatbin` or `host`. raptor holds the list as `raptor.schema.manifest.MANIFEST_FORMATS`.
-
-numerics contract
-  aether's rules for how results are computed, shared by every target.
+  One independent item of data that a program runs on, for example one orbit. The IR has no loop over samples of its own; a backend decides how samples are run.
 
 lane
-  One item along the sample axis: one sample, seen through the shape the kernel declares for that axis.
+  An execution slot of a backend: one thread of a block, one position of a vector, one member of a team. How many samples a launch holds does not change how many lanes there are.
 
-lane space
-  The shape a kernel gives its flat sample axis, as an ordered list of axes. Memory stays flat; the shape only says how the lanes are grouped.
+wing
+  A named extension of the IR: a manifest that declares kinds of its own, and a crate of analyses over them. This repository has two, `base` and `simt`. See [Concepts](concepts.md).
 
-fastest axis
-  The last axis a lane space declares. Consecutive lanes along it are consecutive threads or SIMD lanes.
+dialect
+  A group of kinds declared from one manifest into a context. A wing declares one; a backend may declare one too. See [Concepts](concepts.md).
 
-group
-  A lane count, the unit in which finished lanes are compacted away (default 1). It is the sidecar's `launch.lane_space.group`.
+feather
+  A named property of a kind, for example "this dispatch evaluates every branch". The list is closed. An analysis asks a node for a feather and never asks which kind it is. See [Concepts](concepts.md).
 
-launcher
-  Something that launches one kernel and marshals its arguments, described by raptor's `KernelLauncher` and `Marshal` protocols.
+door
+  The C interface a compiled library exports and nothing else: plain functions with a status result, no types of a language, so a library written in any language can be called. The IR and the wings each have one, in `rs/ir/include` and `rs/wings/include`; a backend library has its own, `contract/aerie.h` of the backend repository.
 
-marshal
-  To convert an array into exactly the layout a compiled call expects.
+facts
+  The data documents a backend library holds about itself and its target, as JSON files read by the library, never by the front end. The IR's own shared facts are `consts` rows of `core.json`, read in Rust through the module `facts` of `rcore`.
 
-provider
-  Something that supplies kernels, described by raptor's `ManifestProvider` protocol: a compiled kernel with a schema-versioned manifest.
+manifest
+  A JSON document that declares things by name. A wing's manifest declares kinds. A backend's manifest names the backend, its version and its targets. Each states the contract it was written for.
 
-protocol
-  A `typing.Protocol`: an implementation satisfies it by shape, without inheriting from anything in raptor.
+backend
+  A compiled library that lowers and builds programs for one kind of target. What a user types says "backend". Backends live in the backend repository.
 
-DLPack
-  The standard for sharing an array's memory between frameworks without copying. It is the contract the family's array crossings rely on. See [Interoperability](/content/interop_protocols).
-
-certification row
-  One named, executable claim about a crossing between two frameworks, such as "numpy to torch keeps the same pointer". Every owning repository's tests register against the rows. See [Interoperability](/content/interop_protocols) and {doc}`devguide/contributing_a_certification_row`.
-
-certification matrix
-  The table of all certification rows, showing which crossings are certified today.
+AERIE
+  The architecture word for the backend repository and its door: the libraries, the Python binding that loads them, and the conformance kit that checks them.
 ```

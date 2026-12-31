@@ -1,0 +1,6 @@
+    x: plane_in f64
+    %5 = for i in range(0, 4) with acc = 1.0:
+        %4: f64 = acc * x
+        acc = %4
+    %6: f64 = %5.acc
+    y = %6                                      # mutable

@@ -1,0 +1,4 @@
+    x: plane_in f64
+    with Group(count=8) as g:
+        %1: f64 = GroupReduce.sum(x)
+        y = %1                         # mutable

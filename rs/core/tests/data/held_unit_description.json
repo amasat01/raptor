@@ -1,0 +1,128 @@
+{
+ "address_bytes": 4,
+ "arg_dtypes": {
+  "a": "float64",
+  "y": "float64",
+  "z": "float64"
+ },
+ "arg_mirrors": {
+  "a": "GRefMirror",
+  "y": "GRefMirror",
+  "z": "GRefMirror"
+ },
+ "arg_shapes": {
+  "a": 1089,
+  "y": 1089,
+  "z": 1089
+ },
+ "arg_spec": [
+  [
+   "mutable",
+   "y"
+  ],
+  [
+   "mutable",
+   "z"
+  ],
+  [
+   "plane_in",
+   "a"
+  ]
+ ],
+ "arg_widths": {
+  "a": 1089,
+  "y": 1089,
+  "z": 1089
+ },
+ "buffers": [],
+ "digest": "0951875a724e549b0764b71fbda107aca493155d472411686e90881d345aee08",
+ "dispatch": [],
+ "dispatch_costs": {
+  "launch_us": null,
+  "local_over_plane": null,
+  "plane_us_per_byte": null
+ },
+ "exec_access": "sample_local",
+ "held_slots": [
+  "hd0",
+  "hd1"
+ ],
+ "kernel": "twice",
+ "launch": {
+  "sample_space": {
+   "axes": [
+    {
+     "extent": null,
+     "label": null
+    }
+   ],
+   "group": 1
+  }
+ },
+ "loads": "cpu",
+ "mutables": [
+  {
+   "default": null,
+   "dtype": "matrix",
+   "name": "y",
+   "shape": [
+    33,
+    33
+   ],
+   "width": 1089
+  },
+  {
+   "default": null,
+   "dtype": "matrix",
+   "name": "z",
+   "shape": [
+    33,
+    33
+   ],
+   "width": 1089
+  }
+ ],
+ "params": [],
+ "plane_outputs": [],
+ "planes": [
+  "a",
+  "y",
+  "z"
+ ],
+ "planes_written": [
+  "y",
+  "z"
+ ],
+ "precision": "float64",
+ "reads_first": [],
+ "slot_shapes": {
+  "a": [
+   33,
+   33
+  ],
+  "y": [
+   33,
+   33
+  ],
+  "z": [
+   33,
+   33
+  ]
+ },
+ "slots": [
+  "y",
+  "z",
+  "a"
+ ],
+ "targets": {
+  "host": {
+   "box": null,
+   "entry": "twice_host",
+   "facts": {},
+   "steps_reverse": null
+  }
+ },
+ "terminated_readonly": true,
+ "wide_inputs": [],
+ "zeroed_outputs": []
+}

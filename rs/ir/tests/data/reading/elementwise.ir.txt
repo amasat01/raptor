@@ -1,0 +1,3 @@
+    x: plane_in f64
+    %1: f64 = x * x
+    y = %1 + 1.0      # mutable

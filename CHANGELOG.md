@@ -13,6 +13,36 @@ and is where this file tries to spend its words.
 
 Releases after 0.3.4 are on [GitHub](https://github.com/amasat01/raptor/releases): the notes are the pull request body.
 
+## 0.8.0 (unreleased)
+
+This section covers what changes from 0.7.5. raptor stops being a Python package: it is the IR of the family as a Rust library with C headers, and hawk reaches it only through a backend library.
+
+### Breaking
+
+- **`import raptor` is gone and nothing of raptor goes to PyPI.** There is no wheel; the tag is the release. The kinds, their construction checks and their rules are data (`rs/core/data/core.json`), read by Rust (`rcore`, `raptor_ir`, `raptor_wings`, `raptor_support`) and exposed to the libraries that consume it through C headers.
+- **One `Update` element replaces the two write classes** of a stored program, with a migration of stored documents and one written-plane role. A per-sample input of any value rank has one read role, `plane_in`. Stored documents are migrated to the new forms.
+- **The sidecar vocabularies and the manifest constants a front end read from the package are manifest data.** The schema vocabularies, dtypes, access ranks and the body key width are `consts` rows of `core.json`; a front end reads them from there.
+- **A per-sample input is called a sample everywhere it is meant; a lane is only a hardware or launch position.** The IR contract is 3: an update and a group sum take the order `sample` (was `lane`), a function the scope `sample` (was `lane`), and a dump of contract 2 is refused by its header. The wing records say `per_sample` and `sample_fanin` for a product's extent, `{"kind": "samples"}` for the ordinary stage's space and `size` for a team plane's slice (a script reading `team_planes.<name>.per_lane` from `describe()` gets a `KeyError`); a team launch's grid stays `{"kind": "lanes"}`. The C symbol `rw_lanes_key_run_in_kernel` is `rw_key_run_in_kernel`.
+- **The sidecar schema is the unit description schema v2, `docs/schemas/description-v2.schema.json`:** a team plane states `size` (was `per_lane`), and a document that states `schema_version`, a 0.7 sidecar, fails it.
+
+### Removed
+
+- The Python package: the binding, the Python tests, the packaging files, the `publish.yml` workflow and the wheel portability check. The gate is Rust and a freshness check of the generated files (`make gate-rs`, `make gate-fresh`).
+- The raw block (a node holding source text), the `Primitive` record with its template check, the unused protocol classes, and the dispatch strategy vocabulary of the core (no `Dispatch.policy`, `SWITCH_RENDERED` or `DISPATCH_POLICIES`): the core carries no strategy word.
+- The box and tile candidates of the lane facts, and the finished-count and fused-steps planes of the core: the door declares them.
+
+### Added
+
+- **The wings**, the declared vocabulary a backend states its support in: the lowering of ordered accumulates, the expansion of block-sum writes, the slice of a wide kernel across the lanes of a warp, the team stages of linear algebra, the composition of a chain of kernels with the place it is cut, and the least-squares lowering.
+- **Branch costs of a dispatch group:** counts, critical paths, stores and selector reads of each branch, answered by the library.
+- **Typed reads and constructors through the C door:** a node built over other operands, the parameter form and the typed op, each with replay proofs and refusal cases; a unit's corpus walk records the option set it was built under.
+- A value is one per run when every leaf below it is a constant, a run-wide leaf or a whole-run reduction, and the library answers it.
+
+### Fixed
+
+- **The canonical walk keeps what builds different code apart.** An effect (a store, an accumulate, a sample sum, a tape write, a finish, a barrier, a group) is never merged with an equal one: two equal accumulates are two writes. An `Update` written with the `plain` summation and one with the automatic summation have two digests, and a leaf's `sorted`, `quantity`, `wire_index` and `axes` are part of its entry when they differ from the default. The digests of a graph that holds none of these do not move; the pinned digests of the kinds that hold a scratch plane, and of the plain accumulate, moved.
+- **A sum over every sample stored to a cell carries its contract.** `SampleSum` has a `contract` slot (default `auto`, left out of the identity when `auto`), set by the cell sinks of a reduction as the keyed form already did.
+
 ## 0.7.5 (2026-11-10)
 
 This section covers what changes from 0.7.3. The manifest schema and the certification rows are unchanged; one sidecar spelling changes.
@@ -25,6 +55,9 @@ This section covers what changes from 0.7.3. The manifest schema and the certifi
 
 ### Added
 
+- **The `Update` element admits `min`, `max`, `and`, `xor`, `exchange` and `compare_exchange`**, a store under `conflict = any`, and a returned old value for `exchange`, `compare_exchange` and `add`. A `compare_exchange` takes its expected value as the operand after the new one. Typing refuses by name an and, or or xor on a plane that is not an integer, a min or max on a type without an order, a returned old value on any other operation, a conflict rule on a non-store, and a compare-exchange whose expected value has another type. A plane written by min, max, and, xor or an exchange is not zeroed before the run: the caller's value is part of the result. The door answers the zeroing rule for a sink node (`rx_zeroes_plane`), so the writers no longer restate it.
+- **A `Group` scope, a `Barrier`, `GroupRank`, `GroupSize`, `GroupReduce`, `GroupScan` and a `Scratch` plane.** A group is a set of lanes chosen by `count`, by named lane `axes` or by a per-lane `key`; its body is an ordered list of sinks, and a barrier or a group-wide reduce or scan ends a phase. A reduce is evaluated at the phase its operand is ready in, so independent reductions share a phase; the door states the phase of each body sink (`phases`, `phase_count`). A scratch is a plane local to its group with one axis `rank`, read by `At` and written by an `Update` of role `scratch` and op `store`. Typing refuses by name a neighbour read of a scratch in the phase that writes it (put a barrier between), a group element or a scratch outside a group, a group inside a group or a loop, a barrier, reduce or scan inside a loop, a bad membership or scratch size, and a store into another group's scratch. A body commits ordinary per-lane outputs (an `Assign`, a plain sink on `mutable`, `out` or `plane_out`) like any kernel; a `SampleSum`, a `Finish` and a `TapeWrite` are refused in a body, as they belong to the whole launch or to a loop. A `Scratch` answers structural keys as the leaf it is. `canonical` walks a group as a root, binds the planes its body reads and writes, keeps scratch out of the slots, and keys the digest on the membership, the scratch and the body. The role lists `LEAF_ROLES`, `LEAF_KINDS`, `SINK_ROLES` and `AT_ROLES` now name `scratch`, so the refusals that print them list it; `Update` takes a `role` of `plane_out` (the default, unchanged) or `scratch`.
+- **A `Function` and a `Call`, with a function table.** A function has a name, parameters (`Param` nodes, each a name, a value type and an access), one result type and a scope, `lane` or `group`. Its body is traced (a sub-graph whose only leaves are the parameters) or native (a map from a target name to a text the IR carries unread), and it may hold a forward rule and one reverse rule per read, which are functions of the same table (reverse rule i gives the gradient of read i). The function table of a document is its `Function` nodes; `digest`, a computed field, names a function by everything it holds. A `Call` takes the arguments in parameter order, names its function by name and digest and has the function's result type. Typing refuses by name a wrong argument count or type, an unknown function or digest, a function that reaches itself through its calls, a group function reached outside a group, a traced body that reads a plane or holds an update, a group element or a sample reduction, a native function with no text, a rule that does not fit, a number of reverse rules other than the number of reads and a name declared twice with different bodies. The stored form carries the functions a call names; the pseudo-code renders a function and a call.
 - The install page has a Best practices section: pin every family package at one release, and check what is installed.
 
 ## 0.7.3 (2026-11-05)
@@ -71,7 +104,7 @@ This section covers what changes from 0.7.2. The schema and the certification ro
 
 **Eight new rows.** Gradients through an eagle kernel are certified: `JX-GRAD-TRANSFORMS`, `T-GRAD-AUTOGRAD`, `T-GRAD-FUNC` and `WP-GRAD-TAPE`, each against the same law in the framework alone. NumPy and CuPy hand-over get rows too: `NP-HOST-ALIAS`, `NP-IN-CPU-COPY`, `CP-IN-ALIAS` and `CP-OUT-ALIAS`. The catalogue is 51 rows.
 
-**Upstream watch.** `tools/upstream.json` records, for each framework the interop matrix certifies and each build tool (numpy, cupy, torch, jax, warp, cuda-bindings, nanobind, cibuildwheel, CPython), the tested floor and latest, the wheel tags we need, the mechanisms we rely on and the changelog. A weekly job reads PyPI, compares, and keeps one issue current; it never publishes and is not a required check.
+**Upstream watch.** `tools/upstream.json` in the hawk repository records, for each framework the interop matrix certifies and each build tool (numpy, cupy, torch, jax, warp, cuda-bindings, nanobind, cibuildwheel, CPython), the tested floor and latest, the wheel tags we need, the mechanisms we rely on and the changelog. A weekly job reads PyPI, compares, and keeps one issue current; it never publishes and is not a required check.
 
 ## 0.3.3 (2026-10-20)
 

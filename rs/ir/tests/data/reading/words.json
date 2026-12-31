@@ -1,0 +1,7 @@
+{
+  "role": {"plane_in": "array", "wide_in": "array", "lookup": "Table", "uniform": "Param", "mutable": "Mutable", "plane_out": "Mutable"},
+  "tag": {"index": "Index"},
+  "dtype": {"f64": "float64", "f32": "float32", "i32": "index32", "i64": "index64", "int32": "int32", "uint32": "uint32", "uint64": "uint64", "bool": "bool"},
+  "call": {"Select": "where", "Dispatch": "dispatch", "Group": "front.group", "GroupReduce.sum": "g.sum", "SampleSum.sum": "front.sum", "ReduceSamples.sum": "front.sum", "Op.sum": "sum", "Op.dot": "dot", "Op.sqrt": "sqrt", "Op.exp": "exp", "Op.sin": "sin", "Op.cos": "cos", "Op.vec": "vec", "Op.norm": "norm", "Op.min": "minimum", "Op.round": "round", "Op.remainder": "remainder", "Op.fma": "fma", "Op.cho_solve": "cho_solve"},
+  "keyword": {"Group.count": "lanes", "Group.axes": "over"}
+}

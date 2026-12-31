@@ -1,0 +1,4 @@
+    x: plane_in f64
+    %4: f64 = 2.0 ** x
+    y = (-2.0) ** x      # mutable
+    z = -%4              # mutable

@@ -1,146 +1,34 @@
 # Copyright 2026 Alessandro Masat
 # SPDX-License-Identifier: Apache-2.0
 #
-# Build, check and test everything that ships, on the pull request. The
-# artifacts are named by git tree hash, so publish.yml and docs.yml can
-# find and upload exactly what was tested here instead of rebuilding it.
-# raptor-core is pure Python: one sdist and one py3-none-any wheel.
+# The release gate, on the pull request: what ci.yml does not check, plus the documentation site. The compiled core's gate
+# (format, clippy, tests, headers, freshness, manifesto) runs in ci.yml on the same pull request; a release needs both
+# green. Nothing here builds or uploads a package: raptor ships as source, its release is a signed tag (tag.yml), and
+# the backend repository builds from that tag.
+#
+# The site is named by git tree hash, so docs.yml (the deploy) and tag.yml (the release) find and use exactly what was
+# built here instead of rebuilding it. workflow_dispatch proves the same jobs on a branch.
 
 name: Release
 
 # Pull requests only: main receives the tested tree, nothing re-runs there.
 on:
   schedule:
-    - cron: "23 4 * * 1"   # weekly on main: every remembered pass runs again
+    - cron: "23 4 * * 1"   # weekly on main: the site is built again
   pull_request:
     branches: [main]
     types: [opened, synchronize, reopened]
+  workflow_dispatch: {}
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+
 jobs:
-  build:
-    runs-on: ubuntu-24.04
-    outputs:
-      tree: ${{ steps.tree.outputs.tree }}
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-      - uses: actions/setup-python@v7
-        with:
-          python-version: "3.12"
-          cache: pip
-          cache-dependency-path: pyproject.toml
-      - name: Tag this checkout with the version CHANGELOG.md's top heading gives
-        run: |
-          v=$(python tools/next_version.py 2>/dev/null || true)  # `## Unreleased` heading: build untagged
-          [ -z "$v" ] || git tag "v$v"
-      - run: python -m pip install --quiet build "twine>=6" pyyaml
-      - name: publish and deploy workflows only download, verify and upload
-        run: python tools/ci_publish_subset.py
-      - run: python -m build --outdir dist
-      - run: python -m twine check --strict dist/*
-      - name: Checksums
-        run: cd dist && sha256sum * > SHA256SUMS
-      - id: tree
-        run: echo "tree=$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"
-      - uses: actions/upload-artifact@v7
-        with:
-          name: dist-${{ steps.tree.outputs.tree }}
-          retention-days: 90
-          path: dist/
-
-  test-wheel:
-    needs: build
-    runs-on: ubuntu-24.04
-    strategy:
-      fail-fast: false
-      matrix:
-        # requires-python = ">=3.9" (pyproject.toml); 3.9 is past upstream
-        # end of life and is not tested here.
-        python-version: ["3.10", "3.11", "3.12", "3.13"]
-    steps:
-      - uses: actions/checkout@v7
-      - id: memo
-        uses: ./.github/actions/memo
-        with:
-          name: release-test-wheel
-          args: >-
-            --tree . --skip docs/ --skip CHANGELOG.md --skip .github/ --skip-ext .ipynb --tree . --only .github/actions/ --only .github/ci_digest.sh --only .github/cuda_redist.sh --only .github/companions --file .github/workflows/release.yml
-          extra: ${{ toJSON(matrix) }}
-      - uses: actions/download-artifact@v8
-        with:
-          name: dist-${{ needs.build.outputs.tree }}
-          path: dist
-        if: steps.memo.outputs.run == 'true'
-      - uses: actions/setup-python@v7
-        with:
-          python-version: ${{ matrix.python-version }}
-          cache: pip
-          cache-dependency-path: pyproject.toml
-        if: steps.memo.outputs.run == 'true'
-      # The gate installs into its venv with `pip --no-index --find-links
-      # <wheelhouse>`, so the wheelhouse must carry pytest's wheels too, not
-      # only the release wheel. Without them the venv has no pytest, pytest
-      # prints nothing on stdout, and the summary parser refuses the empty
-      # output.
-      - name: Wheelhouse = the release wheel + pytest's wheels
-        run: |
-          python -m pip install --quiet wheel
-          rm -rf wh && mkdir -p wh
-          cp dist/*.whl wh/
-          python -m pip wheel --quiet -w wh pytest
-        if: steps.memo.outputs.run == 'true'
-      - name: Isolated-venv portability gate against the RELEASE wheel (raptor's own CI leg)
-        run: |
-          set -o pipefail
-          rm -rf pg
-          python tools/portability_check.py --wheelhouse wh --scratch pg \
-              --base-python "$(command -v python)" --tag "publish-${{ matrix.python-version }}" \
-              --log-out "portability_raptor_${{ matrix.python-version }}.pytest.log" \
-              > "portability_raptor_${{ matrix.python-version }}.json"
-          python -c "import json,sys; v=json.load(open('portability_raptor_${{ matrix.python-version }}.json'))['verdict']; print(v); sys.exit(0 if v.get('verdict')=='GREEN' else 1)"
-        if: steps.memo.outputs.run == 'true'
-      - if: always() && steps.memo.outputs.run == 'true'
-        uses: actions/upload-artifact@v7
-        with:
-          name: portability-raptor-${{ matrix.python-version }}
-          retention-days: 7
-          path: |
-            portability_raptor_${{ matrix.python-version }}.json
-            portability_raptor_${{ matrix.python-version }}.pytest.log
-      - if: success() && steps.memo.outputs.run == 'true'
-        uses: ./.github/actions/memo-save
-        with:
-          name: release-test-wheel
-          digest: ${{ steps.memo.outputs.digest }}
-
-  sdist-install:
-    needs: build
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/download-artifact@v8
-        with:
-          name: dist-${{ needs.build.outputs.tree }}
-          path: dist
-      - uses: actions/setup-python@v7
-        with:
-          python-version: "3.12"
-      - name: The sdist installs into a clean venv and imports
-        run: |
-          python -m venv sv
-          sv/bin/python -m pip install --quiet dist/*.tar.gz
-          sv/bin/python -m pip check
-          want=$(basename dist/*.tar.gz .tar.gz); want=${want##*-}
-          cd "$RUNNER_TEMP" && "$GITHUB_WORKSPACE/sv/bin/python" -c "import raptor, sys; print(raptor.__file__, raptor.__version__); sys.exit('$GITHUB_WORKSPACE/sv/' not in raptor.__file__ or raptor.__version__ != '$want')"
-
-  # Notebooks under docs/content/tutorials/ are executed locally (`make
-  # nbexec`) and committed with outputs; nbcheck only verifies they have them.
   docs:
-    needs: build
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
@@ -149,8 +37,6 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
-          cache: pip
-          cache-dependency-path: pyproject.toml
       - name: Tag this checkout with the version CHANGELOG.md's top heading gives
         run: |
           v=$(python tools/next_version.py 2>/dev/null || true)  # `## Unreleased` heading: build untagged
@@ -169,27 +55,16 @@ jobs:
           path: eagle
           token: ${{ secrets.SIBLING_READ_TOKEN || github.token }}
           pins: .github/companions
-      - run: make gate-docs SITE_SRC=site EAGLE_SRC=eagle
+      # Sphinx with warnings as errors; the docs dependencies minus the shared tooling, which comes from the site checkout
+      - name: Strict docs build
+        run: |
+          grep -v '^raptor-docs' docs/requirements.txt > "$RUNNER_TEMP/docs-requirements.txt"
+          python -m pip install --quiet -r "$RUNNER_TEMP/docs-requirements.txt" ./site
+          make -C docs strict
+      - id: tree
+        run: echo "tree=$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v7
         with:
-          name: site-${{ needs.build.outputs.tree }}
+          name: site-${{ steps.tree.outputs.tree }}
           retention-days: 90
           path: docs/_build/html
-
-  # Informational: a docs-only PR carries an already published version.
-  pypi-version:
-    needs: build
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/download-artifact@v8
-        with:
-          name: dist-${{ needs.build.outputs.tree }}
-          path: dist
-      - run: |
-          whl=$(basename dist/*.whl)
-          version=$(echo "$whl" | cut -d- -f2)
-          if curl -fsS "https://pypi.org/pypi/raptor-core/${version}/json" > /dev/null; then
-            echo "::notice::raptor-core ${version} is already on PyPI; a release needs a version bump"
-          else
-            echo "::notice::raptor-core ${version} is not on PyPI yet"
-          fi

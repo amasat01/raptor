@@ -1,0 +1,17 @@
+    x: plane_in f64
+    lim: uniform f64
+    %19 = for _k in range(0, 6) with r = (-1.0), s = x, t = 0.0:
+        %8: f64 = Op.sin(s)
+        %10 = s * 1.2
+        %11 = %8 + %10
+        %14: bool = %11 > lim
+        %13: f64 = t + 0.1
+        %16 = 0.25 * %11
+        %17 = %13 + %16
+        %18 = Select(%14, %17, r)
+        r, s, t = %18, %11, %13
+        if %14: break
+    %20: f64 = %19.r
+    %21 = %19.s
+    tau = %20                                                      # mutable
+    y = %21                                                        # mutable

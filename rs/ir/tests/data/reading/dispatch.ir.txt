@@ -1,0 +1,7 @@
+    x: plane_in f64
+    k: plane_in int32 (index)
+    %2: i32 = astype(k, i32)
+    %4: f64 = 2.0 * x
+    %5 = Op.exp(x)
+    %6 = Dispatch(%2, [x, %4, %5])
+    y = %6                           # mutable

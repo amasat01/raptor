@@ -1,0 +1,16 @@
+    x: plane_in f64
+    k: plane_in int32 (index)
+    %2: i32 = astype(k, i32)
+    %4: bool = x > 0.0
+    %6 = x > 1.0
+    %7: f64 = Op.exp(x)
+    %8 = Dispatch(%2, [x, %7])
+    %10: bool = x < 0.5
+    %11: f64 = -x
+    %12 = x * x
+    %15: i32 = Select(%10, 1, 2)
+    %17 = Select(%6, 0, %15)
+    %18: f64 = Dispatch(%17, [%8, %11, %12])
+    %22: i32 = Select(%4, 0, 1)
+    %23: f64 = Dispatch(%22, [%18, 0.0])
+    y = %23                                    # mutable

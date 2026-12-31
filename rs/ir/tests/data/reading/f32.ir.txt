@@ -1,0 +1,2 @@
+    x: plane_in f64
+    y: f64 = Op.fma(x, x, 1.0)   # mutable

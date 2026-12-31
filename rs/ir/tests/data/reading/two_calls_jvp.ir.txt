@@ -1,0 +1,21 @@
+    v: plane_in f64[3]
+    w: plane_in f64[3]
+    rho: uniform f64
+    dot_v: plane_in f64[3]
+    dot_rho: uniform f64
+    dot_w: plane_in f64[3]
+    def drag_jvp(v, rho, dot_v, dot_rho):
+        %7: f64 = Op.norm(v)
+        %8 = rho * %7
+        %9: f64[3] = dot_v * %8
+        %10: f64 = dot_rho * %7
+        %11: f64[3] = v * dot_v
+        %12: f64 = Op.sum(%11)
+        %13 = %12 / %7
+        %14 = rho * %13
+        %15 = %10 + %14
+        %16: f64[3] = v * %15
+        return %9 + %16
+    %22: f64[3] = drag_jvp(v, rho, dot_v, dot_rho)
+    %23 = drag_jvp(w, rho, dot_w, dot_rho)
+    dot_a = %22 + %23                                # mutable

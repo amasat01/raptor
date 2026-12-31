@@ -122,7 +122,6 @@ if [[ $GATES == 1 ]]; then
   for prof in $PROFILES; do
     bt=$WORK/pytest/$prof; run mkdir -p "$bt"
     gate raptor "$prof" "$ROOT/raptor" python -m pytest -q -m "not cross_repo" --basetemp "$bt/raptor"
-    gate aether-dsc "$prof" "$ROOT/aether/dsc" python -m pytest -q --basetemp "$bt/aether"
     if [[ $prof == gpu && $have_gpu == 1 ]]; then
       gate eagle "$prof" "$ROOT/eagle" python -m pytest -q python/tests -m "not interop_matrix" --basetemp "$bt/eagle"
       gate hawk "$prof" "$ROOT/hawk" python -m pytest -q tests --basetemp "$bt/hawk"

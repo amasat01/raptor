@@ -1,0 +1,4 @@
+    a: plane_in f64[3,3]
+    b: plane_in f64[3]
+    %2: f64[3,3] (chol_factor) = Op.chol(a)
+    y: f64[3] = Op.cho_solve(%2, b)           # mutable

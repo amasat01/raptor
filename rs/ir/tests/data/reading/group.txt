@@ -1,0 +1,4 @@
+    x: array float64
+    with front.group(lanes=8) as g:
+        %1: float64 = g.sum(x)
+        y = %1                        # Mutable

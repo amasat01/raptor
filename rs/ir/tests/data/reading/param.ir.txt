@@ -1,0 +1,7 @@
+    v: plane_in f64[3]
+    cd: uniform f64
+    %2: f64 = Op.dot(v, v)
+    %3 = Op.sqrt(%2)
+    %4 = -cd
+    %5 = %4 * %3
+    a: f64[3] = %5 * v       # mutable

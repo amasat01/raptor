@@ -1,0 +1,974 @@
+[
+ {
+  "id": "no_companion",
+  "digest": "9dde0f087c689ae9bf181e6c1c03a31fedb72124c55da489d2f0324edc6e3522",
+  "access": [
+   "sample_local",
+   null
+  ],
+  "finish": null,
+  "prior": [],
+  "slot_types": [
+   [
+    [
+     "mutable",
+     "o"
+    ],
+    [
+     [],
+     "f64",
+     null
+    ]
+   ],
+   [
+    [
+     "plane_in",
+     "x"
+    ],
+    [
+     [],
+     "f64",
+     null
+    ]
+   ],
+   [
+    [
+     "plane_in",
+     "y"
+    ],
+    [
+     [],
+     "f64",
+     null
+    ]
+   ]
+  ],
+  "dispatches": [],
+  "companions": [],
+  "selector_reads": [],
+  "accum_companions": []
+ },
+ {
+  "id": "one_summing_sample_sum",
+  "digest": "f11905577293de38d86c8b9964737a3853de121aba260b32804ed53cefdaf57b",
+  "access": [
+   "sample_local",
+   null
+  ],
+  "finish": null,
+  "prior": [],
+  "slot_types": [
+   [
+    [
+     "plane_out",
+     "s"
+    ],
+    [
+     [],
+     "f64",
+     null
+    ]
+   ],
+   [
+    [
+     "plane_out",
+     "s_comp"
+    ],
+    [
+     [],
+     "f64",
+     null
+    ]
+   ],
+   [
+    [
+     "plane_in",
+     "x"
+    ],
+    [
+     [],
+     "f64",
+     null
+    ]
+   ],
+   [
+    [
+     "plane_in",
+     "y"
+    ],
+    [
+     [],
+     "f64",
+     null
+    ]
+   ]
+  ],
+  "dispatches": [],
+  "companions": [
+   [
+    "s",
+    "s_comp"
+   ]
+  ],
+  "selector_reads": [],
+  "accum_companions": []
+ },
+ {
+  "id": "max_sample_sum_has_no_companion",
+  "digest": "171c549b1bc3f0143d04115a3f2126e70c812d75e4e45f61a6df77dde3c9802a",
+  "access": [
+   "sample_local",
+   null
+  ],
+  "finish": null,
+  "prior": [],
+  "slot_types": [
+   [
+    [
+     "plane_out",
+     "s"
+    ],
+    [
+     [],
+     "f64",
+     null
+    ]
+   ],
+   [
+    [
+     "plane_in",
+     "x"
+    ],
+    [
+     [],
+     "f64",
+     null
+    ]
+   ]
+  ],
+  "dispatches": [],
+  "companions": [],
+  "selector_reads": [],
+  "accum_companions": []
+ },
+ {
+  "id": "collision",
+  "error": "sample_sum 's': its compensation plane 's_comp' collides with a plane of the same name"
+ },
+ {
+  "id": "finishing",
+  "digest": "4e9aadbfe5ce506c561356680a18937cad12e02eee46a92d33aa67383a164d0c",
+  "access": [
+   "sample_local",
+   null
+  ],
+  "finish": "done",
+  "prior": [],
+  "slot_types": [
+   [
+    [
+     "mutable",
+     "o"
+    ],
+    [
+     [],
+     "f64",
+     null
+    ]
+   ],
+   [
+    [
+     "plane_in",
+     "x"
+    ],
+    [
+     [],
+     "f64",
+     null
+    ]
+   ],
+   [
+    [
+     "plane_in",
+     "y"
+    ],
+    [
+     [],
+     "f64",
+     null
+    ]
+   ],
+   [
+    [
+     "lookup",
+     "finished_count"
+    ],
+    [
+     [],
+     "uint32",
+     null
+    ]
+   ],
+   [
+    [
+     "terminated",
+     "done"
+    ],
+    [
+     [],
+     "bool",
+     null
+    ]
+   ]
+  ],
+  "dispatches": [],
+  "companions": [],
+  "selector_reads": [],
+  "accum_companions": []
+ },
+ {
+  "id": "auto_dispatch",
+  "digest": "e0f60e4cc3fe8500cab95c56f89c30da4028b8680588fa8698d01fedd46fd706",
+  "access": [
+   "sample_local",
+   null
+  ],
+  "finish": null,
+  "prior": [],
+  "slot_types": [
+   [
+    [
+     "mutable",
+     "o"
+    ],
+    [
+     [],
+     "f64",
+     null
+    ]
+   ],
+   [
+    [
+     "plane_in",
+     "k"
+    ],
+    [
+     [],
+     "i32",
+     null
+    ]
+   ],
+   [
+    [
+     "plane_in",
+     "x"
+    ],
+    [
+     [],
+     "f64",
+     null
+    ]
+   ],
+   [
+    [
+     "plane_in",
+     "y"
+    ],
+    [
+     [],
+     "f64",
+     null
+    ]
+   ],
+   [
+    [
+     "lookup",
+     "dispatch0_mix"
+    ],
+    [
+     [],
+     "uint32",
+     null
+    ]
+   ]
+  ],
+  "dispatches": [
+   [
+    "dispatch0",
+    2,
+    true,
+    "auto"
+   ]
+  ],
+  "companions": [],
+  "selector_reads": [
+   [
+    [
+     "plane_in",
+     "k"
+    ]
+   ]
+  ],
+  "accum_companions": []
+ },
+ {
+  "id": "predicated_dispatch",
+  "digest": "6dc05a79c9bbf41b60a10b32d3a654dccff11cc7492ee91ea90607424d56d8e1",
+  "access": [
+   "sample_local",
+   null
+  ],
+  "finish": null,
+  "prior": [],
+  "slot_types": [
+   [
+    [
+     "mutable",
+     "o"
+    ],
+    [
+     [],
+     "f64",
+     null
+    ]
+   ],
+   [
+    [
+     "plane_in",
+     "k"
+    ],
+    [
+     [],
+     "i32",
+     null
+    ]
+   ],
+   [
+    [
+     "plane_in",
+     "x"
+    ],
+    [
+     [],
+     "f64",
+     null
+    ]
+   ],
+   [
+    [
+     "plane_in",
+     "y"
+    ],
+    [
+     [],
+     "f64",
+     null
+    ]
+   ]
+  ],
+  "dispatches": [
+   [
+    "dispatch0",
+    2,
+    true,
+    "predicated"
+   ]
+  ],
+  "companions": [],
+  "selector_reads": [
+   [
+    [
+     "plane_in",
+     "k"
+    ]
+   ]
+  ],
+  "accum_companions": []
+ },
+ {
+  "id": "segmented_dispatch",
+  "digest": "b2912df3bf374b38bb2218802b45699ea42af743c3b94586788b734b176ec2e3",
+  "access": [
+   "sample_local",
+   null
+  ],
+  "finish": null,
+  "prior": [],
+  "slot_types": [
+   [
+    [
+     "mutable",
+     "o"
+    ],
+    [
+     [],
+     "f64",
+     null
+    ]
+   ],
+   [
+    [
+     "plane_in",
+     "k"
+    ],
+    [
+     [],
+     "i32",
+     null
+    ]
+   ],
+   [
+    [
+     "plane_in",
+     "x"
+    ],
+    [
+     [],
+     "f64",
+     null
+    ]
+   ],
+   [
+    [
+     "plane_in",
+     "y"
+    ],
+    [
+     [],
+     "f64",
+     null
+    ]
+   ]
+  ],
+  "dispatches": [
+   [
+    "dispatch0",
+    2,
+    true,
+    "segmented"
+   ]
+  ],
+  "companions": [],
+  "selector_reads": [
+   [
+    [
+     "plane_in",
+     "k"
+    ]
+   ]
+  ],
+  "accum_companions": []
+ },
+ {
+  "id": "switch_dispatch",
+  "digest": "56926c28262879ca9d2253b637e3c23e29c0a016f47db9331358a4d876aa34f3",
+  "access": [
+   "sample_local",
+   null
+  ],
+  "finish": null,
+  "prior": [],
+  "slot_types": [
+   [
+    [
+     "mutable",
+     "o"
+    ],
+    [
+     [],
+     "f64",
+     null
+    ]
+   ],
+   [
+    [
+     "plane_in",
+     "k"
+    ],
+    [
+     [],
+     "i32",
+     null
+    ]
+   ],
+   [
+    [
+     "plane_in",
+     "x"
+    ],
+    [
+     [],
+     "f64",
+     null
+    ]
+   ],
+   [
+    [
+     "plane_in",
+     "y"
+    ],
+    [
+     [],
+     "f64",
+     null
+    ]
+   ]
+  ],
+  "dispatches": [
+   [
+    "dispatch0",
+    2,
+    true,
+    "switch"
+   ]
+  ],
+  "companions": [],
+  "selector_reads": [
+   [
+    [
+     "plane_in",
+     "k"
+    ]
+   ]
+  ],
+  "accum_companions": []
+ },
+ {
+  "id": "fused_steps_read",
+  "digest": "4fbc3f2a92d1d49b0c4c44bc417fb8ea5b979f33ebc3f3a2107d8512865bec4e",
+  "access": [
+   "sample_local",
+   null
+  ],
+  "finish": null,
+  "prior": [],
+  "slot_types": [
+   [
+    [
+     "mutable",
+     "o"
+    ],
+    [
+     [],
+     "f64",
+     null
+    ]
+   ],
+   [
+    [
+     "plane_in",
+     "x"
+    ],
+    [
+     [],
+     "f64",
+     null
+    ]
+   ],
+   [
+    [
+     "lookup",
+     "fused_steps"
+    ],
+    [
+     [],
+     "f64",
+     null
+    ]
+   ]
+  ],
+  "dispatches": [],
+  "companions": [],
+  "selector_reads": [],
+  "accum_companions": []
+ },
+ {
+  "id": "declared_slot",
+  "digest": "010ba647861851c3ed933af956bd114d888ec95e2782788f54574736def32c74",
+  "access": [
+   "sample_local",
+   null
+  ],
+  "finish": null,
+  "prior": [],
+  "slot_types": [
+   [
+    [
+     "mutable",
+     "o"
+    ],
+    [
+     [],
+     "f64",
+     null
+    ]
+   ],
+   [
+    [
+     "plane_in",
+     "x"
+    ],
+    [
+     [],
+     "f64",
+     null
+    ]
+   ],
+   [
+    [
+     "lookup",
+     "extra"
+    ],
+    [
+     [],
+     "i32",
+     null
+    ]
+   ]
+  ],
+  "dispatches": [],
+  "companions": [],
+  "selector_reads": [],
+  "accum_companions": []
+ },
+ {
+  "id": "prior_read",
+  "digest": "6c7a20124ac77259f5f8d3faf329f71061f4be90dd10dc1988f7b003376208c9",
+  "access": [
+   "sample_local",
+   null
+  ],
+  "finish": null,
+  "prior": [
+   "p"
+  ],
+  "slot_types": [
+   [
+    [
+     "mutable",
+     "o"
+    ],
+    [
+     [],
+     "f64",
+     null
+    ]
+   ],
+   [
+    [
+     "plane_in",
+     "p"
+    ],
+    [
+     [],
+     "f64",
+     null
+    ]
+   ],
+   [
+    [
+     "plane_in",
+     "x"
+    ],
+    [
+     [],
+     "f64",
+     null
+    ]
+   ]
+  ],
+  "dispatches": [],
+  "companions": [],
+  "selector_reads": [],
+  "accum_companions": []
+ },
+ {
+  "id": "sum_finish_auto",
+  "digest": "327936a03bf83437c04e1fbc97fa1c701714b8c45dc2b55193e690ad241884d3",
+  "access": [
+   "sample_local",
+   null
+  ],
+  "finish": "done",
+  "prior": [],
+  "slot_types": [
+   [
+    [
+     "mutable",
+     "o"
+    ],
+    [
+     [],
+     "f64",
+     null
+    ]
+   ],
+   [
+    [
+     "plane_out",
+     "s"
+    ],
+    [
+     [],
+     "f64",
+     null
+    ]
+   ],
+   [
+    [
+     "plane_out",
+     "s_comp"
+    ],
+    [
+     [],
+     "f64",
+     null
+    ]
+   ],
+   [
+    [
+     "plane_in",
+     "k"
+    ],
+    [
+     [],
+     "i32",
+     null
+    ]
+   ],
+   [
+    [
+     "plane_in",
+     "x"
+    ],
+    [
+     [],
+     "f64",
+     null
+    ]
+   ],
+   [
+    [
+     "plane_in",
+     "y"
+    ],
+    [
+     [],
+     "f64",
+     null
+    ]
+   ],
+   [
+    [
+     "lookup",
+     "dispatch0_mix"
+    ],
+    [
+     [],
+     "uint32",
+     null
+    ]
+   ],
+   [
+    [
+     "lookup",
+     "finished_count"
+    ],
+    [
+     [],
+     "uint32",
+     null
+    ]
+   ],
+   [
+    [
+     "terminated",
+     "done"
+    ],
+    [
+     [],
+     "bool",
+     null
+    ]
+   ]
+  ],
+  "dispatches": [
+   [
+    "dispatch0",
+    2,
+    true,
+    "auto"
+   ]
+  ],
+  "companions": [
+   [
+    "s",
+    "s_comp"
+   ]
+  ],
+  "selector_reads": [
+   [
+    [
+     "plane_in",
+     "k"
+    ]
+   ]
+  ],
+  "accum_companions": []
+ },
+ {
+  "id": "finishing_declared",
+  "digest": "4e9aadbfe5ce506c561356680a18937cad12e02eee46a92d33aa67383a164d0c",
+  "access": [
+   "sample_local",
+   null
+  ],
+  "finish": "done",
+  "prior": [],
+  "slot_types": [
+   [
+    [
+     "mutable",
+     "o"
+    ],
+    [
+     [],
+     "f64",
+     null
+    ]
+   ],
+   [
+    [
+     "plane_in",
+     "x"
+    ],
+    [
+     [],
+     "f64",
+     null
+    ]
+   ],
+   [
+    [
+     "plane_in",
+     "y"
+    ],
+    [
+     [],
+     "f64",
+     null
+    ]
+   ],
+   [
+    [
+     "lookup",
+     "finished_count"
+    ],
+    [
+     [],
+     "uint32",
+     null
+    ]
+   ],
+   [
+    [
+     "terminated",
+     "done"
+    ],
+    [
+     [],
+     "bool",
+     null
+    ]
+   ]
+  ],
+  "dispatches": [],
+  "companions": [],
+  "selector_reads": [],
+  "accum_companions": []
+ },
+ {
+  "id": "finishing_declared_mistyped",
+  "error": "declared slot (role='lookup', name='finished_count') is typed TensorType(shape=(), dtype='uint32', tag=None) but the body binds it as TensorType(shape=(), dtype='f64', tag=None); a slot is keyed on (role, name) ALONE"
+ },
+ {
+  "id": "accum_compensated_and_plain",
+  "digest": "6e7671df24f88a2ab784e9b94e25276bb7e87973c3e5caacd75c20fdc872a3db",
+  "access": [
+   "sample_local",
+   null
+  ],
+  "finish": null,
+  "prior": [],
+  "slot_types": [
+   [
+    [
+     "plane_out",
+     "a"
+    ],
+    [
+     [],
+     "f64",
+     null
+    ]
+   ],
+   [
+    [
+     "plane_out",
+     "b"
+    ],
+    [
+     [],
+     "f64",
+     null
+    ]
+   ],
+   [
+    [
+     "plane_out",
+     "c"
+    ],
+    [
+     [],
+     "f64",
+     null
+    ]
+   ],
+   [
+    [
+     "plane_in",
+     "x"
+    ],
+    [
+     [],
+     "f64",
+     null
+    ]
+   ],
+   [
+    [
+     "plane_in",
+     "y"
+    ],
+    [
+     [],
+     "f64",
+     null
+    ]
+   ]
+  ],
+  "dispatches": [],
+  "companions": [],
+  "accum_companions": [
+   [
+    "a_c",
+    "a"
+   ],
+   [
+    "c_c",
+    "c"
+   ]
+  ],
+  "selector_reads": []
+ }
+]

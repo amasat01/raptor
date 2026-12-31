@@ -1,0 +1,2 @@
+    x: array float64
+    y: float64 = fma(x, x, 1.0)   # Mutable

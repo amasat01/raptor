@@ -973,7 +973,7 @@ fn loops_of_one_body(c: &mut Ctx, inits: [u32; 2]) -> [u32; 2] {
 
 /// Oracle: the plan counted for the sinks is the plan placed, by hand: the second of two loops of one body starts from a product
 /// that reads the second of two equal transposes, so folding the transposes changes what that loop starts from and nothing in
-/// either body.
+/// either body. What is made holds one transpose, the one the first product reads, and the second loop starts from it.
 #[test]
 fn two_loops_of_one_body_are_planned_as_they_are_placed_when_one_starts_from_a_folded_value() {
     let c = fresh();
@@ -988,12 +988,40 @@ fn two_loops_of_one_body_are_planned_as_they_are_placed_when_one_starts_from_a_f
         assign(c, "y1", one),
         assign(c, "y2", other),
     ];
-    let plan = held_plan(c, &sinks, HeldUnit::Sample, &[]);
-    assert!(plan.is_ok(), "{:?}", plan.err());
+    let (made, found, _) = held_plan(c, &sinks, HeldUnit::Sample, &[]).unwrap();
+    let all = nodes_of_kind(c, &made, "transpose");
+    assert_eq!(all.len(), 1, "one transpose in what is made: {found:?}");
+    assert_eq!(
+        nodes_of_kind(c, &made[..1], "transpose"),
+        all,
+        "the first product reads it"
+    );
+    assert_eq!(
+        nodes_of_kind(c, &made[2..], "transpose"),
+        all,
+        "the second loop starts from it"
+    );
+}
+
+/// The nodes of the op kind `kind` under the roots.
+fn nodes_of_kind(c: &Ctx, roots: &[u32], kind: &str) -> Vec<u32> {
+    let (mut stack, mut seen, mut found) =
+        (roots.to_vec(), std::collections::HashSet::new(), vec![]);
+    while let Some(node) = stack.pop() {
+        if !seen.insert(node) {
+            continue;
+        }
+        if c.str_field(node, "kind").is_ok_and(|k| k == kind) {
+            found.push(node);
+        }
+        stack.extend(c.nodes[node as usize].ops.iter().copied());
+    }
+    found
 }
 
 /// Oracle: R2 by hand: a value made after the first of two loops of one body and read after the second is alive at the second
-/// loop's point, where that body writes its own held values again, so it lies in no plane the body writes.
+/// loop's point, where that body writes its own held values again, so it lies in no plane the body writes; nor does the second
+/// loop's carry, alive while its body runs.
 #[test]
 fn a_value_alive_across_a_loop_takes_no_plane_the_loop_s_body_writes_when_an_earlier_loop_has_that_body(
 ) {
@@ -1028,6 +1056,11 @@ fn a_value_alive_across_a_loop_takes_no_plane_the_loop_s_body_writes_when_an_ear
     assert!(
         alive.iter().all(|plane| !written.contains(plane)),
         "alive across the second loop: {alive:?}; written by its body: {written:?}"
+    );
+    let carry = plane_of(c, c.nodes[second as usize].ops[0]).expect("the carry is held");
+    assert!(
+        !written.contains(&carry),
+        "the second loop's carry in {carry:?}; written by its body: {written:?}"
     );
 }
 

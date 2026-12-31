@@ -564,12 +564,22 @@ fn slot_left(ctx: &Ctx, v: u32) -> Option<Slot> {
     Some((ctx.nodes[v as usize].ops[0], j as usize))
 }
 
-/// Whether `v` is the value a loop leaves in a slot placement put in a plane, which it is read from.
-fn is_value_of_placed_slot(ctx: &Ctx, v: u32) -> R<bool> {
-    match slot_left(ctx, v) {
-        Some((lp, j)) => is_placed_slot(ctx, lp, j),
-        None => Ok(false),
-    }
+/// Whether the plan holds slot `j` of the loop `lp` in a plane of its own: a slot placement left, of a carry the plan decides,
+/// that does not pass a value in memory through unchanged. Placing puts the slot's initial value in that plane, after which the
+/// slot reads as placed (`is_placed_slot`).
+fn is_held_slot(ctx: &Ctx, graph: &Graph, stage: HeldStage, lp: u32, j: usize) -> R<bool> {
+    Ok(!is_placed_slot(ctx, lp, j)?
+        && is_planned(ctx, carries(ctx, lp)?[j])
+        && !is_unchanged_in_memory(ctx, graph, stage, lp, j)?)
+}
+
+/// Whether `v` is the value a loop leaves in a slot that lies in a plane, placement's or the plan's, which it is read from where
+/// it lies: the same answer when the plan is counted and on the placed sinks, where the plan's slot reads as placed.
+fn is_value_of_slot_in_plane(ctx: &Ctx, graph: &Graph, stage: HeldStage, v: u32) -> R<bool> {
+    let Some((lp, j)) = slot_left(ctx, v) else {
+        return Ok(false);
+    };
+    Ok(is_placed_slot(ctx, lp, j)? || is_held_slot(ctx, graph, stage, lp, j)?)
 }
 
 /// The row of `LINALG_HELD_PARTS` the factorisation `f` takes: its kind, an `eigh` none of whose readers takes its vectors being
@@ -657,7 +667,7 @@ fn where_of(ctx: &Ctx, graph: &Graph, stage: HeldStage, v: u32) -> R<Where> {
     let table = kind.as_deref() == Some("vec")
         && node.shape.len() == 2
         && node.ops.iter().all(|&o| is_a(ctx, o, "Const"));
-    let placed = is_a_resident(ctx, v)? || is_value_of_placed_slot(ctx, v)?;
+    let placed = is_a_resident(ctx, v)? || is_value_of_slot_in_plane(ctx, graph, stage, v)?;
     if is_a(ctx, v, "Leaf") || is_a(ctx, v, "TeamRead") || placed || table {
         return Ok(Where::InMemory);
     }
@@ -1002,10 +1012,8 @@ fn inside(graph: &Graph, node: u32, lp: u32) -> bool {
 
 /// The held values of `held` (with their closed intervals) the body's frame holds instead of a plane, on a stage with frame
 /// bytes: a value every reader of which lies in the loop body it lies in, whose interval holds no point of a loop it does not
-/// lie in. A carried slot, its next value, a value a loop leaves in a slot of `held_slots` (the slots the plan holds) and a
-/// factorisation's parts are never offered: placing puts such a slot in a plane, after which its loop values read as read
-/// from that plane (IN MEMORY), so a frame given to one would be a frame the placed sinks no longer state. The stage's
-/// thread-form factorisations' structs take their bytes first; the values are then taken in walk order while their bytes, summed with no
+/// lie in. A carried slot, its next value and a factorisation's parts are never offered. The stage's thread-form
+/// factorisations' structs take their bytes first; the values are then taken in walk order while their bytes, summed with no
 /// reuse (each value is its own array), stay within what is left. The value that would pass it, and every one after it, stays
 /// in a plane, even one small enough to fit. Within a loop body the walk gives every node the point of its outermost loop, so a
 /// value in a loop body that holds another loop always stays in a plane.
@@ -1014,7 +1022,6 @@ fn framed(
     graph: &Graph,
     stage: HeldStage,
     (held, intervals): (&[u32], &HashMap<u32, Span>),
-    held_slots: &HashSet<Slot>,
     points: &HashMap<u32, Span>,
 ) -> R<Framed> {
     let mut framed = HashSet::new();
@@ -1040,8 +1047,7 @@ fn framed(
             let (first, last) = points[&lp];
             first <= to && from <= last && !inside(graph, v, lp)
         });
-        let of_held_slot = slot_left(ctx, v).is_some_and(|slot| held_slots.contains(&slot));
-        if !one_body || crosses || of_held_slot {
+        if !one_body || crosses {
             continue;
         }
         let bytes = elements(ctx, v) * element_bytes(&ctx.nodes[v as usize].dtype)?;
@@ -1092,7 +1098,7 @@ fn entries(ctx: &Ctx, sinks: &[u32], stage: HeldStage) -> R<Found> {
                 slot_nodes.insert(next);
                 continue;
             }
-            if !is_planned(ctx, carry) || is_unchanged_in_memory(ctx, &graph, stage, lp, j)? {
+            if !is_held_slot(ctx, &graph, stage, lp, j)? {
                 continue;
             }
             // a next value several loops of one body share is the next value of each of their slots
@@ -1145,7 +1151,6 @@ fn entries(ctx: &Ctx, sinks: &[u32], stage: HeldStage) -> R<Found> {
             (v, at)
         })
         .collect();
-    let held_slots: HashSet<Slot> = slots.iter().map(|&(slot, ..)| slot).collect();
     let (mut found, mut next_at) = (vec![], HashMap::new());
     for (slot, carry, next, init) in slots {
         let interval = slot_interval(ctx, &graph, &spans, slot, init);
@@ -1174,14 +1179,7 @@ fn entries(ctx: &Ctx, sinks: &[u32], stage: HeldStage) -> R<Found> {
             }
         }
     }
-    let framed = framed(
-        ctx,
-        &graph,
-        stage,
-        (&held, &intervals),
-        &held_slots,
-        &points,
-    )?;
+    let framed = framed(ctx, &graph, stage, (&held, &intervals), &points)?;
     for v in held.into_iter().filter(|v| !framed.contains(v)) {
         found.push(Entry {
             holder: Holder::Value(v),

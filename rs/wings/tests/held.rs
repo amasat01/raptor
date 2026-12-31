@@ -1,8 +1,7 @@
 //! The held plan: where a value above the fold threshold lives, the planes held values take by liveness, and the stack figure
 //! that no longer counts them. Oracle: the rules of the plan written by hand (classes, closed intervals, one class per plane).
 use raptor_door::decl::{
-    rw_held_stage, rx_ctx_free, rx_ctx_new, RW_HELD_CLASS_FRAME, RW_HELD_CLASS_HELD,
-    RW_HELD_CLASS_IN_MEMORY,
+    rw_held_stage, rx_ctx_free, rx_ctx_new, RW_HELD_CLASS_FRAME, RW_HELD_CLASS_IN_MEMORY,
 };
 use raptor_ir::record::Ctx;
 use raptor_ir::value::{ttype_val, Val};
@@ -922,7 +921,7 @@ fn a_loop_made_again_over_a_folded_value_stays_one_loop_under_equal_loop_values(
         assign(c, "y2", right),
     ];
     let (made, _, _) = held_plan(c, &sinks, HeldUnit::Sample, &[]).unwrap();
-    let loop_of = |sink: usize| down(c, made[sink], &[0, 0, 0, 0, 0]);
+    let loop_of = |sink: usize| down(c, made[sink], &[0, 0, 0, 0]);
     assert_eq!(
         c.nodes[loop_of(1) as usize].class,
         c.nodes[lp as usize].class
@@ -1051,8 +1050,8 @@ fn a_value_alive_across_a_loop_takes_no_plane_the_loop_s_body_writes_when_an_ear
         .iter()
         .map(|&sink| plane_of(c, down(c, sink, &[0])).unwrap())
         .collect();
-    // the sink, then a placed value and its product three times, then the placed loop value, its value and the loop
-    let second = down(c, made[3], &[0; 9]);
+    // the sink, then a placed value and its product three times, then the loop value, read in place, and the loop
+    let second = down(c, made[3], &[0; 8]);
     let loops = c.nodes[c.nodes[one as usize].ops[0] as usize].class;
     assert_eq!(c.nodes[second as usize].class, loops);
     let body = c.body_nodes(second).unwrap();
@@ -1197,7 +1196,7 @@ fn a_held_carry_lives_until_its_loop_value_is_read_last() {
     let q = op(c, "mm", g, h);
     let sinks = [assign(c, "y0", q), assign(c, "y1", second)];
     let (made, found, _) = held_plan(c, &sinks, HeldUnit::Sample, &[]).unwrap();
-    let carry = slot_plane(c, down(c, made[1], &[0, 0]), 1);
+    let carry = slot_plane(c, down(c, made[1], &[0]), 1);
     let q_plane = plane_of(c, down(c, made[0], &[0]));
     assert!(carry.is_some() && q_plane.is_some(), "{found:?}");
     assert_ne!(carry, q_plane, "{found:?}");
@@ -1216,7 +1215,7 @@ fn a_held_carry_lives_from_its_initial_value_and_through_that_value_s_plane() {
     let r = op(c, "mm", first, first);
     let sinks = [assign(c, "r", r), assign(c, "y1", second)];
     let (made, found, _) = held_plan(c, &sinks, HeldUnit::Sample, &[]).unwrap();
-    let value = down(c, made[1], &[0, 0]);
+    let value = down(c, made[1], &[0]);
     let carry = slot_plane(c, value, 0);
     let lp = c.nodes[value as usize].ops[0];
     let q_placed = down(c, lp, &[1, 0]);
@@ -1244,12 +1243,41 @@ fn class_with_frame(c: &mut Ctx, sinks: &[u32], frame_bytes: i64, node: u32) -> 
     class
 }
 
-/// Oracle: the writer reads a value a loop leaves in a held slot from that slot's plane, which the plan places, so placing
-/// tells the value apart from a frame value no longer. Such a value is therefore never offered to the frame: on a host stage
-/// (frame bytes 131072, ample for 33 x 33 reals) the first loop value, read by a product two others read, is HELD before the
-/// plan is placed, and the placed product reads it through a plane of its own.
+/// The stage over the samples whose body gives the frame `frame_bytes`.
+fn sample_stage(frame_bytes: i64) -> HeldStage {
+    HeldStage {
+        unit: HeldUnit::Sample,
+        layout: HeldLayout::Contiguous,
+        frame_bytes,
+        stores: HeldStores::Sliced,
+    }
+}
+
+/// The `resident` ops under the sinks that place a value a loop leaves: each would be a copy of a slot into a plane of its own.
+fn placed_loop_values(c: &Ctx, sinks: &[u32]) -> usize {
+    let (mut stack, mut seen, mut found) = (sinks.to_vec(), std::collections::HashSet::new(), 0);
+    while let Some(node) = stack.pop() {
+        if !seen.insert(node) {
+            continue;
+        }
+        let ops = &c.nodes[node as usize].ops;
+        let placed = ops
+            .first()
+            .is_some_and(|&v| c.table.classes[c.nodes[v as usize].class].name == "LoopValue");
+        if plane_of(c, node).is_some() && placed {
+            found += 1;
+        }
+        stack.extend(ops.iter().copied());
+    }
+    found
+}
+
+/// Oracle: the writer reads a value a loop leaves in a held slot where the slot lies, its plane, so the value is IN MEMORY when
+/// the plan is counted and on the placed sinks alike, and takes no plane and no copy. On a host stage (frame bytes 131072,
+/// ample for 33 x 33 reals) the first loop value, read by a product two others read, is IN MEMORY before and after placing,
+/// and the placed product, in the frame, reads the loop value itself, which no resident places.
 #[test]
-fn a_value_a_loop_leaves_in_a_held_slot_is_never_in_the_frame_and_is_placed_in_a_plane() {
+fn a_value_a_loop_leaves_in_a_held_slot_is_read_where_the_slot_lies_before_and_after_placing() {
     let c = fresh();
     let (a, b) = (input(c, "a", 33), input(c, "b", 33));
     let [first, second] = two_carried_products(c, [a, b]);
@@ -1259,27 +1287,61 @@ fn a_value_a_loop_leaves_in_a_held_slot_is_never_in_the_frame_and_is_placed_in_a
     let frame = 131_072;
     assert_eq!(
         class_with_frame(c, &sinks, frame, first),
-        RW_HELD_CLASS_HELD
+        RW_HELD_CLASS_IN_MEMORY
     );
-    let stage = HeldStage {
-        unit: HeldUnit::Sample,
-        layout: HeldLayout::Contiguous,
-        frame_bytes: frame,
-        stores: HeldStores::Sliced,
-    };
-    let (made, found, _) = held_plan(c, &sinks, stage, &[]).unwrap();
-    // the product, read by `y` and `z` inside one sample's run, is in the frame, and it reads the loop value in a plane
+    let (made, found, _) = held_plan(c, &sinks, sample_stage(frame), &[]).unwrap();
     let product = down(c, made[0], &[0, 0]);
     assert_eq!(
         class_with_frame(c, &made, frame, product),
         RW_HELD_CLASS_FRAME
     );
     let read = down(c, product, &[0]);
-    assert!(plane_of(c, read).is_some(), "{found:?}");
+    assert_eq!(
+        c.table.classes[c.nodes[read as usize].class].name, "LoopValue",
+        "{found:?}"
+    );
     assert_eq!(
         class_with_frame(c, &made, frame, read),
         RW_HELD_CLASS_IN_MEMORY
     );
+    assert_eq!(placed_loop_values(c, &made), 0, "{found:?}");
+}
+
+/// Oracle: R2 and the slot's interval by hand, on a stage with no frame: the first loop value is read twice after the loop, by
+/// `H = V A` and, after `G = H H` is made, by `K = V G`. It is IN MEMORY before and after placing and no resident copies it.
+/// The slot's plane stays reserved until `K`, its last reader: neither `H` nor `G`, both made while `K` is still to read the
+/// slot, takes it, nor does `K`, which reads it.
+#[test]
+fn a_value_a_loop_leaves_in_a_held_slot_read_twice_takes_no_plane_and_keeps_the_slot_s_plane_until_its_last_read(
+) {
+    let c = fresh();
+    let (a, b) = (input(c, "a", 33), input(c, "b", 33));
+    let [first, second] = two_carried_products(c, [a, b]);
+    let h = op(c, "mm", first, a);
+    let g = op(c, "mm", h, h);
+    let k = op(c, "mm", first, g);
+    let sinks = [assign(c, "y", k), assign(c, "w", second)];
+    assert_eq!(
+        class_with_frame(c, &sinks, 0, first),
+        RW_HELD_CLASS_IN_MEMORY
+    );
+    let (made, found, _) = held_plan(c, &sinks, sample_stage(0), &[]).unwrap();
+    assert_eq!(placed_loop_values(c, &made), 0, "{found:?}");
+    let k_placed = down(c, made[0], &[0]);
+    let value = down(c, k_placed, &[0, 0]);
+    assert_eq!(
+        class_with_frame(c, &made, 0, value),
+        RW_HELD_CLASS_IN_MEMORY
+    );
+    let g_placed = down(c, k_placed, &[0, 1]);
+    let h_placed = down(c, g_placed, &[0, 0]);
+    let slot = slot_plane(c, value, 0);
+    assert!(slot.is_some(), "{found:?}");
+    for placed in [h_placed, g_placed, k_placed] {
+        let plane = plane_of(c, placed);
+        assert!(plane.is_some(), "{found:?}");
+        assert_ne!(plane, slot, "{found:?}");
+    }
 }
 
 /// A per-sample selector.

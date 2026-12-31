@@ -266,8 +266,10 @@ impl HeldUnit {
     }
 }
 
-/// The position of every node in the walk, a node of a loop's body taking its outermost loop's.
-fn points(graph: &Graph) -> HashMap<u32, usize> {
+/// The closed span of walk points at which each node is computed: its position at the top of the walk; in a loop's body,
+/// the span of every loop whose body holds it (the writer writes a body node in each such loop, so a body that several loops
+/// share spans from the first of them to the last).
+fn points(graph: &Graph) -> HashMap<u32, Span> {
     let position: HashMap<u32, usize> = graph
         .order
         .iter()
@@ -276,13 +278,32 @@ fn points(graph: &Graph) -> HashMap<u32, usize> {
         .collect();
     let mut points = HashMap::new();
     for &node in &graph.order {
-        let mut top = node;
-        while let Some(Some(lp)) = graph.scope.get(&top) {
-            top = *lp;
-        }
-        points.insert(node, position[&top]);
+        point_of(graph, &position, node, &mut points);
     }
     points
+}
+
+/// The span of `node` (see `points`), its holders' spans found first; a loop's body never holds the loop, so this ends.
+fn point_of(
+    graph: &Graph,
+    position: &HashMap<u32, usize>,
+    node: u32,
+    points: &mut HashMap<u32, Span>,
+) -> Span {
+    if let Some(&span) = points.get(&node) {
+        return span;
+    }
+    let scope = graph.scope.get(&node).copied().flatten();
+    let others = graph.also_in.get(&node).into_iter().flatten().copied();
+    let holders: Vec<u32> = scope.into_iter().chain(others).collect();
+    let at = position[&node];
+    let span = holders
+        .into_iter()
+        .map(|lp| point_of(graph, position, lp, points))
+        .reduce(hull)
+        .unwrap_or((at, at));
+    points.insert(node, span);
+    span
 }
 
 /// Whether the op kind acts on each element alone (a comparison included).
@@ -495,7 +516,7 @@ fn read_ahead_of(
     }
     let own: HashSet<u32> = Graph::build(ctx, &[v])?.order.into_iter().collect();
     let at = points(graph);
-    let Some(&stored_at) = at.get(&store) else {
+    let Some(&(stored_at, _)) = at.get(&store) else {
         return Ok(false);
     };
     for &leaf in &graph.order {
@@ -508,7 +529,7 @@ fn read_ahead_of(
             let ahead = u.kind == Kind::Operand
                 && top(r)
                 && !own.contains(&r)
-                && at.get(&r).is_some_and(|&p| p < stored_at)
+                && at.get(&r).is_some_and(|&(_, last)| last < stored_at)
                 && is_planned(ctx, r);
             if !ahead || where_of(ctx, graph, stage, r)? != Where::Held {
                 return Ok(false);
@@ -800,20 +821,13 @@ fn selector_groups(ctx: &Ctx, graph: &Graph, keys: &HashMap<u32, i64>) -> Vec<Ve
 fn spans(
     ctx: &Ctx,
     graph: &Graph,
-    points: &HashMap<u32, usize>,
+    points: &HashMap<u32, Span>,
     homed: &HashSet<u32>,
     keys: &HashMap<u32, i64>,
 ) -> HashMap<u32, Span> {
-    let mut spans: HashMap<u32, Span> = graph
-        .order
-        .iter()
-        .map(|&n| (n, (points[&n], points[&n])))
-        .collect();
+    let mut spans: HashMap<u32, Span> = graph.order.iter().map(|&n| (n, points[&n])).collect();
     for group in selector_groups(ctx, graph, keys) {
-        let at = group
-            .iter()
-            .map(|m| (points[m], points[m]))
-            .fold((usize::MAX, 0), hull);
+        let at = group.iter().map(|m| points[m]).fold((usize::MAX, 0), hull);
         let (mut stack, mut seen) = (group.clone(), HashSet::new());
         while let Some(node) = stack.pop() {
             let Some(span) = spans.get_mut(&node).filter(|_| seen.insert(node)) else {
@@ -940,6 +954,7 @@ fn one_per_value(graph: Graph, twins: &HashMap<u32, u32>) -> Graph {
             .collect(),
         users,
         scope: graph.scope,
+        also_in: graph.also_in,
         loops: graph.loops,
     }
 }
@@ -994,7 +1009,7 @@ fn framed(
     graph: &Graph,
     stage: HeldStage,
     (held, intervals): (&[u32], &HashMap<u32, Span>),
-    points: &HashMap<u32, usize>,
+    points: &HashMap<u32, Span>,
 ) -> R<Framed> {
     let mut framed = HashSet::new();
     if stage.frame_bytes <= 0 {
@@ -1015,10 +1030,10 @@ fn framed(
             .iter()
             .all(|u| graph.scope.get(&u.user).copied().flatten() == scope);
         let (from, to) = intervals[&v];
-        let crosses = graph
-            .loops
-            .iter()
-            .any(|&lp| (from..=to).contains(&points[&lp]) && !inside(graph, v, lp));
+        let crosses = graph.loops.iter().any(|&lp| {
+            let (first, last) = points[&lp];
+            first <= to && from <= last && !inside(graph, v, lp)
+        });
         if !one_body || crosses {
             continue;
         }
@@ -1032,15 +1047,30 @@ fn framed(
     Ok(framed)
 }
 
+/// What the plan finds under the sinks: the held entries, the walk with one node per value, the copies, the values the frame
+/// holds and the twin of every folded node.
+struct Found {
+    /// The held values and slots, each with its class and interval.
+    entries: Vec<Entry>,
+    /// The walk with every twin folded into its earlier node.
+    graph: Graph,
+    /// The values copied for the products that walk them down their columns.
+    copies: Copies,
+    /// The held values the body's frame holds instead of a plane.
+    framed: Framed,
+    /// The earlier node of every folded node.
+    twins: HashMap<u32, u32>,
+}
+
 /// The held values and slots under the sinks, each with its class and interval, one per value.
-fn entries(ctx: &Ctx, sinks: &[u32], stage: HeldStage) -> R<(Vec<Entry>, Graph, Copies, Framed)> {
+fn entries(ctx: &Ctx, sinks: &[u32], stage: HeldStage) -> R<Found> {
     let graph = Graph::build(ctx, sinks)?;
     let keys = keys_of(ctx, &graph)?;
     let twins = twins(ctx, &graph, &keys);
     let graph = one_per_value(graph, &twins);
     let points = points(&graph);
     let class = |node: u32| -> Class { ctx.nodes[node as usize].dtype.clone() };
-    let mut slot_nodes = HashSet::new();
+    let (mut slot_nodes, mut next_values) = (HashSet::new(), HashSet::new());
     let mut slots = vec![];
     for &lp in &graph.loops {
         for (j, ((carry, next), init)) in carries(ctx, lp)?
@@ -1058,7 +1088,10 @@ fn entries(ctx: &Ctx, sinks: &[u32], stage: HeldStage) -> R<(Vec<Entry>, Graph, 
             if !is_planned(ctx, carry) || is_unchanged_in_memory(ctx, &graph, stage, lp, j)? {
                 continue;
             }
-            let next = (next != carry && slot_nodes.insert(next)).then_some(next);
+            // a next value several loops of one body share is the next value of each of their slots
+            let shared = next_values.contains(&next);
+            let next = (next != carry && (slot_nodes.insert(next) || shared)).then_some(next);
+            next_values.extend(next);
             let init = twins.get(&init).copied().unwrap_or(init);
             slots.push(((lp, j), carry, next, init));
         }
@@ -1105,7 +1138,7 @@ fn entries(ctx: &Ctx, sinks: &[u32], stage: HeldStage) -> R<(Vec<Entry>, Graph, 
             (v, at)
         })
         .collect();
-    let mut found = vec![];
+    let (mut found, mut next_at) = (vec![], HashMap::new());
     for (slot, carry, next, init) in slots {
         let interval = slot_interval(ctx, &graph, &spans, slot, init);
         // a held initial value is the plane the writer reads the slot through, so it lives as long as the slot
@@ -1119,12 +1152,18 @@ fn entries(ctx: &Ctx, sinks: &[u32], stage: HeldStage) -> R<(Vec<Entry>, Graph, 
             size: elements(ctx, carry),
         });
         if let Some(next) = next {
-            found.push(Entry {
-                holder: Holder::Value(next),
-                class: class(next),
-                interval,
-                size: elements(ctx, next),
-            });
+            if let Some(&at) = next_at.get(&next) {
+                let entry: &mut Entry = &mut found[at];
+                entry.interval = hull(entry.interval, interval);
+            } else {
+                next_at.insert(next, found.len());
+                found.push(Entry {
+                    holder: Holder::Value(next),
+                    class: class(next),
+                    interval,
+                    size: elements(ctx, next),
+                });
+            }
         }
     }
     let framed = framed(ctx, &graph, stage, (&held, &intervals), &points)?;
@@ -1170,7 +1209,13 @@ fn entries(ctx: &Ctx, sinks: &[u32], stage: HeldStage) -> R<(Vec<Entry>, Graph, 
         });
         copies.push((x, walks));
     }
-    Ok((found, graph, copies, framed))
+    Ok(Found {
+        entries: found,
+        graph,
+        copies,
+        framed,
+        twins,
+    })
 }
 
 /// The next name `hd<k>` that no taken name and no plane under the sinks has.
@@ -1259,24 +1304,42 @@ pub fn held_plan(
     stage: impl Into<HeldStage>,
     taken: &[String],
 ) -> R<(Vec<u32>, Vec<HeldPlane>, HeldFrame)> {
-    let stage = stage.into();
-    let (_, held, frame) = planned(ctx, sinks, stage, taken)?;
-    let (made, held) = placed(ctx, sinks, (stage, taken), held)?;
-    Ok((made, held, frame))
+    let plan = planned(ctx, sinks, stage.into(), taken)?;
+    let made = placed(ctx, sinks, &plan)?;
+    Ok((made, plan.held, plan.frame))
 }
 
-/// The planes of the held values under the sinks, nothing made yet.
-fn planned(
-    ctx: &Ctx,
-    sinks: &[u32],
-    stage: HeldStage,
-    taken: &[String],
-) -> R<(Planes, Vec<HeldPlane>, HeldFrame)> {
+/// The plan of the sinks, counted once: the plane of every held value, the planes in the order they were made, what the
+/// frame holds, and the twin of every folded node, which the rewrite reads as its earlier node.
+struct Plan {
+    /// The plane of every held value, slot, part and copy.
+    planes: Planes,
+    /// The held planes, in the order they were made.
+    held: Vec<HeldPlane>,
+    /// What the plan put in the body's frame.
+    frame: HeldFrame,
+    /// The earlier node of every folded node.
+    twins: HashMap<u32, u32>,
+}
+
+/// The plan of the held values under the sinks, nothing made yet.
+fn planned(ctx: &Ctx, sinks: &[u32], stage: HeldStage, taken: &[String]) -> R<Plan> {
     if sinks.is_empty() {
-        return Ok((Planes::default(), vec![], HeldFrame::default()));
+        return Ok(Plan {
+            planes: Planes::default(),
+            held: vec![],
+            frame: HeldFrame::default(),
+            twins: HashMap::new(),
+        });
     }
     checked(stage)?;
-    let (mut found, graph, copies, framed) = entries(ctx, sinks, stage)?;
+    let Found {
+        entries: mut found,
+        graph,
+        copies,
+        framed,
+        twins,
+    } = entries(ctx, sinks, stage)?;
     let mut frame = HeldFrame::default();
     for &v in &framed {
         frame.values += 1;
@@ -1295,43 +1358,30 @@ fn planned(
             planes.copies.insert(walk, (x, plane.clone()));
         }
     }
-    Ok((planes, held, frame))
+    Ok(Plan {
+        planes,
+        held,
+        frame,
+        twins,
+    })
 }
 
-/// The sinks with each value once (every twin replaced by its earlier node) and the values of `held`, the plan of the sinks,
-/// placed in their planes; the sinks as given when nothing is held.
-fn placed(
-    ctx: &mut Ctx,
-    sinks: &[u32],
-    (stage, taken): (HeldStage, &[String]),
-    held: Vec<HeldPlane>,
-) -> R<(Vec<u32>, Vec<HeldPlane>)> {
-    if held.is_empty() {
-        return Ok((sinks.to_vec(), held));
+/// The sinks with the plan placed: each held value in its plane, and each folded node read as its earlier node, so the walk
+/// placed holds each value once, as it was counted; the sinks as given when nothing is held.
+fn placed(ctx: &mut Ctx, sinks: &[u32], plan: &Plan) -> R<Vec<u32>> {
+    if plan.held.is_empty() {
+        return Ok(sinks.to_vec());
     }
-    let graph = Graph::build(ctx, sinks)?;
-    let twins = twins(ctx, &graph, &keys_of(ctx, &graph)?);
-    let once = if twins.is_empty() {
-        sinks.to_vec()
-    } else {
-        ctx.substitute(sinks, &twins)?
-    };
-    let (planes, again, _) = planned(ctx, &once, stage, taken)?;
-    if again != held {
-        return refuse(format!(
-            "the plan of the sinks with each value once, {again:?}, is not the plan counted for them, {held:?}"
-        ));
-    }
-    let planes = &planes;
     let none = (HashSet::new(), BTreeMap::new());
     let rules = Rules {
-        planes,
+        planes: &plan.planes,
+        twins: &plan.twins,
         carried: &none.0,
         sunk: &none.1,
         each: |_, node| Ok(node),
         on_loop: None,
     };
-    Ok((rewritten(ctx, &once, &rules)?, held))
+    rewritten(ctx, sinks, &rules)
 }
 
 /// The door's record of `plane`; a name that does not fit the record is refused.
@@ -1370,7 +1420,11 @@ pub(crate) fn class_of(ctx: &Ctx, sinks: &[u32], stage: HeldStage, node: u32) ->
         Where::AtReader => 3,
         Where::View => 4,
         // the frame is the plan's own choice among its held values, so the class asks the plan
-        Where::Held if stage.frame_bytes > 0 && entries(ctx, sinks, stage)?.3.contains(&node) => 7,
+        Where::Held
+            if stage.frame_bytes > 0 && entries(ctx, sinks, stage)?.framed.contains(&node) =>
+        {
+            7
+        }
         Where::Held => 5,
         Where::Thread => 6,
         Where::SelectStore => 8,
@@ -1516,7 +1570,8 @@ pub unsafe extern "C" fn rw_held_plan(
         };
         let taken: Vec<String> = name_of(taken, "taken")?.lines().map(String::from).collect();
         let stage = HeldStage::of_record(stage)?;
-        let (_, held, framed) = planned(ctx, given, stage, &taken)?;
+        let plan = planned(ctx, given, stage, &taken)?;
+        let (held, framed) = (&plan.held, plan.frame);
         unsafe {
             *count = nsinks;
             *npl = held.len();
@@ -1534,7 +1589,7 @@ pub unsafe extern "C" fn rw_held_plan(
             // nothing is made until both of the caller's buffers can hold the answer
             return Err(Fault::Truncated);
         }
-        let (new, held) = placed(ctx, given, (stage, &taken), held)?;
+        let new = placed(ctx, given, &plan)?;
         let records = held.iter().map(record_of).collect::<R<Vec<_>>>()?;
         unsafe {
             std::ptr::copy_nonoverlapping(new.as_ptr(), made, new.len());

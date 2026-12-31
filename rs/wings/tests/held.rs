@@ -892,6 +892,197 @@ fn equal_held_values_are_one_value_in_one_plane() {
     }
 }
 
+/// Oracle: one value per structural key, by hand: the loop starts from a product that reads the second of two equal transposes, so
+/// folding the transposes makes the loop again, and its value is read through two equal loop values. The sinks come back with one
+/// loop, read through one value, and the planes are the ones counted before anything was made.
+#[test]
+fn a_loop_made_again_over_a_folded_value_stays_one_loop_under_equal_loop_values() {
+    let c = fresh();
+    let (x, a, b) = (input(c, "x", 33), input(c, "a", 33), input(c, "b", 33));
+    let transposed = |c: &mut Ctx| op_of(c, "transpose", &[x]);
+    let (first, second) = (transposed(c), transposed(c));
+    let ahead = op(c, "mm", first, a);
+    let init = op(c, "mm", second, b);
+    let lp = steps(c, init, |c, carry| op(c, "mm", carry, carry));
+    let value = |c: &mut Ctx| {
+        let fields = "(('kind', 'loop_value'), ('literal', 0))";
+        c.make("LoopValue", "f64", &[33, 33], None, &[lp], fields)
+            .unwrap()
+    };
+    let (one, other) = (value(c), value(c));
+    let (left, right) = (op(c, "mm", one, a), op(c, "mm", other, b));
+    let sinks = [
+        assign(c, "y0", ahead),
+        assign(c, "y1", left),
+        assign(c, "y2", right),
+    ];
+    let (made, _, _) = held_plan(c, &sinks, HeldUnit::Sample, &[]).unwrap();
+    let loop_of = |sink: usize| down(c, made[sink], &[0, 0, 0, 0, 0]);
+    assert_eq!(
+        c.nodes[loop_of(1) as usize].class,
+        c.nodes[lp as usize].class
+    );
+    assert_eq!(loop_of(1), loop_of(2), "both sinks read the one loop");
+}
+
+/// The values of two loops of three steps started from `inits`, whose bodies hold the same nodes, as the derivative of a loop
+/// stands beside the loop it was made from: the next value is `h * h`, where `h` is the square of the carry.
+fn loops_of_one_body(c: &mut Ctx, inits: [u32; 2]) -> [u32; 2] {
+    let index = c
+        .make(
+            "LoopIndex",
+            "int32",
+            &[],
+            None,
+            &[],
+            "(('depth', 0), ('name', '_'), ('bounds', (0, 3)))",
+        )
+        .unwrap();
+    let carry = c
+        .make(
+            "LoopCarry",
+            "f64",
+            &[33, 33],
+            None,
+            &[],
+            "(('depth', 0), ('slot', 0), ('name', 'x'))",
+        )
+        .unwrap();
+    let square = op(c, "mm", carry, carry);
+    let next = op(c, "mm", square, square);
+    inits.map(|init| {
+        let parts = raptor_ir::build::LoopParts {
+            index,
+            carries: &[carry],
+            inits: &[init],
+            nexts: &[next],
+            range: (0, 3, 1),
+            body_sinks: &[],
+            exit_cond: None,
+            exit_values: &[],
+            count: None,
+            count_tail: false,
+            dynamic: None,
+        };
+        let lp = c.build_loop(&parts).unwrap();
+        let fields = "(('kind', 'loop_value'), ('literal', 0))";
+        c.make("LoopValue", "f64", &[33, 33], None, &[lp], fields)
+            .unwrap()
+    })
+}
+
+/// Oracle: the plan counted for the sinks is the plan placed, by hand: the second of two loops of one body starts from a product
+/// that reads the second of two equal transposes, so folding the transposes changes what that loop starts from and nothing in
+/// either body.
+#[test]
+fn two_loops_of_one_body_are_planned_as_they_are_placed_when_one_starts_from_a_folded_value() {
+    let c = fresh();
+    let (x, a, b) = (input(c, "x", 33), input(c, "a", 33), input(c, "b", 33));
+    let transposed = |c: &mut Ctx| op_of(c, "transpose", &[x]);
+    let (first, second) = (transposed(c), transposed(c));
+    let ahead = op(c, "mm", first, a);
+    let init = op(c, "mm", second, b);
+    let [one, other] = loops_of_one_body(c, [a, init]);
+    let sinks = [
+        assign(c, "y0", ahead),
+        assign(c, "y1", one),
+        assign(c, "y2", other),
+    ];
+    let plan = held_plan(c, &sinks, HeldUnit::Sample, &[]);
+    assert!(plan.is_ok(), "{:?}", plan.err());
+}
+
+/// Oracle: R2 by hand: a value made after the first of two loops of one body and read after the second is alive at the second
+/// loop's point, where that body writes its own held values again, so it lies in no plane the body writes.
+#[test]
+fn a_value_alive_across_a_loop_takes_no_plane_the_loop_s_body_writes_when_an_earlier_loop_has_that_body(
+) {
+    let c = fresh();
+    let (a, b) = (input(c, "a", 33), input(c, "b", 33));
+    let [one, other] = loops_of_one_body(c, [a, b]);
+    let after = op(c, "mm", one, a);
+    let across = [
+        op(c, "mm", after, a),
+        op(c, "mm", after, b),
+        op(c, "mm", after, after),
+    ];
+    let mut sinks: Vec<u32> = across
+        .iter()
+        .enumerate()
+        .map(|(k, &v)| assign(c, &format!("y{k}"), v))
+        .collect();
+    let last = across.iter().fold(other, |v, &q| op(c, "mm", v, q));
+    sinks.push(assign(c, "z", last));
+    let (made, _, _) = held_plan(c, &sinks, HeldUnit::Sample, &[]).unwrap();
+    let alive: Vec<String> = made[..3]
+        .iter()
+        .map(|&sink| plane_of(c, down(c, sink, &[0])).unwrap())
+        .collect();
+    // the sink, then a placed value and its product three times, then the placed loop value, its value and the loop
+    let second = down(c, made[3], &[0; 9]);
+    let loops = c.nodes[c.nodes[one as usize].ops[0] as usize].class;
+    assert_eq!(c.nodes[second as usize].class, loops);
+    let body = c.body_nodes(second).unwrap();
+    let written: Vec<String> = body.into_iter().filter_map(|n| plane_of(c, n)).collect();
+    assert!(!written.is_empty(), "the body holds its values");
+    assert!(
+        alive.iter().all(|plane| !written.contains(plane)),
+        "alive across the second loop: {alive:?}; written by its body: {written:?}"
+    );
+}
+
+/// Oracle: R2 and the two colours of a carried slot, by hand: two loops of one body share its held values, its next value
+/// among them, and each loop writes them in its own trips while its own carry is alive, so no plane the body writes is either
+/// loop's carry plane. Values made after the first loop and read after the second keep the first loop's planes busy, so the
+/// second loop's carry takes a plane the first loop's body has left.
+#[test]
+fn a_body_two_loops_share_writes_no_plane_of_either_loop_s_carry() {
+    let c = fresh();
+    let (a, b) = (input(c, "a", 33), input(c, "b", 33));
+    let [one, other] = loops_of_one_body(c, [a, b]);
+    let after = op(c, "mm", one, a);
+    let across = [op(c, "mm", after, a), op(c, "mm", after, b)];
+    let mut sinks: Vec<u32> = across
+        .iter()
+        .enumerate()
+        .map(|(k, &v)| assign(c, &format!("y{k}"), v))
+        .collect();
+    let last = across.iter().fold(other, |v, &q| op(c, "mm", v, q));
+    sinks.push(assign(c, "z", last));
+    let (made, found, _) = held_plan(c, &sinks, HeldUnit::Sample, &[]).unwrap();
+    let loops = c.nodes[c.nodes[one as usize].ops[0] as usize].class;
+    let (mut stack, mut seen, mut placed) =
+        (made.to_vec(), std::collections::HashSet::new(), vec![]);
+    while let Some(node) = stack.pop() {
+        if !seen.insert(node) {
+            continue;
+        }
+        if c.nodes[node as usize].class == loops {
+            placed.push(node);
+        }
+        stack.extend(c.nodes[node as usize].ops.iter().copied());
+    }
+    assert_eq!(placed.len(), 2, "two loops: {found:?}");
+    let carry_planes: Vec<Option<String>> = placed
+        .iter()
+        .map(|&lp| plane_of(c, c.nodes[lp as usize].ops[0]))
+        .collect();
+    for &lp in &placed {
+        let next = plane_of(c, c.body_roots(lp).unwrap()[0]);
+        assert!(next.is_some(), "the next value is held: {found:?}");
+        let body = c.body_nodes(lp).unwrap();
+        let written: Vec<Option<String>> = body.into_iter().map(|n| plane_of(c, n)).collect();
+        let clash: Vec<&Option<String>> = written
+            .iter()
+            .filter(|plane| plane.is_some() && carry_planes.contains(plane))
+            .collect();
+        assert!(
+            clash.is_empty(),
+            "the body writes {written:?}, the carries lie in {carry_planes:?}"
+        );
+    }
+}
+
 /// The held plane the node is placed in: the name of the plane a `resident` op binds it to, else none.
 fn plane_of(c: &Ctx, node: u32) -> Option<String> {
     if !c.str_field(node, "kind").is_ok_and(|k| k == "resident") {

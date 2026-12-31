@@ -27,6 +27,8 @@ const RESINKED: [&str; 3] = ["SampleSum", "Assign", "Update"];
 pub(crate) struct Rules<'a> {
     /// The plane of each placed value and slot.
     pub planes: &'a Planes,
+    /// The earlier node each folded node is read as: a node of the plan's walk never stands twice in what is made.
+    pub twins: &'a HashMap<u32, u32>,
     /// The slots that live in a plane across iterations.
     pub carried: &'a HashSet<Slot>,
     /// The slots whose value is written to a plane at the end of each iteration, with their nodes.
@@ -409,6 +411,15 @@ impl Rewriter<'_, '_> {
             if self.memo.contains_key(&node) {
                 continue;
             }
+            if let Some(&earlier) = self.rules.twins.get(&node) {
+                match self.memo.get(&earlier) {
+                    Some(&made) => {
+                        self.memo.insert(node, made);
+                    }
+                    None => stack.extend([(node, false), (earlier, false)]),
+                }
+                continue;
+            }
             let operands = self.ctx.node(node)?.ops.clone();
             if !expanded {
                 stack.push((node, true));
@@ -591,6 +602,7 @@ pub(crate) fn simplified(ctx: &mut Ctx, sinks: &[u32]) -> Outcome<Vec<u32>> {
     let on_loop = |ctx: &mut Ctx, old: u32, new: u32| dead_take(ctx, &graph, old, new);
     let rules = Rules {
         planes: &none,
+        twins: &HashMap::new(),
         carried: &carried,
         sunk: &sunk,
         each: scaled_gather,

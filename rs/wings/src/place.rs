@@ -83,6 +83,8 @@ pub(crate) struct Graph {
     pub users: HashMap<u32, Vec<Use>>,
     /// The loop whose body holds each node, none at the top.
     pub scope: HashMap<u32, Option<u32>>,
+    /// The other loops whose bodies hold a node, as a loop beside the loop it was derived from holds the same body nodes.
+    pub also_in: HashMap<u32, Vec<u32>>,
     /// The loops of the kernel.
     pub loops: Vec<u32>,
 }
@@ -94,6 +96,7 @@ impl Graph {
             order: vec![],
             users: HashMap::new(),
             scope: HashMap::new(),
+            also_in: HashMap::new(),
             loops: vec![],
         };
         let mut seen = HashSet::new();
@@ -147,6 +150,10 @@ impl Graph {
     fn body(&mut self, ctx: &Ctx, lp: u32, seen: &mut HashSet<u32>) -> Outcome<()> {
         for node in ctx.body_nodes(lp)? {
             if !seen.insert(node) {
+                let held = self.scope.get(&node).copied().flatten();
+                if held.is_some_and(|other| other != lp) {
+                    self.also_in.entry(node).or_default().push(lp);
+                }
                 continue;
             }
             self.scope.insert(node, Some(lp));
@@ -246,6 +253,7 @@ fn placed_sinks(
     let sunk = plan.sunk.clone();
     let rules = Rules {
         planes: &planes,
+        twins: &HashMap::new(),
         carried: &carried,
         sunk: &sunk,
         each: |_, node| Ok(node),

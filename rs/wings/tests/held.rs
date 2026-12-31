@@ -1,11 +1,16 @@
 //! The held plan: where a value above the fold threshold lives, the planes held values take by liveness, and the stack figure
 //! that no longer counts them. Oracle: the rules of the plan written by hand (classes, closed intervals, one class per plane).
-use raptor_door::decl::{rw_held_stage, rx_ctx_free, rx_ctx_new};
+use raptor_door::decl::{
+    rw_held_stage, rx_ctx_free, rx_ctx_new, RW_HELD_CLASS_FRAME, RW_HELD_CLASS_HELD,
+    RW_HELD_CLASS_IN_MEMORY,
+};
 use raptor_ir::record::Ctx;
 use raptor_ir::value::{ttype_val, Val};
 use raptor_wings::blocks::LinalgForm;
 use raptor_wings::declare::rw_declare_kinds;
-use raptor_wings::held::{held_plan, HeldDtype, HeldPlane, HeldUnit};
+use raptor_wings::held::{
+    held_plan, HeldDtype, HeldLayout, HeldPlane, HeldStage, HeldStores, HeldUnit,
+};
 use raptor_wings::stages::{stages, StageFacts, Stages};
 use raptor_wings::team::TeamLimits;
 use raptor_wings::working_set::working_set_bytes;
@@ -1221,6 +1226,60 @@ fn a_held_carry_lives_from_its_initial_value_and_through_that_value_s_plane() {
     assert_ne!(carry, z_plane, "Z and the first carry: {found:?}");
     assert!(q_plane.is_some() && r_plane.is_some(), "{found:?}");
     assert_ne!(q_plane, r_plane, "Q and R: {found:?}");
+}
+
+/// The class the door names for `node` under the sinks on a stage over the samples whose body gives the frame `frame_bytes`.
+fn class_with_frame(c: &mut Ctx, sinks: &[u32], frame_bytes: i64, node: u32) -> i32 {
+    let stage = rw_held_stage {
+        unit: HeldUnit::Sample as i32,
+        layout: 0,
+        frame_bytes,
+        stores: 0,
+    };
+    let mut class = -1;
+    let status = unsafe {
+        raptor_wings::held::rw_held_class(c, sinks.as_ptr(), sinks.len(), &stage, node, &mut class)
+    };
+    assert_eq!(status, 0, "{}", c.err.to_string_lossy());
+    class
+}
+
+/// Oracle: the writer reads a value a loop leaves in a held slot from that slot's plane, which the plan places, so placing
+/// tells the value apart from a frame value no longer. Such a value is therefore never offered to the frame: on a host stage
+/// (frame bytes 131072, ample for 33 x 33 reals) the first loop value, read by a product two others read, is HELD before the
+/// plan is placed, and the placed product reads it through a plane of its own.
+#[test]
+fn a_value_a_loop_leaves_in_a_held_slot_is_never_in_the_frame_and_is_placed_in_a_plane() {
+    let c = fresh();
+    let (a, b) = (input(c, "a", 33), input(c, "b", 33));
+    let [first, second] = two_carried_products(c, [a, b]);
+    let p = op(c, "mm", first, a);
+    let (y, z) = (op(c, "mm", p, a), op(c, "mm", p, b));
+    let sinks = [assign(c, "y", y), assign(c, "z", z), assign(c, "w", second)];
+    let frame = 131_072;
+    assert_eq!(
+        class_with_frame(c, &sinks, frame, first),
+        RW_HELD_CLASS_HELD
+    );
+    let stage = HeldStage {
+        unit: HeldUnit::Sample,
+        layout: HeldLayout::Contiguous,
+        frame_bytes: frame,
+        stores: HeldStores::Sliced,
+    };
+    let (made, found, _) = held_plan(c, &sinks, stage, &[]).unwrap();
+    // the product, read by `y` and `z` inside one sample's run, is in the frame, and it reads the loop value in a plane
+    let product = down(c, made[0], &[0, 0]);
+    assert_eq!(
+        class_with_frame(c, &made, frame, product),
+        RW_HELD_CLASS_FRAME
+    );
+    let read = down(c, product, &[0]);
+    assert!(plane_of(c, read).is_some(), "{found:?}");
+    assert_eq!(
+        class_with_frame(c, &made, frame, read),
+        RW_HELD_CLASS_IN_MEMORY
+    );
 }
 
 /// A per-sample selector.
